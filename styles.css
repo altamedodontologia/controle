@@ -272,3 +272,6 @@ code{background:var(--surface-2);border:1px solid var(--line);border-radius:5px;
     font-size:12pt;line-height:1.7;color:#000;white-space:pre-wrap;padding:0}
   @page{margin:22mm 20mm}
 }
+
+/* ===== cores do gráfico de taxa de falta ===== */
+:root{--graf-ok:#00FF0A; --graf-warn:#FFDE59; --graf-crit:#FF0000}

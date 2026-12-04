@@ -190,7 +190,7 @@ function desenhaGrafico() {
     g += `<text x="${cx}" y="${H - 14}" text-anchor="middle">${MESC[i]}</text>`;
     if (s.a <= 0) return;
     const h = Math.max(2, (s.p / maxP) * ih), y = mt + ih - h;
-    const cor = s.p < 15 ? "var(--ok)" : (s.p <= 25 ? "var(--warn)" : "var(--crit)");
+    const cor = s.p < 15 ? "var(--graf-ok)" : (s.p <= 25 ? "var(--graf-warn)" : "var(--graf-crit)");
     g += `<rect x="${cx - bar / 2}" y="${y}" width="${bar}" height="${h}" rx="3" fill="${cor}">` +
          `<title>${MESES[i]}: ${s.f} faltas em ${s.a} agendamentos</title></rect>`;
     g += `<text class="rotv" x="${cx}" y="${y - 6}" text-anchor="middle">${s.p.toFixed(0)}%</text>`;
