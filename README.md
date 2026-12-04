@@ -1,4 +1,4 @@
-# Controle da equipe — Altamed Odontologia
+# Sistema Interno — Altamed Odontologia
 
 Sistema interno de controle mensal da equipe de odontologia.
 Lançamento de agendamentos e faltas por profissional, painel do ano e listas de trabalho.
