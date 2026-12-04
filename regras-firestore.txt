@@ -47,5 +47,14 @@ service cloud.firestore {
       allow create, update: if equipe() || fundadora();
       allow delete: if gestao() || fundadora();
     }
+    match /recuperacao/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
+    match /contratos/{doc} {
+      allow read: if equipe() || fundadora();
+      allow write: if gestao() || fundadora();
+    }
   }
 }

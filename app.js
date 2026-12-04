@@ -27,7 +27,9 @@ const estado = {
   profs: [], agenda: {}, listas: [], acesso: [],
   email: null, nome: null, admin: false,
   precos: [], precosCarregado: false,
-  leads: [], leadsCarregado: false
+  leads: [], leadsCarregado: false,
+  recup: [], recupCarregado: false, recupResolvidos: false,
+  contratos: [], contratosCarregado: false, contratoEditando: null
 };
 
 const $ = id => document.getElementById(id);
@@ -90,6 +92,7 @@ onAuthStateChanged(auth, async user => {
   $("quem").textContent = (estado.nome || "").split(" ")[0];
   $("t-equipe").hidden = !estado.admin;
   $("t-importar").hidden = !estado.admin;
+  $("blocoNovoContrato").hidden = !estado.admin;
   iniciar();
 });
 
@@ -104,8 +107,9 @@ function montaSeletores() {
   sa.onchange = () => { estado.ano = +sa.value; render(); };
 }
 
-const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-listas","v-listas"],
-  ["t-crm","v-crm"],["t-precos","v-precos"],["t-importar","v-importar"],["t-equipe","v-equipe"]];
+const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-listas","v-listas"],
+  ["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],["t-importar","v-importar"],
+  ["t-equipe","v-equipe"]];
 function abre(id) {
   VIEWS.forEach(([t, v]) => {
     const sel = t === id;
@@ -453,6 +457,8 @@ function render() {
   if (!$("v-equipe").hidden) renderEquipe();
   if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
   if (!$("v-crm").hidden) { carregaLeads(); renderCrm(); }
+  if (!$("v-recup").hidden) { carregaRecup(); renderRecup(); }
+  if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
 }
 
 /* ===================== início ===================== */
@@ -1021,6 +1027,544 @@ async function gravaLeads(lista) {
     if (n) await lote.commit();
     btn.textContent = "Importado";
     toast(`${feitos} contatos na base de prospecção`);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Tentar de novo";
+    toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");
+  }
+}
+
+/* ===================== recuperação de perdidos ===================== */
+const SITR = {
+  pendente: ["A contatar", "neutro"],
+  tent1:    ["Tentativa 1", "warn"],
+  tent2:    ["Tentativa 2", "warn"],
+  tent3:    ["Tentativa 3", "warn"],
+  agendado: ["Agendado", "ok"],
+  recusou:  ["Recusou", "crit"],
+  semint:   ["Sem interesse", "crit"],
+  errado:   ["Telefone errado", "crit"]
+};
+const ORDEM_R = ["pendente", "tent1", "tent2", "tent3", "agendado", "recusou", "semint", "errado"];
+const RESOLVIDO = new Set(["agendado", "recusou", "semint", "errado"]);
+
+function diasDesde(iso) {
+  if (!iso) return 0;
+  const [a, m, d] = String(iso).split("-").map(Number);
+  if (!a) return 0;
+  const h = new Date(); h.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((h - new Date(a, m - 1, d)) / 86400000));
+}
+function prioridade(dias) { return dias <= 30 ? 1 : dias <= 90 ? 2 : dias <= 180 ? 3 : 4; }
+const ROTPRIO = { 1: "Urgente", 2: "Alta", 3: "Média", 4: "Baixa" };
+function dataBr(iso) {
+  if (!iso) return "—";
+  const p = String(iso).split("-");
+  return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : String(iso);
+}
+function soDigitos(t) { return String(t || "").replace(/\D/g, ""); }
+function telBr(t) {
+  const d = soDigitos(t);
+  return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}` : (t || "—");
+}
+function linkZap(t) {
+  const d = soDigitos(t);
+  return d.length >= 10 ? `https://wa.me/55${d}` : "";
+}
+
+async function carregaRecup() {
+  if (estado.recupCarregado) return;
+  estado.recupCarregado = true;
+  preencheFiltrosRecup();
+  onSnapshot(collection(db, "recuperacao"), snap => {
+    estado.recup = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheFiltrosRecup();
+    if (!$("v-recup").hidden) renderRecup();
+  }, () => toast("Não consegui ler a fila de recuperação"));
+}
+function preencheFiltrosRecup() {
+  const sp = $("rqProf"), su = $("rqUni"), ss = $("rqSit");
+  const vp = sp.value, vu = su.value, vs = ss.value;
+  const profs = [...new Set(estado.recup.map(r => r.prof).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const unis = [...new Set(estado.recup.map(r => r.unidade).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  sp.innerHTML = '<option value="">Todos os profissionais</option>';
+  profs.forEach(x => sp.add(new Option(x, x)));
+  su.innerHTML = '<option value="">Todas as unidades</option>';
+  unis.forEach(x => su.add(new Option(x, x)));
+  ss.innerHTML = '<option value="">Na fila, ainda sem resultado</option><option value="__todos">Todos, inclusive resolvidos</option>';
+  ORDEM_R.forEach(k => ss.add(new Option(SITR[k][0], k)));
+  sp.value = vp; su.value = vu; ss.value = vs;
+}
+function renderRecupTiles() {
+  const r = estado.recup;
+  const fila = r.filter(x => !RESOLVIDO.has(x.status || "pendente"));
+  const urg = fila.filter(x => prioridade(diasDesde(x.ultima)) === 1).length;
+  const trabalhados = r.filter(x => (x.status || "pendente") !== "pendente");
+  const recuperados = r.filter(x => x.status === "agendado");
+  const mes = new Date().toISOString().slice(0, 7);
+  const noMes = recuperados.filter(x => String(x.atualizadoEm || "").slice(0, 7) === mes).length;
+  const taxa = trabalhados.length ? (100 * recuperados.length / trabalhados.length) : 0;
+  $("recTiles").innerHTML =
+    tile("Na fila", fila.length || "—", "ainda sem resultado de contato", "destaque") +
+    tile("Urgentes", urg || "—", "faltaram há 30 dias ou menos", "", urg ? "crit" : "") +
+    tile("Recuperados no mês", noMes || "—", "voltaram a agendar", "", noMes ? "ok" : "") +
+    tile("Já contatados", trabalhados.length || "—", trabalhados.length ? `${recuperados.length} agendaram` : "") +
+    tile("Taxa de recuperação", trabalhados.length ? taxa.toFixed(0) + "%" : "—",
+         "sobre quem já recebeu ligação", "", taxa >= 30 ? "ok" : taxa >= 15 ? "warn" : "");
+}
+function renderRecup() {
+  renderRecupTiles();
+  const t = $("tabRecup");
+  if (!estado.recup.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Fila vazia</strong>` +
+      `Importe a planilha de faltas, cancelamentos e abandono pela aba Importar.</div></td></tr></tbody>`;
+    $("recSub").textContent = "";
+    return;
+  }
+  const q = normaliza($("rqBusca").value.trim());
+  const qd = soDigitos($("rqBusca").value);
+  const fp = $("rqPrio").value, fpr = $("rqProf").value, fu = $("rqUni").value, fs = $("rqSit").value;
+
+  let itens = estado.recup.map(r => ({ ...r, _dias: diasDesde(r.ultima) }));
+  itens.forEach(r => r._prio = prioridade(r._dias));
+  if (!fs) itens = itens.filter(r => !RESOLVIDO.has(r.status || "pendente"));
+  else if (fs !== "__todos") itens = itens.filter(r => (r.status || "pendente") === fs);
+  if (fp) itens = itens.filter(r => String(r._prio) === fp);
+  if (fpr) itens = itens.filter(r => r.prof === fpr);
+  if (fu) itens = itens.filter(r => r.unidade === fu);
+  if (q) itens = itens.filter(r => normaliza(r.nome).includes(q) ||
+    (qd && soDigitos(r.telefone).includes(qd)) || String(r.id).includes(qd));
+  itens.sort((a, b) => a._dias - b._dias || String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+
+  $("recSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${estado.recup.length.toLocaleString("pt-BR")} pacientes`;
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>` +
+      `Limpe a busca ou troque a situação para ver os resolvidos.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Prioridade</th><th>Paciente</th><th>Telefone</th><th>Última consulta</th>` +
+    `<th>Profissional</th><th class="n">Faltas</th><th class="n">Compareceu</th><th>Situação</th>` +
+    `<th>Agendado para</th><th></th></tr></thead><tbody>` +
+    itens.slice(0, 500).map(r => {
+      const st = r.status || "pendente";
+      const zap = linkZap(r.telefone);
+      const ult = (r.contatos || []).slice(-1)[0];
+      return `<tr><td><span class="prio p${r._prio}">${ROTPRIO[r._prio]}</span>` +
+        `<div class="pe" style="font-size:11.5px;color:var(--muted)">${r._dias} dias</div></td>` +
+        `<td style="white-space:normal;max-width:260px"><div class="nome-prof">${esc(r.nome)}</div>` +
+        `<div class="pe" style="font-size:11.5px;color:var(--muted)">nº ${esc(r.id)}` +
+        (r.unidade ? ` · ${esc(r.unidade)}` : "") + `</div></td>` +
+        `<td>${esc(telBr(r.telefone))}` +
+        (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">abrir no WhatsApp</a></div>` : "") +
+        `</td>` +
+        `<td>${esc(dataBr(r.ultima))}<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(r.situacaoUlt || "")}</div></td>` +
+        `<td style="white-space:normal;max-width:200px">${esc(r.prof || "—")}</td>` +
+        `<td class="n">${r.faltas ?? "—"}</td><td class="n">${r.compareceu ?? "—"}</td>` +
+        `<td><select data-rsit="${esc(r.id)}" aria-label="Situação">` +
+        ORDEM_R.map(k => `<option value="${k}"${k === st ? " selected" : ""}>${SITR[k][0]}</option>`).join("") +
+        `</select>` +
+        (ult ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(dataCurta(ult.em))} · ${esc(String(ult.porNome || "").split(" ")[0])}</div>` : "") +
+        `</td>` +
+        `<td>${r.dataAgendada ? `<span class="pill ok">${esc(dataBr(r.dataAgendada))}</span>` : "—"}</td>` +
+        `<td><button class="btn-icone" data-rcont="${esc(r.id)}">Registrar</button>` +
+        ((r.eventos || []).length ? ` <button class="btn-icone" data-rhist="${esc(r.id)}">Histórico</button>` : "") +
+        `</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+["rqBusca", "rqPrio", "rqProf", "rqUni", "rqSit"].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener(id === "rqBusca" ? "input" : "change", renderRecup);
+});
+
+/* troca rápida de situação */
+document.addEventListener("change", async e => {
+  const s = e.target;
+  if (!s.dataset?.rsit) return;
+  const r = estado.recup.find(x => String(x.id) === s.dataset.rsit);
+  if (!r) return;
+  try {
+    await updateDoc(doc(db, "recuperacao", String(r.id)), {
+      status: s.value, atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
+    });
+    toast("Situação atualizada");
+  } catch (err) { toast("Não consegui atualizar"); }
+});
+
+/* histórico de faltas e reagendamentos */
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-rhist]");
+  if (!b) return;
+  const r = estado.recup.find(x => String(x.id) === b.getAttribute("data-rhist"));
+  if (!r) return;
+  const linha = b.closest("tr");
+  if (linha.nextElementSibling?.dataset?.hist === String(r.id)) { linha.nextElementSibling.remove(); return; }
+  if (linha.nextElementSibling?.classList.contains("detalhe")) linha.nextElementSibling.remove();
+  const ev = (r.eventos || []).slice().sort((a, b2) => String(a.data).localeCompare(String(b2.data)));
+  const tr = document.createElement("tr");
+  tr.className = "detalhe"; tr.dataset.hist = String(r.id);
+  tr.innerHTML = `<td colspan="10"><b>Histórico de ${esc(r.nome)}</b>` +
+    `<table class="hist"><thead><tr><th>Data</th><th>Hora</th><th>O que foi</th>` +
+    `<th>Reagendou?</th><th>Data do reagendamento</th><th>O que aconteceu</th></tr></thead><tbody>` +
+    ev.map(x => `<tr><td>${esc(dataBr(x.data))}</td><td>${esc(x.hora || "—")}</td>` +
+      `<td>${esc(x.sit || "—")}</td>` +
+      `<td class="${x.retorno ? "sim" : "nao"}">${x.retorno ? "sim" : "não"}</td>` +
+      `<td>${esc(x.retorno ? dataBr(x.retorno) : "—")}</td>` +
+      `<td>${esc(x.desfecho || "—")}</td></tr>`).join("") +
+    `</tbody></table>` +
+    `<p class="pe" style="margin:8px 0 0">${(r.faltas ?? 0)} faltas ou cancelamentos em ${(r.total ?? 0)} consultas no ano. ` +
+    `Compareceu ${(r.compareceu ?? 0)} ${(r.compareceu === 1 ? "vez" : "vezes")}.</p></td>`;
+  linha.after(tr);
+});
+
+/* registrar contato */
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-rcont]");
+  if (!b) return;
+  const r = estado.recup.find(x => String(x.id) === b.getAttribute("data-rcont"));
+  if (!r) return;
+  const linha = b.closest("tr");
+  if (linha.nextElementSibling?.dataset?.form === String(r.id)) { linha.nextElementSibling.remove(); return; }
+  if (linha.nextElementSibling?.classList.contains("detalhe")) linha.nextElementSibling.remove();
+  const st = r.status || "pendente";
+  const prox = st === "pendente" ? "tent1" : st === "tent1" ? "tent2" : st === "tent2" ? "tent3" : st;
+  const tr = document.createElement("tr");
+  tr.className = "detalhe"; tr.dataset.form = String(r.id);
+  tr.innerHTML = `<td colspan="10"><div class="linha-form" style="padding:4px 0">
+      <div class="campo"><label>Como foi a ligação</label>
+        <input class="rNota" placeholder="não atendeu, pediu para ligar depois, vai pensar..." autocomplete="off"></div>
+      <div class="campo"><label>Resultado</label><select class="rNovaSit">` +
+    ORDEM_R.map(k => `<option value="${k}"${k === prox ? " selected" : ""}>${SITR[k][0]}</option>`).join("") +
+    `</select></div>
+      <div class="campo"><label>Agendado para</label><input type="date" class="rData" value="${esc(r.dataAgendada || "")}"></div>
+      <div class="campo"><label>&nbsp;</label><button class="btn-primario rSalvar">Salvar</button></div>
+    </div></td>`;
+  linha.after(tr);
+  const inp = tr.querySelector(".rNota");
+  inp.focus();
+  const salvar = async () => {
+    const novaSit = tr.querySelector(".rNovaSit").value;
+    const dataAg = tr.querySelector(".rData").value;
+    const hist = (r.contatos || []).concat([{
+      em: new Date().toISOString(), por: estado.email, porNome: estado.nome,
+      nota: inp.value.trim(), status: novaSit
+    }]);
+    try {
+      await updateDoc(doc(db, "recuperacao", String(r.id)), {
+        contatos: hist, status: novaSit, dataAgendada: dataAg || "",
+        atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
+      });
+      tr.remove(); toast("Contato registrado");
+    } catch (err) { toast("Não consegui registrar"); }
+  };
+  tr.querySelector(".rSalvar").onclick = salvar;
+  inp.onkeydown = ev => { if (ev.key === "Enter") salvar(); };
+});
+
+/* ===================== contratos e termos ===================== */
+const TIPOC = { tratamento: "Contrato de tratamento", imagem: "Termo de uso de imagem", outro: "Outro documento" };
+const RE_MARC = /\{\{([^{}]+)\}\}/g;
+
+function marcadoresDe(txt) {
+  const achados = [];
+  String(txt || "").replace(RE_MARC, (_, m) => { const k = m.trim(); if (k && !achados.includes(k)) achados.push(k); return _; });
+  return achados;
+}
+async function carregaContratos() {
+  if (estado.contratosCarregado) return;
+  estado.contratosCarregado = true;
+  onSnapshot(collection(db, "contratos"), snap => {
+    estado.contratos = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-contratos").hidden) renderContratos();
+  }, () => toast("Não consegui ler os modelos de contrato"));
+}
+function renderContratos() {
+  const t = $("tabContratos");
+  const lista = estado.contratos.slice().sort((a, b) =>
+    String(a.tipo).localeCompare(String(b.tipo)) || String(a.titulo).localeCompare(String(b.titulo), "pt-BR"));
+  $("ctSub").textContent = lista.length ? `${lista.length} ${lista.length === 1 ? "modelo" : "modelos"}` : "";
+  if (!lista.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhum modelo cadastrado</strong>` +
+      (estado.admin ? `Use o bloco acima para cadastrar o primeiro.`
+                    : `Pede para a gestão cadastrar os modelos.`) + `</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Documento</th><th>Tipo</th><th class="n">Campos</th>` +
+    `<th>Atualizado</th><th></th></tr></thead><tbody>` +
+    lista.map(c => {
+      const m = marcadoresDe(c.corpo);
+      return `<tr><td style="white-space:normal;max-width:340px"><div class="nome-prof">${esc(c.titulo)}</div></td>` +
+        `<td>${esc(TIPOC[c.tipo] || c.tipo)}</td><td class="n">${m.length}</td>` +
+        `<td>${esc(c.atualizadoEm ? dataCurta(c.atualizadoEm) : (c.criadoEm ? dataCurta(c.criadoEm) : "—"))}</td>` +
+        `<td><button class="btn-primario" data-cger="${esc(c.id)}">Preencher</button>` +
+        (estado.admin ? ` <button class="btn-icone" data-ced="${esc(c.id)}">Editar</button>` +
+                        ` <button class="btn-icone" data-cdel="${esc(c.id)}">Remover</button>` : "") +
+        `</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+$("ctCorpo") && ($("ctCorpo").addEventListener("input", () => {
+  const m = marcadoresDe($("ctCorpo").value);
+  $("ctMarcadores").innerHTML = m.length
+    ? `Campos que vão aparecer para preencher: ` + m.map(x => `<span class="marc">${esc(x)}</span>`).join("")
+    : `Nenhum marcador ainda. Escreva, por exemplo, <code>{{NOME DO PACIENTE}}</code>, <code>{{CPF}}</code>, <code>{{DATA}}</code>.`;
+}));
+$("ctSalvar") && ($("ctSalvar").onclick = async () => {
+  const titulo = $("ctTitulo").value.trim(), corpo = $("ctCorpo").value;
+  if (!titulo) { toast("Dê um título ao modelo"); $("ctTitulo").focus(); return; }
+  if (!corpo.trim()) { toast("Cole o texto do documento"); $("ctCorpo").focus(); return; }
+  const id = estado.contratoEditando || (slug(titulo).slice(0, 180) || String(Date.now()));
+  const base = { id, titulo, tipo: $("ctTipo").value, corpo };
+  try {
+    if (estado.contratoEditando) {
+      await updateDoc(doc(db, "contratos", id), { ...base, atualizadoPor: estado.email, atualizadoEm: new Date().toISOString() });
+      toast("Modelo atualizado");
+    } else {
+      await setDoc(doc(db, "contratos", id), { ...base, criadoPor: estado.email, criadoEm: new Date().toISOString() });
+      toast("Modelo salvo");
+    }
+    limpaFormContrato();
+  } catch (e) { toast(e.code === "permission-denied" ? "Só a gestão pode cadastrar modelos" : "Não consegui salvar"); }
+});
+function limpaFormContrato() {
+  estado.contratoEditando = null;
+  $("ctTitulo").value = ""; $("ctCorpo").value = ""; $("ctTipo").value = "tratamento";
+  $("ctMarcadores").innerHTML = "";
+  $("ctTituloBloco").textContent = "Novo modelo";
+  $("ctCancelar").hidden = true;
+}
+$("ctCancelar") && ($("ctCancelar").onclick = limpaFormContrato);
+
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-ced]");
+  if (!b) return;
+  const c = estado.contratos.find(x => x.id === b.getAttribute("data-ced"));
+  if (!c) return;
+  estado.contratoEditando = c.id;
+  $("ctTitulo").value = c.titulo || ""; $("ctTipo").value = c.tipo || "outro"; $("ctCorpo").value = c.corpo || "";
+  $("ctCorpo").dispatchEvent(new Event("input"));
+  $("ctTituloBloco").textContent = "Editando: " + (c.titulo || "");
+  $("ctCancelar").hidden = false;
+  $("blocoNovoContrato").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest?.("[data-cdel]");
+  if (!b) return;
+  const id = b.getAttribute("data-cdel");
+  if (b.dataset.confirma !== "1") {
+    b.dataset.confirma = "1"; b.textContent = "Confirmar";
+    setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover"; } }, 4000);
+    return;
+  }
+  try { await deleteDoc(doc(db, "contratos", id)); toast("Modelo removido"); }
+  catch (err) { toast("Não consegui remover"); }
+});
+
+/* preencher e gerar o documento */
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-cger]");
+  if (!b) return;
+  const c = estado.contratos.find(x => x.id === b.getAttribute("data-cger"));
+  if (!c) return;
+  const linha = b.closest("tr");
+  if (linha.nextElementSibling?.dataset?.form === c.id) { linha.nextElementSibling.remove(); return; }
+  if (linha.nextElementSibling?.classList.contains("detalhe")) linha.nextElementSibling.remove();
+  const marc = marcadoresDe(c.corpo);
+  const hoje8 = new Date().toISOString().slice(0, 10);
+  const tr = document.createElement("tr");
+  tr.className = "detalhe"; tr.dataset.form = c.id;
+  tr.innerHTML = `<td colspan="5"><div class="linha-form" style="padding:4px 0">` +
+    (marc.length ? marc.map((m, i) => {
+      const dt = /DATA|NASCIMENTO|VENCIMENTO/.test(normaliza(m));
+      return `<div class="campo"><label>${esc(m)}</label>` +
+        `<input class="cmpM" data-m="${esc(m)}" type="${dt ? "date" : "text"}"` +
+        (dt && /^DATA$/.test(normaliza(m)) ? ` value="${hoje8}"` : "") + `></div>`;
+    }).join("") : `<div class="campo"><label>&nbsp;</label><span class="pe">Este modelo não tem campos para preencher.</span></div>`) +
+    `<div class="campo"><label>&nbsp;</label><button class="btn-primario cMontar">Montar documento</button></div>
+    </div></td>`;
+  linha.after(tr);
+  const primeiro = tr.querySelector(".cmpM");
+  if (primeiro) primeiro.focus();
+  tr.querySelector(".cMontar").onclick = () => {
+    const vals = {};
+    tr.querySelectorAll(".cmpM").forEach(i => {
+      const v = i.value.trim();
+      vals[i.dataset.m] = i.type === "date" && v ? dataBr(v) : v;
+    });
+    const faltando = Object.keys(vals).filter(k => !vals[k]);
+    const texto = String(c.corpo).replace(RE_MARC, (_, m) => {
+      const v = vals[m.trim()];
+      return v ? v : "____________________";
+    });
+    $("gerTitulo").textContent = c.titulo;
+    $("gerCorpo").textContent = texto;
+    $("blocoGerado").hidden = false;
+    $("blocoGerado").dataset.titulo = c.titulo;
+    $("blocoGerado").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (faltando.length) toast(`${faltando.length} ${faltando.length === 1 ? "campo ficou" : "campos ficaram"} em branco`);
+  };
+});
+$("gerCopiar") && ($("gerCopiar").onclick = async () => {
+  try { await navigator.clipboard.writeText($("gerCorpo").textContent); toast("Texto copiado"); }
+  catch (e) {
+    const r = document.createRange(); r.selectNodeContents($("gerCorpo"));
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    toast("Selecionei o texto, use Ctrl+C");
+  }
+});
+$("gerImprimir") && ($("gerImprimir").onclick = () => {
+  $("areaImpressao").textContent = $("gerCorpo").textContent;
+  document.body.classList.add("imprimindo");
+  const limpa = () => { document.body.classList.remove("imprimindo"); $("areaImpressao").textContent = ""; };
+  window.addEventListener("afterprint", limpa, { once: true });
+  setTimeout(() => { window.print(); setTimeout(limpa, 1500); }, 60);
+});
+
+/* --- importação da planilha de faltas, cancelamentos e abandono --- */
+function isoDe(v) {
+  if (v == null || v === "") return "";
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  const t = String(v).trim();
+  let m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  if (typeof v === "number" && v > 20000 && v < 60000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + v * 86400000);
+    return d.toISOString().slice(0, 10);
+  }
+  return "";
+}
+function achaCabecalho(linhas, alvo) {
+  for (let i = 0; i < Math.min(linhas.length, 12); i++) {
+    const txt = normaliza((linhas[i] || []).join("|"));
+    if (alvo.every(a => txt.includes(a))) return i;
+  }
+  return -1;
+}
+function mapaColunas(cab) {
+  const n = cab.map(x => normaliza(x).trim());
+  return {
+    ix(...nomes) {
+      for (const nome of nomes) { const i = n.indexOf(nome); if (i >= 0) return i; }
+      for (const nome of nomes) { const i = n.findIndex(c => c && c.includes(nome)); if (i >= 0) return i; }
+      return -1;
+    }
+  };
+}
+function extraiRecup(wb) {
+  let abaFila = null, abaEventos = null;
+  wb.SheetNames.forEach(nome => {
+    const nn = normaliza(nome);
+    if (nn.includes("PARA CONTATAR")) abaFila = nome;
+    else if (nn.includes("FALTAS") && nn.includes("CANCELAMENTO")) abaEventos = nome;
+  });
+  if (!abaFila) throw new Error('não encontrei a aba "Para contatar"');
+
+  const lf = XLSX.utils.sheet_to_json(wb.Sheets[abaFila], { header: 1, defval: null, blankrows: false, raw: false });
+  const hf = achaCabecalho(lf, ["PACIENTE", "TELEFONE"]);
+  if (hf < 0) throw new Error("não reconheci o cabeçalho da aba Para contatar");
+  const cf = mapaColunas(lf[hf] || []);
+  const iNum = cf.ix("N PACIENTE", "Nº PACIENTE", "NO PACIENTE"), iNome = cf.ix("PACIENTE"),
+    iTel = cf.ix("TELEFONE"), iUlt = cf.ix("ULTIMA CONSULTA"), iSit = cf.ix("SITUACAO"),
+    iProf = cf.ix("PROFISSIONAL"), iUni = cf.ix("UNIDADE"), iFal = cf.ix("FALTAS NO ANO", "FALTAS"),
+    iComp = cf.ix("VEZES QUE COMPARECEU", "COMPARECEU"), iTot = cf.ix("TOTAL DE CONSULTAS", "TOTAL");
+
+  const fila = {};
+  for (let i = hf + 1; i < lf.length; i++) {
+    const L = lf[i] || [];
+    const pega = j => (j >= 0 && L[j] != null) ? String(L[j]).trim() : "";
+    const num = pega(iNum).replace(/\D/g, "");
+    const nome = pega(iNome);
+    if (!num || !nome) continue;
+    fila[num] = {
+      id: num, nome, telefone: pega(iTel) === "não cadastrado" ? "" : pega(iTel),
+      ultima: isoDe(L[iUlt]), situacaoUlt: pega(iSit),
+      prof: pega(iProf), unidade: pega(iUni),
+      faltas: +pega(iFal) || 0, compareceu: +pega(iComp) || 0, total: +pega(iTot) || 0,
+      eventos: []
+    };
+  }
+
+  if (abaEventos) {
+    const le = XLSX.utils.sheet_to_json(wb.Sheets[abaEventos], { header: 1, defval: null, blankrows: false, raw: false });
+    const he = achaCabecalho(le, ["PACIENTE", "DESFECHO"]);
+    if (he >= 0) {
+      const ce = mapaColunas(le[he] || []);
+      const jNum = ce.ix("N PACIENTE", "Nº PACIENTE", "NO PACIENTE"), jData = ce.ix("DATA"),
+        jHora = ce.ix("HORA"), jSit = ce.ix("SITUACAO"), jDesf = ce.ix("DESFECHO"),
+        jRet = ce.ix("DATA DO RETORNO", "RETORNO");
+      for (let i = he + 1; i < le.length; i++) {
+        const L = le[i] || [];
+        const pega = j => (j >= 0 && L[j] != null) ? String(L[j]).trim() : "";
+        const num = pega(jNum).replace(/\D/g, "");
+        if (!num || !fila[num]) continue;
+        fila[num].eventos.push({
+          data: isoDe(L[jData]), hora: pega(jHora), sit: pega(jSit),
+          desfecho: pega(jDesf), retorno: isoDe(L[jRet])
+        });
+      }
+    }
+  }
+  return fila;
+}
+$("impRcArq") && ($("impRcArq").onchange = async () => {
+  const alvo = $("impRcPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impRcArq"));
+    const achados = extraiRecup(wb);
+    const limite = Math.max(1, +$("impRcLimite").value || 180);
+    let lista = Object.values(achados);
+    const antes = lista.length;
+    lista = lista.filter(r => diasDesde(r.ultima) <= limite);
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Li ${antes} pacientes, ` +
+        `mas nenhum dentro de ${limite} dias. Aumente o limite.</p>`;
+      return;
+    }
+    const porPrio = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    let comEvento = 0, comTel = 0;
+    lista.forEach(r => {
+      porPrio[prioridade(diasDesde(r.ultima))]++;
+      if ((r.eventos || []).length) comEvento++;
+      if (soDigitos(r.telefone).length >= 10) comTel++;
+    });
+    const jaTem = new Set(estado.recup.map(r => String(r.id)));
+    const novos = lista.filter(r => !jaTem.has(String(r.id))).length;
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Prioridade</th><th class="n">Pacientes</th></tr></thead><tbody>` +
+      [1, 2, 3, 4].map(k => `<tr><td class="nome-prof">${ROTPRIO[k]}</td><td class="n">${porPrio[k]}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${lista.length}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">${novos} novos e ${lista.length - novos} já na fila. ` +
+      `${comTel} com telefone válido, ${comEvento} com histórico de reagendamento. ` +
+      `${antes - lista.length} ficaram fora por passar de ${limite} dias. ` +
+      `Quem já está na fila mantém situação, data agendada e registros de contato.</p>` +
+      `<button class="btn-primario" id="impRcOk">Gravar ${lista.length} pacientes</button>`;
+    $("impRcOk").onclick = () => gravaRecup(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+async function gravaRecup(lista) {
+  const btn = $("impRcOk");
+  btn.disabled = true;
+  const atuais = {};
+  estado.recup.forEach(r => atuais[String(r.id)] = r);
+  try {
+    let lote = writeBatch(db), n = 0, feitos = 0;
+    for (const r of lista) {
+      const ja = atuais[String(r.id)];
+      const dados = ja
+        ? { ...r, status: ja.status || "pendente", contatos: ja.contatos || [],
+            dataAgendada: ja.dataAgendada || "", atualizadoPor: ja.atualizadoPor || null,
+            atualizadoEm: ja.atualizadoEm || null }
+        : { ...r, status: "pendente", contatos: [], dataAgendada: "",
+            criadoPor: estado.email, criadoEm: new Date().toISOString() };
+      lote.set(doc(db, "recuperacao", String(r.id)), dados);
+      feitos++;
+      if (++n >= 300) { await lote.commit(); lote = writeBatch(db); n = 0; btn.textContent = `Gravando ${feitos}...`; }
+    }
+    if (n) await lote.commit();
+    btn.textContent = "Importado";
+    toast(`${feitos} pacientes na fila de recuperação`);
   } catch (e) {
     btn.disabled = false; btn.textContent = "Tentar de novo";
     toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");

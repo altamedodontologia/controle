@@ -69,8 +69,10 @@
   <nav class="abas"><div class="abas-in" role="tablist">
     <button class="aba" role="tab" id="t-painel" aria-selected="true">Painel</button>
     <button class="aba" role="tab" id="t-lanc" aria-selected="false">Lançamento</button>
+    <button class="aba" role="tab" id="t-recup" aria-selected="false">Recuperação de perdidos</button>
     <button class="aba" role="tab" id="t-listas" aria-selected="false">Listas de trabalho</button>
     <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção</button>
+    <button class="aba" role="tab" id="t-contratos" aria-selected="false">Contratos</button>
     <button class="aba" role="tab" id="t-precos" aria-selected="false">Preços</button>
     <button class="aba" role="tab" id="t-importar" aria-selected="false" hidden>Importar</button>
     <button class="aba" role="tab" id="t-equipe" aria-selected="false" hidden>Equipe</button>
@@ -215,6 +217,92 @@
       </div>
     </section>
 
+    <section id="v-recup" hidden>
+      <div class="secao-tit">
+        <h2>Recuperação de perdidos</h2>
+        <p>Pacientes que faltaram ou cancelaram e não voltaram. A fila encurta conforme você marca o resultado de cada ligação.</p>
+      </div>
+      <div class="tiles" id="recTiles"></div>
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Fila de contato</h3>
+          <span class="sub" id="recSub"></span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="rqBusca">Buscar</label>
+              <input id="rqBusca" placeholder="nome ou telefone" autocomplete="off"></div>
+            <div class="campo"><label for="rqPrio">Prioridade</label>
+              <select id="rqPrio">
+                <option value="">Todas</option>
+                <option value="1">Urgente, até 30 dias</option>
+                <option value="2">Alta, 31 a 90 dias</option>
+                <option value="3">Média, 91 a 180 dias</option>
+                <option value="4">Baixa, mais de 180 dias</option>
+              </select></div>
+            <div class="campo"><label for="rqProf">Profissional</label><select id="rqProf"></select></div>
+            <div class="campo"><label for="rqUni">Unidade</label><select id="rqUni"></select></div>
+            <div class="campo"><label for="rqSit">Situação</label><select id="rqSit"></select></div>
+          </div>
+        </div>
+        <div class="rolagem"><table id="tabRecup"></table></div>
+      </div>
+    </section>
+
+    <section id="v-contratos" hidden>
+      <div class="secao-tit">
+        <h2>Contratos e termos</h2>
+        <p>Modelos guardados aqui. Para usar, preencha os dados do paciente e imprima.</p>
+      </div>
+
+      <div class="bloco" id="blocoNovoContrato" hidden>
+        <div class="bloco-topo">
+          <h3 id="ctTituloBloco">Novo modelo</h3>
+          <span class="sub">Escreva <code>{{NOME DO PACIENTE}}</code> onde o dado entra. Cada marcador vira um campo para preencher.</span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="ctTitulo">Título do modelo</label>
+              <input id="ctTitulo" placeholder="Contrato de prestação de serviços odontológicos" autocomplete="off"></div>
+            <div class="campo"><label for="ctTipo">Tipo</label>
+              <select id="ctTipo">
+                <option value="tratamento">Contrato de tratamento</option>
+                <option value="imagem">Termo de uso de imagem</option>
+                <option value="outro">Outro documento</option>
+              </select></div>
+          </div>
+          <div class="campo" style="margin-top:12px">
+            <label for="ctCorpo">Texto do documento</label>
+            <textarea id="ctCorpo" rows="16" placeholder="Cole ou escreva o texto completo aqui."></textarea>
+          </div>
+          <p class="pe" id="ctMarcadores"></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button class="btn-primario" id="ctSalvar">Salvar modelo</button>
+            <button class="btn-secundario" id="ctCancelar" hidden>Cancelar edição</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Modelos cadastrados</h3>
+          <span class="sub" id="ctSub"></span>
+        </div>
+        <div class="rolagem"><table id="tabContratos"></table></div>
+      </div>
+
+      <div class="bloco" id="blocoGerado" hidden>
+        <div class="bloco-topo">
+          <h3 id="gerTitulo">Documento pronto</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-secundario" id="gerCopiar">Copiar texto</button>
+            <button class="btn-primario" id="gerImprimir">Imprimir</button>
+          </div>
+        </div>
+        <div class="bloco-corpo"><div class="doc" id="gerCorpo"></div></div>
+      </div>
+    </section>
+
     <section id="v-importar" hidden>
       <div class="secao-tit">
         <h2>Importar planilhas</h2>
@@ -248,6 +336,22 @@
               <input type="file" id="impPrArq" accept=".xlsx,.xlsm,.xls"></div>
           </div>
           <div id="impPrPreview"></div>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Faltas, cancelamentos e abandono</h3>
+          <span class="sub">A planilha com as abas Para contatar e Faltas e cancelamentos. Alimenta a aba Recuperação de perdidos.</span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="impRcArq">Arquivo .xlsx</label>
+              <input type="file" id="impRcArq" accept=".xlsx,.xlsm,.xls"></div>
+            <div class="campo"><label for="impRcLimite">Trazer até quantos dias sem voltar</label>
+              <input type="number" id="impRcLimite" min="30" max="3650" value="180"></div>
+          </div>
+          <div id="impRcPreview"></div>
         </div>
       </div>
 
@@ -308,6 +412,7 @@
   <footer class="rodape">Altamed Odontologia · São Joaquim da Barra e Guará</footer>
 </div>
 
+<div id="areaImpressao" aria-hidden="true"></div>
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>

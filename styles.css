@@ -236,3 +236,39 @@ td.n,th.n{text-align:right}
 @media (min-width:1500px){
   .pagina{padding-inline:40px}
 }
+
+/* ===== recuperação de perdidos ===== */
+.prio{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.prio.p1{background:var(--crit-bg);color:var(--crit)}
+.prio.p2{background:var(--warn-bg);color:var(--warn)}
+.prio.p3{background:var(--azul-fundo);color:var(--azul)}
+.prio.p4{background:var(--surface-2);color:var(--muted)}
+.zap{color:var(--ok);text-decoration:none;font-weight:600;font-size:12px;white-space:nowrap}
+.zap:hover{text-decoration:underline}
+.hist{margin:2px 0 0;font-size:12.5px;border-collapse:collapse;width:auto}
+.hist th,.hist td{border:0;border-bottom:1px solid var(--line);padding:4px 10px 4px 0;white-space:nowrap}
+.hist th{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:none;position:static}
+.hist tr:last-child td{border-bottom:0}
+.hist .nao{color:var(--crit);font-weight:600}
+.hist .sim{color:var(--ok);font-weight:600}
+tr.detalhe td{background:var(--surface-2);white-space:normal}
+
+/* ===== contratos ===== */
+textarea{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+  width:100%;font-family:var(--corpo);font-size:13.5px;line-height:1.6;resize:vertical}
+textarea:focus{border-color:var(--azul)}
+code{background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12px}
+.doc{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:28px 32px;
+  font-family:Georgia,'Times New Roman',serif;font-size:14.5px;line-height:1.75;white-space:pre-wrap;
+  max-width:760px;margin:0 auto}
+.marc{display:inline-block;background:var(--azul-fundo);color:var(--azul);border-radius:5px;
+  padding:1px 6px;font-size:11.5px;font-weight:600;margin:0 4px 4px 0}
+
+/* ===== impressão ===== */
+#areaImpressao{display:none}
+@media print{
+  body.imprimindo>*{display:none!important}
+  body.imprimindo>#areaImpressao{display:block!important;font-family:Georgia,'Times New Roman',serif;
+    font-size:12pt;line-height:1.7;color:#000;white-space:pre-wrap;padding:0}
+  @page{margin:22mm 20mm}
+}
