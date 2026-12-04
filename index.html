@@ -71,7 +71,8 @@
     <button class="aba" role="tab" id="t-lanc" aria-selected="false">Lançamento</button>
     <button class="aba" role="tab" id="t-recup" aria-selected="false">Recuperação de perdidos</button>
     <button class="aba" role="tab" id="t-listas" aria-selected="false">Listas de trabalho</button>
-    <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção</button>
+    <button class="aba" role="tab" id="t-pacientes" aria-selected="false">Prospecção de novos pacientes</button>
+    <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção de dentistas</button>
     <button class="aba" role="tab" id="t-contratos" aria-selected="false">Contratos</button>
     <button class="aba" role="tab" id="t-precos" aria-selected="false">Preços</button>
     <button class="aba" role="tab" id="t-importar" aria-selected="false" hidden>Importar</button>
@@ -154,6 +155,57 @@
     </section>
 
 
+
+    <section id="v-pacientes" hidden>
+      <div class="secao-tit">
+        <h2>Prospecção de novos pacientes</h2>
+        <p>Quem procurou a clínica e ainda não virou paciente. Cada lead registrado aqui tem origem, interesse e histórico de contato.</p>
+      </div>
+
+      <div class="tiles" id="pacTiles"></div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Novo lead</h3>
+          <span class="sub">Registre assim que a pessoa chamar, antes de esquecer de onde ela veio.</span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="pcNome">Nome</label>
+              <input id="pcNome" placeholder="como a pessoa se apresentou" autocomplete="off"></div>
+            <div class="campo"><label for="pcTel">Telefone</label>
+              <input id="pcTel" placeholder="(16) 99999-9999" autocomplete="off" inputmode="tel"></div>
+            <div class="campo"><label for="pcOrigem">Veio de onde</label><select id="pcOrigem"></select></div>
+            <div class="campo"><label for="pcInteresse">O que procura</label>
+              <input id="pcInteresse" placeholder="limpeza, implante, aparelho, avaliação..." autocomplete="off"></div>
+            <div class="campo"><label for="pcUnidade">Unidade</label>
+              <select id="pcUnidade">
+                <option>São Joaquim da Barra</option>
+                <option>Guará</option>
+                <option value="">Ainda não sabe</option>
+              </select></div>
+            <div class="campo"><label for="pcAdd">&nbsp;</label><button class="btn-primario" id="pcAdd">Adicionar</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Leads</h3>
+          <span class="sub" id="pacSub"></span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="pqBusca">Buscar</label>
+              <input id="pqBusca" placeholder="nome, telefone ou interesse" autocomplete="off"></div>
+            <div class="campo"><label for="pqOrigem">Origem</label><select id="pqOrigem"></select></div>
+            <div class="campo"><label for="pqSit">Situação</label><select id="pqSit"></select></div>
+            <div class="campo"><label for="pqUni">Unidade</label><select id="pqUni"></select></div>
+          </div>
+        </div>
+        <div class="rolagem"><table id="tabPacientes"></table></div>
+      </div>
+    </section>
 
     <section id="v-crm" hidden>
       <div class="secao-tit">
@@ -358,7 +410,7 @@
       <div class="bloco">
         <div class="bloco-topo">
           <h3>Diretório ou prospecção de dentistas</h3>
-          <span class="sub">Vira a base da aba Prospecção. Reconhece os dois formatos de planilha.</span>
+          <span class="sub">Vira a base da aba Prospecção de dentistas. Reconhece os dois formatos de planilha.</span>
         </div>
         <div class="bloco-corpo">
           <div class="linha-form">

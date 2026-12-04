@@ -29,6 +29,7 @@ const estado = {
   precos: [], precosCarregado: false,
   leads: [], leadsCarregado: false,
   recup: [], recupCarregado: false, recupResolvidos: false,
+  pacientes: [], pacientesCarregado: false,
   contratos: [], contratosCarregado: false, contratoEditando: null
 };
 
@@ -108,8 +109,8 @@ function montaSeletores() {
 }
 
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-listas","v-listas"],
-  ["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],["t-importar","v-importar"],
-  ["t-equipe","v-equipe"]];
+  ["t-pacientes","v-pacientes"],["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
+  ["t-importar","v-importar"],["t-equipe","v-equipe"]];
 function abre(id) {
   VIEWS.forEach(([t, v]) => {
     const sel = t === id;
@@ -458,6 +459,7 @@ function render() {
   if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
   if (!$("v-crm").hidden) { carregaLeads(); renderCrm(); }
   if (!$("v-recup").hidden) { carregaRecup(); renderRecup(); }
+  if (!$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
 }
 
@@ -1570,3 +1572,193 @@ async function gravaRecup(lista) {
     toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");
   }
 }
+
+/* ===================== prospecção de novos pacientes ===================== */
+const ORIGENS = ["Instagram", "WhatsApp", "Indicação de paciente", "Indicação de dentista",
+  "Anúncio pago", "Google", "Passou na clínica", "Telefone", "Convênio", "Outro"];
+const SITP = {
+  novo:      ["Novo lead", "neutro"],
+  contatado: ["Contatado", "warn"],
+  avaliacao: ["Avaliação agendada", "warn"],
+  orcamento: ["Orçamento enviado", "warn"],
+  fechou:    ["Virou paciente", "ok"],
+  naoquis:   ["Não quis", "crit"],
+  semretorno:["Sem retorno", "crit"]
+};
+const ORDEM_P = ["novo", "contatado", "avaliacao", "orcamento", "fechou", "naoquis", "semretorno"];
+const PERDIDO_P = new Set(["naoquis", "semretorno"]);
+
+async function carregaPacientes() {
+  if (estado.pacientesCarregado) return;
+  estado.pacientesCarregado = true;
+  preencheFiltrosPac();
+  onSnapshot(collection(db, "prospeccao"), snap => {
+    estado.pacientes = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheFiltrosPac();
+    if (!$("v-pacientes").hidden) renderPacientes();
+  }, () => toast("Não consegui ler a prospecção de pacientes"));
+}
+function preencheFiltrosPac() {
+  const so = $("pcOrigem"), fo = $("pqOrigem"), fs = $("pqSit"), fu = $("pqUni");
+  if (so && !so.options.length) ORIGENS.forEach(x => so.add(new Option(x, x)));
+  const vo = fo.value, vs = fs.value, vu = fu.value;
+  fo.innerHTML = '<option value="">Todas as origens</option>';
+  ORIGENS.forEach(x => fo.add(new Option(x, x)));
+  fs.innerHTML = '<option value="">Em aberto, ainda sem desfecho</option><option value="__todos">Todos</option>';
+  ORDEM_P.forEach(k => fs.add(new Option(SITP[k][0], k)));
+  fu.innerHTML = '<option value="">Todas as unidades</option>' +
+    '<option>São Joaquim da Barra</option><option>Guará</option>';
+  fo.value = vo; fs.value = vs; fu.value = vu;
+}
+function renderPacTiles() {
+  const l = estado.pacientes;
+  const mes = new Date().toISOString().slice(0, 7);
+  const noMes = l.filter(x => String(x.criadoEm || "").slice(0, 7) === mes).length;
+  const aContatar = l.filter(x => (x.situacao || "novo") === "novo").length;
+  const aval = l.filter(x => x.situacao === "avaliacao").length;
+  const fechou = l.filter(x => x.situacao === "fechou").length;
+  const desfecho = l.filter(x => ["fechou", "naoquis", "semretorno"].includes(x.situacao)).length;
+  const taxa = desfecho ? (100 * fechou / desfecho) : 0;
+  $("pacTiles").innerHTML =
+    tile("Leads no mês", noMes || "—", "chegaram em " + MESES[new Date().getMonth()].toLowerCase(), "destaque") +
+    tile("A contatar", aContatar || "—", "ainda sem nenhuma resposta", "", aContatar ? "warn" : "") +
+    tile("Avaliações agendadas", aval || "—", "marcadas e ainda não atendidas") +
+    tile("Viraram pacientes", fechou || "—", "fecharam tratamento", "", fechou ? "ok" : "") +
+    tile("Taxa de conversão", desfecho ? taxa.toFixed(0) + "%" : "—",
+         "sobre os leads com desfecho", "", taxa >= 40 ? "ok" : taxa >= 20 ? "warn" : "");
+}
+function renderPacientes() {
+  renderPacTiles();
+  const t = $("tabPacientes");
+  if (!estado.pacientes.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhum lead registrado</strong>` +
+      `Assim que alguém chamar no direct ou no WhatsApp, registre aqui no bloco de cima.</div></td></tr></tbody>`;
+    $("pacSub").textContent = "";
+    return;
+  }
+  const q = normaliza($("pqBusca").value.trim()), qd = soDigitos($("pqBusca").value);
+  const fo = $("pqOrigem").value, fs = $("pqSit").value, fu = $("pqUni").value;
+  let itens = estado.pacientes.slice();
+  if (!fs) itens = itens.filter(x => !["fechou", "naoquis", "semretorno"].includes(x.situacao));
+  else if (fs !== "__todos") itens = itens.filter(x => (x.situacao || "novo") === fs);
+  if (fo) itens = itens.filter(x => x.origem === fo);
+  if (fu) itens = itens.filter(x => x.unidade === fu);
+  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q) ||
+    normaliza(x.interesse).includes(q) || (qd && soDigitos(x.telefone).includes(qd)));
+  itens.sort((a, b) =>
+    ORDEM_P.indexOf(a.situacao || "novo") - ORDEM_P.indexOf(b.situacao || "novo") ||
+    String(b.criadoEm || "").localeCompare(String(a.criadoEm || "")));
+  $("pacSub").textContent = `${itens.length} de ${estado.pacientes.length} leads`;
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>` +
+      `Troque a situação para Todos e veja os que já tiveram desfecho.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Lead</th><th>Telefone</th><th>Veio de</th><th>O que procura</th>` +
+    `<th>Unidade</th><th>Situação</th><th>Último contato</th><th></th></tr></thead><tbody>` +
+    itens.slice(0, 500).map(l => {
+      const sit = l.situacao || "novo";
+      const zap = linkZap(l.telefone);
+      const h = l.historico || [];
+      const ult = h.length ? h[h.length - 1] : null;
+      const perdido = PERDIDO_P.has(sit);
+      return `<tr${perdido ? ' style="opacity:.6"' : ""}><td style="white-space:normal;max-width:220px">` +
+        `<div class="nome-prof">${esc(l.nome)}</div>` +
+        `<div class="pe" style="font-size:11.5px;color:var(--muted)">entrou em ${esc(l.criadoEm ? dataCurta(l.criadoEm) : "—")}</div></td>` +
+        `<td>${esc(telBr(l.telefone))}` +
+        (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">abrir no WhatsApp</a></div>` : "") + `</td>` +
+        `<td>${esc(l.origem || "—")}</td>` +
+        `<td style="white-space:normal;max-width:200px">${esc(l.interesse || "—")}</td>` +
+        `<td>${esc(l.unidade || "—")}</td>` +
+        `<td><select data-psit="${esc(l.id)}" aria-label="Situação">` +
+        ORDEM_P.map(k => `<option value="${k}"${k === sit ? " selected" : ""}>${SITP[k][0]}</option>`).join("") +
+        `</select></td>` +
+        `<td>${ult ? `<span class="pill neutro">${esc(dataCurta(ult.em))}</span> ${esc(String(ult.porNome || "").split(" ")[0])}` +
+          (ult.nota ? `<div class="pe" style="font-size:12px;max-width:220px;white-space:normal">${esc(ult.nota)}</div>` : "")
+          : '<span class="pill neutro">nunca</span>'}</td>` +
+        `<td><button class="btn-icone" data-pcont="${esc(l.id)}">Registrar</button>` +
+        (estado.admin ? ` <button class="btn-icone" data-pdel="${esc(l.id)}">Remover</button>` : "") +
+        `</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+["pqBusca", "pqOrigem", "pqSit", "pqUni"].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener(id === "pqBusca" ? "input" : "change", renderPacientes);
+});
+$("pcAdd") && ($("pcAdd").onclick = async () => {
+  const nome = $("pcNome").value.trim(), tel = $("pcTel").value.trim();
+  if (!nome) { toast("Digite ao menos o nome"); $("pcNome").focus(); return; }
+  const id = (slug(nome).slice(0, 90) + "-" + (soDigitos(tel) || String(Date.now()).slice(-6))).replace(/^-/, "");
+  try {
+    await setDoc(doc(db, "prospeccao", id), {
+      id, nome, telefone: tel, origem: $("pcOrigem").value || "Outro",
+      interesse: $("pcInteresse").value.trim(), unidade: $("pcUnidade").value,
+      situacao: "novo", historico: [],
+      criadoPor: estado.email, criadoEm: new Date().toISOString()
+    });
+    ["pcNome", "pcTel", "pcInteresse"].forEach(x => $(x).value = "");
+    toast("Lead registrado"); $("pcNome").focus();
+  } catch (e) { toast("Não consegui registrar"); }
+});
+document.addEventListener("change", async e => {
+  const s = e.target;
+  if (!s.dataset?.psit) return;
+  const l = estado.pacientes.find(x => x.id === s.dataset.psit);
+  if (!l) return;
+  try {
+    await updateDoc(doc(db, "prospeccao", l.id), {
+      situacao: s.value, atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
+    });
+    toast("Situação atualizada");
+  } catch (err) { toast("Não consegui atualizar"); }
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest?.("[data-pdel]");
+  if (!b) return;
+  const id = b.getAttribute("data-pdel");
+  if (b.dataset.confirma !== "1") {
+    b.dataset.confirma = "1"; b.textContent = "Confirmar";
+    setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover"; } }, 4000);
+    return;
+  }
+  try { await deleteDoc(doc(db, "prospeccao", id)); toast("Lead removido"); }
+  catch (err) { toast("Não consegui remover"); }
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-pcont]");
+  if (!b) return;
+  const l = estado.pacientes.find(x => x.id === b.getAttribute("data-pcont"));
+  if (!l) return;
+  const linha = b.closest("tr");
+  if (linha.nextElementSibling?.dataset?.form === l.id) { linha.nextElementSibling.remove(); return; }
+  if (linha.nextElementSibling?.classList.contains("detalhe")) linha.nextElementSibling.remove();
+  const sit = l.situacao || "novo";
+  const prox = sit === "novo" ? "contatado" : sit;
+  const tr = document.createElement("tr");
+  tr.className = "detalhe"; tr.dataset.form = l.id;
+  tr.innerHTML = `<td colspan="8"><div class="linha-form" style="padding:4px 0">
+      <div class="campo"><label>Como foi o contato</label>
+        <input class="pNota" placeholder="o que perguntou, o que ficou combinado" autocomplete="off"></div>
+      <div class="campo"><label>Nova situação</label><select class="pNovaSit">` +
+    ORDEM_P.map(k => `<option value="${k}"${k === prox ? " selected" : ""}>${SITP[k][0]}</option>`).join("") +
+    `</select></div>
+      <div class="campo"><label>&nbsp;</label><button class="btn-primario pSalvar">Salvar contato</button></div>
+    </div></td>`;
+  linha.after(tr);
+  const inp = tr.querySelector(".pNota");
+  inp.focus();
+  const salvar = async () => {
+    const hist = (l.historico || []).concat([{
+      em: new Date().toISOString(), por: estado.email, porNome: estado.nome, nota: inp.value.trim()
+    }]);
+    try {
+      await updateDoc(doc(db, "prospeccao", l.id), {
+        historico: hist, situacao: tr.querySelector(".pNovaSit").value,
+        atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
+      });
+      tr.remove(); toast("Contato registrado");
+    } catch (err) { toast("Não consegui registrar"); }
+  };
+  tr.querySelector(".pSalvar").onclick = salvar;
+  inp.onkeydown = ev => { if (ev.key === "Enter") salvar(); };
+});
