@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Controle · Altamed Odontologia</title>
+<meta name="description" content="Controle mensal da equipe de odontologia da Altamed: agendamentos, faltas e listas de trabalho.">
+<meta name="theme-color" content="#226EAA">
+<link rel="icon" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ======= entrada ======= -->
+<div id="telaLogin" class="tela-login">
+  <div class="cartao-login">
+    <img src="logo.png" alt="Altamed Odontologia" class="logo-login">
+    <h1>Controle da equipe</h1>
+    <p class="sub">Agendamentos, faltas e listas de trabalho da odontologia.</p>
+    <button id="btnEntrar" class="btn-google">
+      <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
+        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+      </svg>
+      Entrar com a conta Google
+    </button>
+    <p class="aviso-login" id="avisoLogin" hidden></p>
+    <p class="rodape-login">Use a conta de e-mail que a clínica cadastrou para você.</p>
+  </div>
+</div>
+
+<!-- ======= sem permissão ======= -->
+<div id="telaBloqueio" class="tela-login" hidden>
+  <div class="cartao-login">
+    <img src="logo.png" alt="Altamed Odontologia" class="logo-login">
+    <h1>Acesso ainda não liberado</h1>
+    <p class="sub">Você entrou como <strong id="emailBloqueado"></strong>, mas essa conta ainda não está na lista da equipe.</p>
+    <p class="sub">Peça para a gestão liberar esse e-mail e atualize a página.</p>
+    <button id="btnSairBloqueio" class="btn-secundario">Entrar com outra conta</button>
+  </div>
+</div>
+
+<!-- ======= aplicação ======= -->
+<div id="app" hidden>
+  <header class="topo">
+    <div class="topo-in">
+      <div class="marca">
+        <img src="logo.png" alt="" class="logo-topo">
+        <div>
+          <b>Controle da equipe</b>
+          <small>Altamed Odontologia</small>
+        </div>
+      </div>
+      <span class="espaco"></span>
+      <div class="ctrl">
+        <select id="selMes" aria-label="Mês"></select>
+        <select id="selAno" aria-label="Ano"></select>
+        <button id="btnSair" class="btn-icone" title="Sair"><span id="quem"></span> Sair</button>
+      </div>
+    </div>
+    <nav class="abas"><div class="abas-in" role="tablist">
+      <button class="aba" role="tab" id="t-painel" aria-selected="true">Painel</button>
+      <button class="aba" role="tab" id="t-lanc" aria-selected="false">Lançamento</button>
+      <button class="aba" role="tab" id="t-listas" aria-selected="false">Listas de trabalho</button>
+      <button class="aba" role="tab" id="t-equipe" aria-selected="false" hidden>Equipe</button>
+    </div></nav>
+  </header>
+
+  <main class="pagina">
+
+    <section id="v-painel">
+      <div class="tiles" id="tiles"></div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Taxa de falta mês a mês</h3><span class="sub" id="grafSub"></span></div>
+        <div class="bloco-corpo">
+          <div id="graf"></div>
+          <div class="legenda">
+            <span><i class="pt" style="background:var(--ok)"></i>até 15%</span>
+            <span><i class="pt" style="background:var(--warn)"></i>15 a 25%</span>
+            <span><i class="pt" style="background:var(--crit)"></i>acima de 25%</span>
+          </div>
+        </div>
+      </div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Por profissional</h3><span class="sub" id="profSub"></span></div>
+        <div class="rolagem"><table id="tabProf"></table></div>
+      </div>
+    </section>
+
+    <section id="v-lanc" hidden>
+      <div class="secao-tit">
+        <h2 id="lancTit">Lançamento</h2>
+        <p>Clique na célula e digite. Salva sozinho ao sair do campo.</p>
+      </div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Agendamentos e faltas por dia</h3><span class="sub" id="lancSub"></span></div>
+        <div class="rolagem"><table class="grade" id="grade"></table></div>
+      </div>
+    </section>
+
+    <section id="v-listas" hidden>
+      <div class="secao-tit">
+        <h2>Listas de trabalho</h2>
+        <p>Quem já foi contatado, o que respondeu e o que ficou pendente.</p>
+      </div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Nova entrada</h3><span class="sub">O registro guarda quem lançou e quando.</span></div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="lTipo">Lista</label>
+              <select id="lTipo">
+                <option value="abandono">Abandono de tratamento</option>
+                <option value="cancelamento">Cancelamento ou falta</option>
+                <option value="limpeza">Limpeza anual Clube</option>
+                <option value="semconsulta">Paciente sem consulta</option>
+              </select></div>
+            <div class="campo"><label for="lRef">Nº do paciente</label><input id="lRef" placeholder="ex.: 3412" autocomplete="off"></div>
+            <div class="campo"><label for="lProf">Profissional</label><select id="lProf"></select></div>
+            <div class="campo"><label for="lStatus">Situação</label>
+              <select id="lStatus">
+                <option value="pendente">A contatar</option>
+                <option value="tentado">Tentativa sem retorno</option>
+                <option value="agendado">Agendado</option>
+                <option value="recusou">Recusou</option>
+              </select></div>
+            <div class="campo"><label for="lObs">Observação</label><input id="lObs" placeholder="o que ficou combinado" autocomplete="off"></div>
+            <div class="campo"><label for="lAdd">&nbsp;</label><button class="btn-primario" id="lAdd">Adicionar</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Entradas</h3>
+          <select id="fTipo" aria-label="Filtrar lista">
+            <option value="">Todas as listas</option>
+            <option value="abandono">Abandono de tratamento</option>
+            <option value="cancelamento">Cancelamento ou falta</option>
+            <option value="limpeza">Limpeza anual Clube</option>
+            <option value="semconsulta">Paciente sem consulta</option>
+          </select></div>
+        <div class="rolagem"><table id="tabListas"></table></div>
+      </div>
+    </section>
+
+    <section id="v-equipe" hidden>
+      <div class="secao-tit"><h2>Equipe</h2><p>Quem entra no sistema e quem aparece na grade.</p></div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Liberar acesso</h3><span class="sub">A pessoa entra com a conta Google desse e-mail.</span></div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="aEmail">E-mail</label><input id="aEmail" type="email" placeholder="nome@gmail.com" autocomplete="off"></div>
+            <div class="campo"><label for="aNome">Nome</label><input id="aNome" placeholder="como chamar" autocomplete="off"></div>
+            <div class="campo"><label for="aAdd">&nbsp;</label><button class="btn-primario" id="aAdd">Liberar</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Com acesso</h3><span class="sub" id="acSub"></span></div>
+        <div class="rolagem"><table id="tabAcesso"></table></div>
+      </div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Incluir profissional na grade</h3></div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="pNome">Nome</label><input id="pNome" placeholder="MARIA BEATRIZ" autocomplete="off"></div>
+            <div class="campo"><label for="pUnidade">Unidade</label>
+              <select id="pUnidade"><option>São Joaquim da Barra</option><option>Guará</option><option>As duas</option></select></div>
+            <div class="campo"><label for="pAdd">&nbsp;</label><button class="btn-primario" id="pAdd">Incluir</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Profissionais</h3><span class="sub" id="eqSub"></span></div>
+        <div class="rolagem"><table id="tabEquipe"></table></div>
+      </div>
+    </section>
+
+  </main>
+  <footer class="rodape">Altamed Odontologia · São Joaquim da Barra e Guará</footer>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
