@@ -149,11 +149,16 @@
     <section id="v-equipe" hidden>
       <div class="secao-tit"><h2>Equipe</h2><p>Quem entra no sistema e quem aparece na grade.</p></div>
       <div class="bloco">
-        <div class="bloco-topo"><h3>Liberar acesso</h3><span class="sub">A pessoa entra com a conta Google desse e-mail.</span></div>
+        <div class="bloco-topo"><h3>Liberar acesso</h3><span class="sub">A pessoa entra com a conta Google desse e-mail. Gestão pode excluir e administrar; o outro nível só preenche e corrige.</span></div>
         <div class="bloco-corpo">
           <div class="linha-form">
             <div class="campo"><label for="aEmail">E-mail</label><input id="aEmail" type="email" placeholder="nome@gmail.com" autocomplete="off"></div>
             <div class="campo"><label for="aNome">Nome</label><input id="aNome" placeholder="como chamar" autocomplete="off"></div>
+            <div class="campo"><label for="aNivel">Nível de acesso</label>
+              <select id="aNivel">
+                <option value="lanca">Lança dados, sem excluir</option>
+                <option value="gestao">Gestão, acesso total</option>
+              </select></div>
             <div class="campo"><label for="aAdd">&nbsp;</label><button class="btn-primario" id="aAdd">Liberar</button></div>
           </div>
         </div>

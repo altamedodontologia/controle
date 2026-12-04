@@ -310,7 +310,7 @@ function renderListas() {
     return;
   }
   t.innerHTML = `<thead><tr><th>Lista</th><th>Nº paciente</th><th>Profissional</th><th>Situação</th>` +
-    `<th>Observação</th><th>Lançado por</th><th></th></tr></thead><tbody>` +
+    `<th>Observação</th><th>Lançado por</th><th>${estado.admin ? "" : ""}</th></tr></thead><tbody>` +
     itens.map(x => {
       const s = SIT[x.status] || SIT.pendente;
       return `<tr><td>${esc(ROTULO[x.tipo] || x.tipo)}</td><td class="nome-prof">${esc(x.ref)}</td>` +
@@ -319,7 +319,7 @@ function renderListas() {
         Object.keys(SIT).map(k => `<option value="${k}"${k === x.status ? " selected" : ""}>${SIT[k][0]}</option>`).join("") +
         `</select></td><td style="white-space:normal;max-width:300px">${esc(x.obs || "")}</td>` +
         `<td>${esc((x.porNome || x.por || "—").split(" ")[0])}<br><span class="pill neutro">${esc(dataCurta(x.em))}</span></td>` +
-        `<td><button class="btn-icone" data-del="${esc(x.id)}">Remover</button></td></tr>`;
+        `<td>${estado.admin ? `<button class="btn-icone" data-del="${esc(x.id)}">Remover</button>` : ""}</td></tr>`;
     }).join("") + `</tbody>`;
 }
 $("fTipo").onchange = renderListas;
@@ -362,17 +362,22 @@ function renderAcesso() {
       `Libere acima o e-mail de cada pessoa da equipe.</div></td></tr></tbody>`;
     $("acSub").textContent = ""; return;
   }
-  t.innerHTML = `<thead><tr><th>E-mail</th><th>Nome</th><th></th></tr></thead><tbody>` +
+  t.innerHTML = `<thead><tr><th>E-mail</th><th>Nome</th><th>Nível</th><th></th></tr></thead><tbody>` +
     estado.acesso.map(a => `<tr><td class="nome-prof">${esc(a.id)}</td><td>${esc(a.nome || "—")}</td>` +
-      `<td>${a.admin === true ? '<span class="pill azul">gestão</span>' : `<button class="btn-icone" data-dela="${esc(a.id)}">Remover</button>`}</td></tr>`).join("") + `</tbody>`;
+      `<td>${a.admin === true ? '<span class="pill azul">gestão</span>' : '<span class="pill neutro">lança dados</span>'}</td>` +
+      `<td><button class="btn-icone" data-dela="${esc(a.id)}">Remover</button></td></tr>`).join("") + `</tbody>`;
   $("acSub").textContent = estado.acesso.length + " além da gestão";
 }
 $("aAdd").onclick = async () => {
   const email = $("aEmail").value.trim().toLowerCase();
   if (!email || !email.includes("@")) { toast("Digite um e-mail válido"); $("aEmail").focus(); return; }
   try {
-    await setDoc(doc(db, "equipe", email), { id: email, nome: $("aNome").value.trim(), em: new Date().toISOString() });
-    $("aEmail").value = ""; $("aNome").value = ""; toast("Acesso liberado");
+    const gestao = $("aNivel").value === "gestao";
+    await setDoc(doc(db, "equipe", email), {
+      id: email, nome: $("aNome").value.trim(), admin: gestao, em: new Date().toISOString()
+    });
+    $("aEmail").value = ""; $("aNome").value = "";
+    toast(gestao ? "Liberada como gestão" : "Liberada para lançar dados");
   } catch (e) { toast("Não consegui liberar"); }
 };
 document.addEventListener("click", async e => {
