@@ -80,8 +80,7 @@ button,input,select{font:inherit;color:inherit}
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
   padding-block:10px}
 .marca{display:flex;align-items:center;gap:10px;min-width:0}
-.logo-topo{width:34px;height:34px;object-fit:contain;flex:none;background:#fff;
-  border-radius:9px;padding:3px}
+.logo-topo{width:auto;height:34px;object-fit:contain;flex:none}
 .marca b{font-family:var(--display);font-size:15px;font-weight:600;letter-spacing:-.01em;display:block;
   white-space:nowrap;color:var(--topo-fg)}
 .marca small{display:block;color:var(--topo-sub);font-size:11px;letter-spacing:.05em;text-transform:uppercase}
