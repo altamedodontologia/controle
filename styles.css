@@ -102,7 +102,7 @@ select:hover,.btn-icone:hover{border-color:var(--line-forte)}
 .btn-primario:hover{filter:brightness(1.08)}
 .btn-primario:disabled{opacity:.5;cursor:not-allowed}
 
-.abas{border-top:1px solid var(--topo-linha);overflow-x:auto}
+.abas{border-top:1px solid var(--topo-linha);overflow-x:auto;background:var(--topo-bg)}
 .abas-in{display:flex;gap:2px;max-width:1320px;margin:0 auto;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .aba{background:none;border:0;border-bottom:2px solid transparent;padding:11px 15px;color:var(--topo-sub);
@@ -210,4 +210,30 @@ td.n,th.n{text-align:right}
   .tile .num{font-size:24px}
   .marca small{display:none}
   .btn-icone span{display:none}
+}
+
+
+/* ---------- barra lateral no computador ---------- */
+@media (min-width:900px){
+  #app{display:grid;min-height:100vh;
+    grid-template-columns:238px minmax(0,1fr);
+    grid-template-rows:auto 1fr auto;
+    grid-template-areas:"topo topo" "nav pagina" "nav rodape"}
+  .topo{grid-area:topo}
+  .topo-in{max-width:none;min-height:56px;flex-wrap:nowrap}
+  .abas{grid-area:nav;border-top:0;border-right:1px solid var(--topo-linha);
+    overflow:visible;height:100%}
+  .abas-in{flex-direction:column;gap:1px;margin:0;max-width:none;
+    padding-left:0;padding-right:0;padding-block:12px;
+    position:sticky;top:56px;max-height:calc(100vh - 56px);overflow-y:auto}
+  .aba{text-align:left;padding:11px 20px;border-bottom:0;
+    border-left:3px solid transparent;white-space:normal}
+  .aba:hover{background:rgba(255,255,255,.08)}
+  .aba[aria-selected="true"]{border-bottom-color:transparent;
+    border-left-color:var(--ciano);background:rgba(255,255,255,.12)}
+  .pagina{grid-area:pagina;margin:0;max-width:none;padding-inline:26px;padding-block:24px 48px}
+  .rodape{grid-area:rodape;text-align:left;padding-left:26px}
+}
+@media (min-width:1500px){
+  .pagina{padding-inline:40px}
 }
