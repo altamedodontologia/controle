@@ -26,7 +26,8 @@ const estado = {
   ano: hoje.getFullYear(), mes: hoje.getMonth() + 1,
   profs: [], agenda: {}, listas: [], acesso: [],
   email: null, nome: null, admin: false,
-  precos: [], precosCarregado: false
+  precos: [], precosCarregado: false,
+  leads: [], leadsCarregado: false
 };
 
 const $ = id => document.getElementById(id);
@@ -104,7 +105,7 @@ function montaSeletores() {
 }
 
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-listas","v-listas"],
-  ["t-precos","v-precos"],["t-importar","v-importar"],["t-equipe","v-equipe"]];
+  ["t-crm","v-crm"],["t-precos","v-precos"],["t-importar","v-importar"],["t-equipe","v-equipe"]];
 function abre(id) {
   VIEWS.forEach(([t, v]) => {
     const sel = t === id;
@@ -451,6 +452,7 @@ function render() {
   if (!$("v-listas").hidden) renderListas();
   if (!$("v-equipe").hidden) renderEquipe();
   if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
+  if (!$("v-crm").hidden) { carregaLeads(); renderCrm(); }
 }
 
 /* ===================== início ===================== */
@@ -761,6 +763,264 @@ async function gravaPrecos(porGrupo, grupos) {
     }
     btn.textContent = "Importado";
     toast("Tabela de preços gravada");
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Tentar de novo";
+    toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");
+  }
+}
+
+/* ===================== prospecção (CRM) ===================== */
+const SITUACOES = {
+  novo:      ["A contatar",        "neutro"],
+  contatado: ["Contatado",         "warn"],
+  sim:       ["Respondeu sim",     "ok"],
+  parceiro:  ["Parceiro ativo",    "azul"],
+  nao:       ["Respondeu não",     "crit"]
+};
+const ORDEM_SIT = ["novo", "contatado", "sim", "parceiro", "nao"];
+
+async function carregaLeads() {
+  if (estado.leadsCarregado) return;
+  estado.leadsCarregado = true;
+  onSnapshot(collection(db, "leads"), snap => {
+    estado.leads = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheFiltrosCrm();
+    if (!$("v-crm").hidden) renderCrm();
+  }, () => toast("Não consegui ler a base de prospecção"));
+}
+function preencheFiltrosCrm() {
+  const c = $("cqCidade"), s = $("cqSit"), dl = $("listaCidades");
+  const vc = c.value, vs = s.value;
+  const cidades = [...new Set(estado.leads.map(l => l.cidade).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  c.innerHTML = '<option value="">Todas as cidades</option>';
+  cidades.forEach(x => c.add(new Option(x, x)));
+  s.innerHTML = '<option value="">Todas as situações</option>';
+  ORDEM_SIT.forEach(k => s.add(new Option(SITUACOES[k][0], k)));
+  c.value = vc; s.value = vs;
+  dl.innerHTML = cidades.map(x => `<option value="${esc(x)}">`).join("");
+}
+function renderCrmTiles() {
+  const cont = {};
+  ORDEM_SIT.forEach(k => cont[k] = 0);
+  estado.leads.forEach(l => { cont[l.situacao || "novo"] = (cont[l.situacao || "novo"] || 0) + 1; });
+  const trabalhados = estado.leads.length - cont.novo;
+  const conv = trabalhados > 0 ? (100 * (cont.sim + cont.parceiro) / trabalhados) : 0;
+  $("crmTiles").innerHTML =
+    tile("Na base", estado.leads.length || "—", "", "destaque") +
+    tile("A contatar", cont.novo || "—", "ainda sem nenhum contato") +
+    tile("Contatados", trabalhados || "—", "já receberam abordagem") +
+    tile("Responderam sim", (cont.sim + cont.parceiro) || "—",
+         trabalhados ? conv.toFixed(0) + "% de conversão" : "", "", conv >= 20 ? "ok" : "") +
+    tile("Parceiros ativos", cont.parceiro || "—", "enviando pacientes");
+}
+function renderCrm() {
+  renderCrmTiles();
+  const t = $("tabLeads");
+  if (!estado.leads.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Base de prospecção vazia</strong>` +
+      `Inclua um contato acima, ou importe o diretório de dentistas pela aba Importar.</div></td></tr></tbody>`;
+    return;
+  }
+  const q = normaliza($("cqBusca").value.trim());
+  const fc = $("cqCidade").value, fs = $("cqSit").value;
+  let itens = estado.leads;
+  if (fc) itens = itens.filter(l => l.cidade === fc);
+  if (fs) itens = itens.filter(l => (l.situacao || "novo") === fs);
+  if (q) itens = itens.filter(l =>
+    normaliza(l.clinica).includes(q) || normaliza(l.dentista).includes(q) ||
+    String(l.telefone || "").replace(/\D/g, "").includes(q.replace(/\D/g, "")) && q.replace(/\D/g, ""));
+  itens.sort((a, b) =>
+    ORDEM_SIT.indexOf(a.situacao || "novo") - ORDEM_SIT.indexOf(b.situacao || "novo") ||
+    String(a.clinica || a.dentista).localeCompare(String(b.clinica || b.dentista), "pt-BR"));
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada encontrado</strong>` +
+      `Ajuste a busca ou limpe os filtros.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Clínica e dentista</th><th>Cidade</th><th>Telefone</th><th>Situação</th>` +
+    `<th>Último contato</th><th>Registrar</th></tr></thead><tbody>` +
+    itens.slice(0, 400).map(l => {
+      const h = (l.historico || []);
+      const ult = h.length ? h[h.length - 1] : null;
+      const sit = l.situacao || "novo";
+      return `<tr><td style="white-space:normal;max-width:300px">` +
+        `<div class="nome-prof">${esc(l.clinica || l.dentista || "—")}</div>` +
+        (l.clinica && l.dentista ? `<div class="pe" style="color:var(--muted);font-size:12px">${esc(l.dentista)}</div>` : "") +
+        `</td><td>${esc(l.cidade || "—")}</td><td>${esc(l.telefone || "—")}</td>` +
+        `<td><select data-lsit="${esc(l.id)}" aria-label="Situação">` +
+        ORDEM_SIT.map(k => `<option value="${k}"${k === sit ? " selected" : ""}>${SITUACOES[k][0]}</option>`).join("") +
+        `</select></td>` +
+        `<td>${ult ? `<span class="pill neutro">${esc(dataCurta(ult.em))}</span> ${esc((ult.porNome || "").split(" ")[0])}` +
+          (ult.nota ? `<div class="pe" style="font-size:12px;max-width:220px;white-space:normal">${esc(ult.nota)}</div>` : "")
+          : '<span class="pill neutro">nunca</span>'}</td>` +
+        `<td><button class="btn-icone" data-lcont="${esc(l.id)}">Anotar contato</button></td></tr>`;
+    }).join("") + `</tbody>`;
+}
+["cqBusca", "cqCidade", "cqSit"].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener(id === "cqBusca" ? "input" : "change", renderCrm);
+});
+$("cAdd") && ($("cAdd").onclick = async () => {
+  const clinica = $("cClinica").value.trim(), dentista = $("cDentista").value.trim();
+  if (!clinica && !dentista) { toast("Informe ao menos a clínica ou o dentista"); $("cClinica").focus(); return; }
+  const id = slug((clinica || dentista) + "-" + ($("cCidade").value.trim() || "")).slice(0, 180) ||
+    String(Date.now());
+  try {
+    await setDoc(doc(db, "leads", id), {
+      id, clinica, dentista, cidade: $("cCidade").value.trim(),
+      telefone: $("cTelefone").value.trim(), situacao: "novo", historico: [],
+      criadoPor: estado.email, criadoEm: new Date().toISOString()
+    });
+    ["cClinica", "cDentista", "cTelefone"].forEach(x => $(x).value = "");
+    toast("Incluído na base"); $("cClinica").focus();
+  } catch (e) { toast("Não consegui incluir"); }
+});
+document.addEventListener("change", async e => {
+  const s = e.target;
+  if (!s.dataset?.lsit) return;
+  const l = estado.leads.find(x => x.id === s.dataset.lsit);
+  if (!l) return;
+  try {
+    await updateDoc(doc(db, "leads", l.id), {
+      situacao: s.value, atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
+    });
+    toast("Situação atualizada");
+  } catch (err) { toast("Não consegui atualizar"); }
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest?.("[data-lcont]");
+  if (!b) return;
+  const l = estado.leads.find(x => x.id === b.getAttribute("data-lcont"));
+  if (!l) return;
+  const linha = b.closest("tr");
+  if (linha.nextElementSibling?.dataset?.form === l.id) { linha.nextElementSibling.remove(); return; }
+  const tr = document.createElement("tr");
+  tr.dataset.form = l.id;
+  tr.innerHTML = `<td colspan="6" style="background:var(--surface-2);white-space:normal">
+    <div class="linha-form" style="padding:4px 0">
+      <div class="campo"><label>Como foi o contato</label>
+        <input class="cNota" placeholder="o que foi conversado, o que ficou combinado" autocomplete="off"></div>
+      <div class="campo"><label>Nova situação</label><select class="cNovaSit">` +
+      ORDEM_SIT.map(k => `<option value="${k}"${k === (l.situacao || "novo") ? " selected" : ""}>${SITUACOES[k][0]}</option>`).join("") +
+      `</select></div>
+      <div class="campo"><label>&nbsp;</label><button class="btn-primario cSalvar">Salvar contato</button></div>
+    </div></td>`;
+  linha.after(tr);
+  const inp = tr.querySelector(".cNota");
+  inp.focus();
+  const salvar = async () => {
+    const hist = (l.historico || []).concat([{
+      em: new Date().toISOString(), por: estado.email, porNome: estado.nome,
+      nota: inp.value.trim()
+    }]);
+    try {
+      await updateDoc(doc(db, "leads", l.id), {
+        historico: hist, situacao: tr.querySelector(".cNovaSit").value,
+        atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
+      });
+      tr.remove(); toast("Contato registrado");
+    } catch (err) { toast("Não consegui registrar"); }
+  };
+  tr.querySelector(".cSalvar").onclick = salvar;
+  inp.onkeydown = ev => { if (ev.key === "Enter") salvar(); };
+});
+
+/* --- importação da base de dentistas --- */
+function extraiLeads(wb) {
+  const achados = {};
+  wb.SheetNames.forEach(nome => {
+    const ws = wb.Sheets[nome];
+    const linhas = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, blankrows: false });
+    let hi = -1;
+    for (let i = 0; i < Math.min(linhas.length, 20); i++) {
+      const txt = normaliza((linhas[i] || []).join("|"));
+      if (txt.includes("ESTABELECIMENTO") || txt.includes("NOME DO DENTISTA")) { hi = i; break; }
+    }
+    if (hi < 0) return;
+    const cab = (linhas[hi] || []).map(x => normaliza(x));
+    const ix = alvo => cab.findIndex(c => c && c.includes(alvo));
+    const iCid = ix("CIDADE"), iEst = ix("ESTABELECIMENTO"), iCli = ix("NOME DA CLINICA"),
+      iDen = ix("NOME DO DENTISTA"), iEnd = ix("ENDERECO"), iTel = ix("TELEFONE"),
+      iMail = ix("MAIL"), iCro = ix("CRO"), iNota = ix("NOTA"), iAval = ix("AVALIAC"),
+      iObs = ix("OBSERVAC"), iResp = ix("RESPONDEU"), iJa = ix("JA ESTA");
+    const cidadeAba = /SAO JOAQUIM|GUARA|ORLANDIA/.test(normaliza(nome)) ? nome.trim() : "";
+    for (let i = hi + 1; i < linhas.length; i++) {
+      const L = linhas[i] || [];
+      const pega = j => (j >= 0 && L[j] != null) ? String(L[j]).trim() : "";
+      const clinica = pega(iCli) || pega(iEst);
+      const dentista = pega(iDen);
+      if (!clinica && !dentista) continue;
+      const cidade = pega(iCid) || cidadeAba;
+      const id = slug((clinica || dentista) + "-" + cidade).slice(0, 180);
+      if (!id) continue;
+      const ja = achados[id] || (achados[id] = {
+        id, clinica, dentista, cidade, endereco: "", telefone: "", email: "", cro: "",
+        notaGoogle: null, avaliacoes: null, obs: "", situacao: "novo", historico: []
+      });
+      if (!ja.dentista && dentista) ja.dentista = dentista;
+      if (!ja.clinica && clinica) ja.clinica = clinica;
+      if (!ja.endereco) ja.endereco = pega(iEnd);
+      if (!ja.telefone) ja.telefone = pega(iTel);
+      if (!ja.email) ja.email = pega(iMail);
+      if (!ja.cro) ja.cro = pega(iCro);
+      if (!ja.obs) ja.obs = pega(iObs);
+      if (ja.notaGoogle == null && iNota >= 0 && typeof L[iNota] === "number") ja.notaGoogle = L[iNota];
+      if (ja.avaliacoes == null && iAval >= 0 && typeof L[iAval] === "number") ja.avaliacoes = L[iAval];
+      const resp = normaliza(pega(iResp));
+      if (resp.startsWith("SIM")) ja.situacao = "sim";
+      else if (resp.startsWith("NAO")) ja.situacao = "nao";
+      else if (normaliza(pega(iJa)).startsWith("SIM") && ja.situacao === "novo") ja.situacao = "contatado";
+    }
+  });
+  return achados;
+}
+$("impLeArq") && ($("impLeArq").onchange = async () => {
+  const alvo = $("impLePreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impLeArq"));
+    const achados = extraiLeads(wb);
+    const lista = Object.values(achados);
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava uma coluna ESTABELECIMENTO / PROFISSIONAL ou NOME DO DENTISTA.</p>`;
+      return;
+    }
+    const porCidade = {};
+    lista.forEach(l => porCidade[l.cidade || "sem cidade"] = (porCidade[l.cidade || "sem cidade"] || 0) + 1);
+    const jaTem = new Set(estado.leads.map(l => l.id));
+    const novos = lista.filter(l => !jaTem.has(l.id)).length;
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Cidade</th><th class="n">Contatos</th></tr></thead><tbody>` +
+      Object.keys(porCidade).sort().map(c => `<tr><td class="nome-prof">${esc(c)}</td><td class="n">${porCidade[c]}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${lista.length}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">${novos} novos e ${lista.length - novos} já existentes. ` +
+      `Os que já existem têm os dados de cadastro atualizados, mas a situação e o histórico são preservados.</p>` +
+      `<button class="btn-primario" id="impLeOk">Gravar ${lista.length} contatos</button>`;
+    $("impLeOk").onclick = () => gravaLeads(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+async function gravaLeads(lista) {
+  const btn = $("impLeOk");
+  btn.disabled = true;
+  const atuais = {};
+  estado.leads.forEach(l => atuais[l.id] = l);
+  try {
+    let lote = writeBatch(db), n = 0, feitos = 0;
+    for (const l of lista) {
+      const ja = atuais[l.id];
+      const dados = ja
+        ? { ...l, situacao: ja.situacao || "novo", historico: ja.historico || [] }
+        : { ...l, criadoPor: estado.email, criadoEm: new Date().toISOString() };
+      lote.set(doc(db, "leads", l.id), dados);
+      feitos++;
+      if (++n >= 400) { await lote.commit(); lote = writeBatch(db); n = 0; btn.textContent = `Gravando ${feitos}...`; }
+    }
+    if (n) await lote.commit();
+    btn.textContent = "Importado";
+    toast(`${feitos} contatos na base de prospecção`);
   } catch (e) {
     btn.disabled = false; btn.textContent = "Tentar de novo";
     toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");

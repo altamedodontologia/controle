@@ -42,5 +42,10 @@ service cloud.firestore {
       allow read: if equipe() || fundadora();
       allow write: if gestao() || fundadora();
     }
+    match /leads/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
   }
 }

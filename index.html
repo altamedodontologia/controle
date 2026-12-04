@@ -67,6 +67,7 @@
       <button class="aba" role="tab" id="t-painel" aria-selected="true">Painel</button>
       <button class="aba" role="tab" id="t-lanc" aria-selected="false">Lançamento</button>
       <button class="aba" role="tab" id="t-listas" aria-selected="false">Listas de trabalho</button>
+      <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção</button>
       <button class="aba" role="tab" id="t-precos" aria-selected="false">Preços</button>
       <button class="aba" role="tab" id="t-importar" aria-selected="false" hidden>Importar</button>
       <button class="aba" role="tab" id="t-equipe" aria-selected="false" hidden>Equipe</button>
@@ -149,6 +150,44 @@
     </section>
 
 
+
+    <section id="v-crm" hidden>
+      <div class="secao-tit">
+        <h2>Prospecção de dentistas</h2>
+        <p>Base única de clínicas e profissionais, com a situação e o histórico de cada contato.</p>
+      </div>
+
+      <div class="tiles" id="crmTiles"></div>
+
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Novo contato na base</h3>
+          <span class="sub">Para incluir uma clínica que ainda não está na lista</span></div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="cClinica">Clínica</label><input id="cClinica" placeholder="Bianchini Odontologia" autocomplete="off"></div>
+            <div class="campo"><label for="cDentista">Dentista</label><input id="cDentista" placeholder="nome do profissional" autocomplete="off"></div>
+            <div class="campo"><label for="cCidade">Cidade</label><input id="cCidade" list="listaCidades" placeholder="São Joaquim da Barra" autocomplete="off">
+              <datalist id="listaCidades"></datalist></div>
+            <div class="campo"><label for="cTelefone">Telefone</label><input id="cTelefone" placeholder="(16) 90000-0000" autocomplete="off"></div>
+            <div class="campo"><label for="cAdd">&nbsp;</label><button class="btn-primario" id="cAdd">Incluir</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Base</h3>
+          <div class="ctrl">
+            <input id="cqBusca" placeholder="buscar clínica, dentista ou telefone" autocomplete="off"
+              style="background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:7px 11px;min-width:220px">
+            <select id="cqCidade" aria-label="Cidade"></select>
+            <select id="cqSit" aria-label="Situação"></select>
+          </div>
+        </div>
+        <div class="rolagem"><table id="tabLeads"></table></div>
+      </div>
+    </section>
+
     <section id="v-precos" hidden>
       <div class="secao-tit">
         <h2>Tabela de preços</h2>
@@ -207,6 +246,20 @@
               <input type="file" id="impPrArq" accept=".xlsx,.xlsm,.xls"></div>
           </div>
           <div id="impPrPreview"></div>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Diretório ou prospecção de dentistas</h3>
+          <span class="sub">Vira a base da aba Prospecção. Reconhece os dois formatos de planilha.</span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="impLeArq">Arquivo .xlsx</label>
+              <input type="file" id="impLeArq" accept=".xlsx,.xlsm,.xls"></div>
+          </div>
+          <div id="impLePreview"></div>
         </div>
       </div>
     </section>
