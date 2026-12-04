@@ -1,6 +1,7 @@
 // Controle da equipe — Altamed Odontologia
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
+  signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, writeBatch }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -53,18 +54,53 @@ function toast(msg) {
 }
 
 /* ===================== autenticação ===================== */
+const ehCelular = () =>
+  /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent || "");
+const ehNavegadorDeApp = () =>
+  /FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|Twitter|LinkedInApp|MicroMessenger/i.test(navigator.userAgent || "");
+
+function provedorGoogle() {
+  const p = new GoogleAuthProvider();
+  p.setCustomParameters({ prompt: "select_account" });
+  return p;
+}
+
 $("btnEntrar").onclick = async () => {
   $("avisoLogin").hidden = true;
+  if (ehNavegadorDeApp()) {
+    $("avisoLogin").innerHTML = "O Google não permite login dentro do navegador do WhatsApp " +
+      "ou do Instagram. Toque nos três pontinhos e escolha <strong>Abrir no Chrome</strong> " +
+      "ou <strong>Abrir no Safari</strong>, e entre por lá.";
+    $("avisoLogin").hidden = false;
+    return;
+  }
+  const btn = $("btnEntrar");
+  btn.disabled = true;
   try {
-    const p = new GoogleAuthProvider();
-    p.setCustomParameters({ prompt: "select_account" });
-    await signInWithPopup(auth, p);
+    if (ehCelular()) {
+      await signInWithRedirect(auth, provedorGoogle());
+      return;
+    }
+    await signInWithPopup(auth, provedorGoogle());
   } catch (e) {
-    if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") return;
+    if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") {
+      btn.disabled = false; return;
+    }
+    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
+      try { await signInWithRedirect(auth, provedorGoogle()); return; } catch (e2) {}
+    }
+    btn.disabled = false;
     $("avisoLogin").textContent = "Não consegui entrar: " + (e.code || e.message);
     $("avisoLogin").hidden = false;
   }
 };
+
+getRedirectResult(auth).catch(e => {
+  if (!e || !e.code) return;
+  $("avisoLogin").textContent = "Não consegui entrar: " + e.code;
+  $("avisoLogin").hidden = false;
+  $("btnEntrar").disabled = false;
+});
 $("btnSair").onclick = () => signOut(auth);
 $("btnSairBloqueio").onclick = () => signOut(auth);
 
