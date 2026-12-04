@@ -67,6 +67,8 @@
       <button class="aba" role="tab" id="t-painel" aria-selected="true">Painel</button>
       <button class="aba" role="tab" id="t-lanc" aria-selected="false">Lançamento</button>
       <button class="aba" role="tab" id="t-listas" aria-selected="false">Listas de trabalho</button>
+      <button class="aba" role="tab" id="t-precos" aria-selected="false">Preços</button>
+      <button class="aba" role="tab" id="t-importar" aria-selected="false" hidden>Importar</button>
       <button class="aba" role="tab" id="t-equipe" aria-selected="false" hidden>Equipe</button>
     </div></nav>
   </header>
@@ -146,6 +148,69 @@
       </div>
     </section>
 
+
+    <section id="v-precos" hidden>
+      <div class="secao-tit">
+        <h2>Tabela de preços</h2>
+        <p>Consulta rápida antes de cobrar. Os valores vêm da exportação do NexUP.</p>
+      </div>
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Buscar serviço</h3>
+          <span class="sub" id="precoSub"></span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="pqBusca">Nome ou código</label>
+              <input id="pqBusca" placeholder="panorâmico, 2637, curetagem..." autocomplete="off"></div>
+            <div class="campo"><label for="pqGrupo">Grupo</label><select id="pqGrupo"></select></div>
+            <div class="campo"><label for="pqConv">Convênio</label><select id="pqConv"></select></div>
+          </div>
+        </div>
+      </div>
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Resultado</h3><span class="sub" id="precoCount"></span></div>
+        <div class="rolagem"><table id="tabPrecos"></table></div>
+      </div>
+    </section>
+
+    <section id="v-importar" hidden>
+      <div class="secao-tit">
+        <h2>Importar planilhas</h2>
+        <p>Escolha o arquivo, confira o que foi lido e confirme. Nada é gravado antes da sua confirmação.</p>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Controlador de Agendamentos</h3>
+          <span class="sub">Uma aba por mês, com agendamentos e faltas de cada profissional</span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="impAgArq">Arquivo .xlsx</label>
+              <input type="file" id="impAgArq" accept=".xlsx,.xlsm,.xls"></div>
+            <div class="campo"><label for="impAgAno">Ano da planilha</label>
+              <input type="number" id="impAgAno" min="2020" max="2100" value="2026"></div>
+          </div>
+          <div id="impAgPreview"></div>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Tabela de preços do NexUP</h3>
+          <span class="sub">Colunas PROD_CODIGO, PROD_DESCRICAO, GP_DESCRICAO, CO_DESCRICAO e PRODC_VALOR</span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="impPrArq">Arquivo .xlsx</label>
+              <input type="file" id="impPrArq" accept=".xlsx,.xlsm,.xls"></div>
+          </div>
+          <div id="impPrPreview"></div>
+        </div>
+      </div>
+    </section>
+
     <section id="v-equipe" hidden>
       <div class="secao-tit"><h2>Equipe</h2><p>Quem entra no sistema e quem aparece na grade.</p></div>
       <div class="bloco">
@@ -190,6 +255,7 @@
 
 <div id="toast" class="toast" hidden></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

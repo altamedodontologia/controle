@@ -38,5 +38,9 @@ service cloud.firestore {
       allow create, update: if equipe() || fundadora();
       allow delete: if gestao() || fundadora();
     }
+    match /precos/{doc} {
+      allow read: if equipe() || fundadora();
+      allow write: if gestao() || fundadora();
+    }
   }
 }

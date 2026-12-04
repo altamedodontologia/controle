@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc }
+import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, writeBatch }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -25,7 +25,8 @@ const hoje = new Date();
 const estado = {
   ano: hoje.getFullYear(), mes: hoje.getMonth() + 1,
   profs: [], agenda: {}, listas: [], acesso: [],
-  email: null, nome: null, admin: false
+  email: null, nome: null, admin: false,
+  precos: [], precosCarregado: false
 };
 
 const $ = id => document.getElementById(id);
@@ -87,6 +88,7 @@ onAuthStateChanged(auth, async user => {
   $("telaLogin").hidden = true; $("telaBloqueio").hidden = true; $("app").hidden = false;
   $("quem").textContent = (estado.nome || "").split(" ")[0];
   $("t-equipe").hidden = !estado.admin;
+  $("t-importar").hidden = !estado.admin;
   iniciar();
 });
 
@@ -101,7 +103,8 @@ function montaSeletores() {
   sa.onchange = () => { estado.ano = +sa.value; render(); };
 }
 
-const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-listas","v-listas"],["t-equipe","v-equipe"]];
+const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-listas","v-listas"],
+  ["t-precos","v-precos"],["t-importar","v-importar"],["t-equipe","v-equipe"]];
 function abre(id) {
   VIEWS.forEach(([t, v]) => {
     const sel = t === id;
@@ -447,6 +450,7 @@ function render() {
   if (!$("v-lanc").hidden) renderGrade();
   if (!$("v-listas").hidden) renderListas();
   if (!$("v-equipe").hidden) renderEquipe();
+  if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
 }
 
 /* ===================== início ===================== */
@@ -484,5 +488,281 @@ function iniciar() {
       estado.acesso = snap.docs.map(d => d.data());
       if (!$("v-equipe").hidden) renderEquipe();
     }, () => {});
+  }
+}
+
+/* ===================== tabela de preços ===================== */
+async function carregaPrecos() {
+  if (estado.precosCarregado) return;
+  estado.precosCarregado = true;
+  onSnapshot(collection(db, "precos"), snap => {
+    const todos = [];
+    snap.docs.forEach(d => {
+      const o = d.data();
+      (o.itens || []).forEach(i => todos.push({ ...i, grupo: o.grupo }));
+    });
+    todos.sort((a, b) => String(a.desc).localeCompare(String(b.desc), "pt-BR"));
+    estado.precos = todos;
+    preencheFiltrosPreco();
+    if (!$("v-precos").hidden) renderPrecos();
+  }, () => {});
+}
+function preencheFiltrosPreco() {
+  const g = $("pqGrupo"), c = $("pqConv");
+  const vg = g.value, vc = c.value;
+  const grupos = [...new Set(estado.precos.map(p => p.grupo))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const convs = [...new Set(estado.precos.flatMap(p => Object.keys(p.v || {})))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  g.innerHTML = '<option value="">Todos os grupos</option>';
+  grupos.forEach(x => g.add(new Option(x, x)));
+  c.innerHTML = '<option value="">Todos os convênios</option>';
+  convs.forEach(x => c.add(new Option(x, x)));
+  g.value = vg; c.value = vc;
+  $("precoSub").textContent = estado.precos.length
+    ? `${estado.precos.length.toLocaleString("pt-BR")} códigos · ${convs.length} convênios`
+    : "";
+}
+function normaliza(x) {
+  return String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+}
+function brl(n) {
+  return "R$ " + Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function renderPrecos() {
+  const t = $("tabPrecos");
+  if (!estado.precos.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Tabela de preços não importada</strong>` +
+      `A gestão precisa subir a exportação do NexUP pela aba Importar.</div></td></tr></tbody>`;
+    $("precoCount").textContent = ""; return;
+  }
+  const q = normaliza($("pqBusca").value.trim());
+  const fg = $("pqGrupo").value, fc = $("pqConv").value;
+  let itens = estado.precos;
+  if (fg) itens = itens.filter(p => p.grupo === fg);
+  if (fc) itens = itens.filter(p => (p.v || {})[fc] != null);
+  if (q) itens = itens.filter(p => normaliza(p.desc).includes(q) || String(p.cod) === q);
+  const total = itens.length;
+  itens = itens.slice(0, 300);
+  if (!total) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada encontrado</strong>` +
+      `Tente outro trecho do nome, ou limpe os filtros.</div></td></tr></tbody>`;
+    $("precoCount").textContent = ""; return;
+  }
+  t.innerHTML = `<thead><tr><th>Código</th><th>Serviço</th><th>Grupo</th><th>Convênio</th><th class="n">Valor</th></tr></thead><tbody>` +
+    itens.map(p => {
+      const pares = Object.entries(p.v || {}).filter(([k]) => !fc || k === fc)
+        .sort((a, b) => b[1] - a[1]);
+      if (!pares.length) return "";
+      return pares.map(([conv, val], i) =>
+        `<tr>${i === 0 ? `<td class="nome-prof" rowspan="${pares.length}">${esc(p.cod)}</td>` +
+          `<td rowspan="${pares.length}" style="white-space:normal;max-width:360px">${esc(p.desc)}</td>` +
+          `<td rowspan="${pares.length}">${esc(p.grupo)}</td>` : ""}` +
+        `<td>${esc(conv)}</td><td class="n">${brl(val)}</td></tr>`).join("");
+    }).join("") + `</tbody>`;
+  $("precoCount").textContent = total > 300
+    ? `mostrando 300 de ${total.toLocaleString("pt-BR")} · refine a busca`
+    : `${total.toLocaleString("pt-BR")} ${total === 1 ? "serviço" : "serviços"}`;
+}
+["pqBusca", "pqGrupo", "pqConv"].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener(id === "pqBusca" ? "input" : "change", renderPrecos);
+});
+
+/* ===================== importação ===================== */
+const MESES_NORM = MESES.map(m => normaliza(m));
+
+function lerArquivo(input) {
+  return new Promise((ok, err) => {
+    const f = input.files && input.files[0];
+    if (!f) { err(new Error("nenhum arquivo")); return; }
+    const r = new FileReader();
+    r.onload = () => { try { ok(XLSX.read(r.result, { type: "array" })); } catch (e) { err(e); } };
+    r.onerror = () => err(new Error("não consegui ler o arquivo"));
+    r.readAsArrayBuffer(f);
+  });
+}
+function canonProf(nome) {
+  let t = normaliza(nome).replace(/^\s*DRA?\.?\s*/, "").replace(/\s+/g, " ").trim();
+  if (t.startsWith("ANA PAULA") && t !== "ANA PAULA BRANCO" && t !== "ANA PAULA LIMA") t = "ANA PAULA LIMA";
+  return t;
+}
+function celXL(ws, lin, col) {
+  const c = ws[XLSX.utils.encode_cell({ r: lin, c: col })];
+  return c ? c.v : null;
+}
+
+/* --- agendamentos --- */
+function extraiAgenda(wb, ano) {
+  const achado = {};
+  wb.SheetNames.forEach(nome => {
+    const mi = MESES_NORM.indexOf(normaliza(nome)) + 1;
+    if (!mi) return;
+    const ws = wb.Sheets[nome];
+    const ref = XLSX.utils.decode_range(ws["!ref"] || "A1:A1");
+    for (let r = 0; r <= ref.e.r; r++) {
+      for (const colNome of [0, 1]) {
+        const v = celXL(ws, r, colNome);
+        if (typeof v !== "string" || !/^\s*(DRA?\.)/i.test(v)) continue;
+        const dias = {};
+        for (let c = 0; c <= Math.min(ref.e.c, 36); c++) {
+          const d = celXL(ws, r + 1, c);
+          if (Number.isInteger(d) && d >= 1 && d <= 31) dias[c] = d;
+        }
+        if (Object.keys(dias).length < 20) break;
+        const rotulo = String(celXL(ws, r + 2, colNome) || "");
+        if (!normaliza(rotulo).includes("AGEND")) break;
+        const pid = canonProf(v);
+        const alvo = achado[mi] || (achado[mi] = {});
+        const reg = alvo[pid] || (alvo[pid] = { nome: pid, dias: {} });
+        for (const c in dias) {
+          const d = dias[c];
+          const a = celXL(ws, r + 2, +c), f = celXL(ws, r + 3, +c);
+          const e = reg.dias[d] || {};
+          if (typeof a === "number") e.a = (e.a || 0) + Math.round(a);
+          if (typeof f === "number") e.f = (e.f || 0) + Math.round(f);
+          if (Object.keys(e).length) reg.dias[d] = e;
+        }
+        break;
+      }
+    }
+  });
+  return achado;
+}
+$("impAgArq") && ($("impAgArq").onchange = async () => {
+  const alvo = $("impAgPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impAgArq"));
+    const ano = +$("impAgAno").value || new Date().getFullYear();
+    const dados = extraiAgenda(wb, ano);
+    const meses = Object.keys(dados).map(Number).sort((a, b) => a - b);
+    if (!meses.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava abas com nome de mês e, dentro delas, linhas de Agendamentos e Faltas por profissional.</p>`;
+      return;
+    }
+    let ta = 0, tf = 0;
+    const profs = new Set();
+    const linhas = meses.map(m => {
+      let a = 0, f = 0;
+      Object.values(dados[m]).forEach(p => {
+        profs.add(p.nome);
+        Object.values(p.dias).forEach(d => { a += d.a || 0; f += d.f || 0; });
+      });
+      ta += a; tf += f;
+      return `<tr><td class="nome-prof">${MESES[m - 1]}</td><td class="n">${a}</td><td class="n">${f}</td>` +
+        `<td class="n">${a ? ((100 * f / a).toFixed(1).replace(".", ",") + "%") : "—"}</td>` +
+        `<td class="n">${Object.keys(dados[m]).length}</td></tr>`;
+    }).join("");
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Mês</th><th class="n">Agend.</th><th class="n">Faltas</th><th class="n">Taxa</th>` +
+      `<th class="n">Profissionais</th></tr></thead><tbody>${linhas}` +
+      `<tr><td class="nome-prof">Total ${ano}</td><td class="n">${ta}</td><td class="n">${tf}</td>` +
+      `<td class="n">${ta ? ((100 * tf / ta).toFixed(1).replace(".", ",") + "%") : "—"}</td>` +
+      `<td class="n">${profs.size}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">Isto substitui o que já estiver gravado nesses meses de ${ano}.</p>` +
+      `<button class="btn-primario" id="impAgOk">Gravar ${meses.length} ${meses.length === 1 ? "mês" : "meses"} de ${ano}</button>`;
+    $("impAgOk").onclick = () => gravaAgenda(dados, ano, profs);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+async function gravaAgenda(dados, ano, profs) {
+  const btn = $("impAgOk");
+  btn.disabled = true; btn.textContent = "Gravando...";
+  try {
+    const nomes = [...profs].sort();
+    let lote = writeBatch(db), n = 0;
+    const comitar = async () => { if (n) { await lote.commit(); lote = writeBatch(db); n = 0; } };
+    for (let i = 0; i < nomes.length; i++) {
+      const id = slug(nomes[i]);
+      const ja = estado.profs.find(p => p.id === id);
+      if (!ja) {
+        lote.set(doc(db, "profissionais", id),
+          { id, nome: nomes[i], unidade: "São Joaquim da Barra", ordem: i + 1 });
+        if (++n >= 400) await comitar();
+      }
+    }
+    await comitar();
+    for (const m of Object.keys(dados)) {
+      for (const pid in dados[m]) {
+        const id = slug(pid);
+        const k = `${ano}-${String(m).padStart(2, "0")}__${id}`;
+        lote.set(doc(db, "agenda", k), {
+          ano, mes: +m, prof: id, dias: dados[m][pid].dias,
+          origem: "importado de planilha", porUltimo: estado.email, em: new Date().toISOString()
+        });
+        if (++n >= 400) await comitar();
+      }
+    }
+    await comitar();
+    btn.textContent = "Importado";
+    toast("Histórico gravado no sistema");
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Tentar de novo";
+    toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");
+  }
+}
+
+/* --- preços --- */
+function extraiPrecos(wb) {
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const linhas = XLSX.utils.sheet_to_json(ws, { defval: null });
+  const porGrupo = {};
+  let lidas = 0;
+  linhas.forEach(l => {
+    const cod = l.PROD_CODIGO, desc = l.PROD_DESCRICAO, gp = l.GP_DESCRICAO,
+      conv = l.CO_DESCRICAO, val = l.PRODC_VALOR;
+    if (cod == null || !desc || !gp || !conv || val == null) return;
+    lidas++;
+    const g = porGrupo[gp] || (porGrupo[gp] = {});
+    const it = g[cod] || (g[cod] = { cod, desc: String(desc).trim(), un: l.PROD_UNIDADE || "", v: {} });
+    it.v[String(conv).trim()] = Math.round(Number(val) * 100) / 100;
+  });
+  return { porGrupo, lidas };
+}
+$("impPrArq") && ($("impPrArq").onchange = async () => {
+  const alvo = $("impPrPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impPrArq"));
+    const { porGrupo, lidas } = extraiPrecos(wb);
+    const grupos = Object.keys(porGrupo).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    if (!grupos.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava as colunas PROD_CODIGO, PROD_DESCRICAO, GP_DESCRICAO, CO_DESCRICAO e PRODC_VALOR.</p>`;
+      return;
+    }
+    const totCod = grupos.reduce((s, g) => s + Object.keys(porGrupo[g]).length, 0);
+    const convs = new Set();
+    grupos.forEach(g => Object.values(porGrupo[g]).forEach(i => Object.keys(i.v).forEach(c => convs.add(c))));
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Grupo</th><th class="n">Códigos</th></tr></thead><tbody>` +
+      grupos.map(g => `<tr><td class="nome-prof">${esc(g)}</td><td class="n">${Object.keys(porGrupo[g]).length}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${totCod.toLocaleString("pt-BR")}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">${lidas.toLocaleString("pt-BR")} linhas de preço em ` +
+      `${convs.size} convênios. Isto substitui a tabela que estiver no sistema.</p>` +
+      `<button class="btn-primario" id="impPrOk">Gravar tabela de preços</button>`;
+    $("impPrOk").onclick = () => gravaPrecos(porGrupo, grupos);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+async function gravaPrecos(porGrupo, grupos) {
+  const btn = $("impPrOk");
+  btn.disabled = true;
+  try {
+    for (let i = 0; i < grupos.length; i++) {
+      const g = grupos[i];
+      btn.textContent = `Gravando ${i + 1} de ${grupos.length}...`;
+      await setDoc(doc(db, "precos", slug(g)), {
+        grupo: g, itens: Object.values(porGrupo[g]),
+        em: new Date().toISOString(), por: estado.email
+      });
+    }
+    btn.textContent = "Importado";
+    toast("Tabela de preços gravada");
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Tentar de novo";
+    toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");
   }
 }
