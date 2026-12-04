@@ -19,10 +19,18 @@ service cloud.firestore {
         'marketing.altamed@gmail.com'
       ];
     }
+    function verFinanceiro() {
+      return equipe() && ficha().financeiro == true;
+    }
 
     match /equipe/{email} {
       allow read: if equipe() || fundadora();
-      allow write: if gestao() || fundadora();
+      allow delete: if gestao() || fundadora();
+      allow create: if fundadora()
+        || (gestao() && request.resource.data.get('financeiro', false) == false);
+      allow update: if fundadora()
+        || (gestao() && request.resource.data.get('financeiro', false)
+                     == resource.data.get('financeiro', false));
     }
     match /profissionais/{doc} {
       allow read: if equipe() || fundadora();
@@ -60,6 +68,11 @@ service cloud.firestore {
       allow read: if equipe() || fundadora();
       allow create, update: if equipe() || fundadora();
       allow delete: if gestao() || fundadora();
+    }
+    match /financeiro/{doc} {
+      allow read: if verFinanceiro() || fundadora();
+      allow create, update: if verFinanceiro() || fundadora();
+      allow delete: if (verFinanceiro() && gestao()) || fundadora();
     }
   }
 }

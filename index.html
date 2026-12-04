@@ -75,6 +75,7 @@
     <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção de dentistas</button>
     <button class="aba" role="tab" id="t-contratos" aria-selected="false">Contratos</button>
     <button class="aba" role="tab" id="t-precos" aria-selected="false">Preços</button>
+    <button class="aba" role="tab" id="t-fin" aria-selected="false" hidden>Financeiro</button>
     <button class="aba" role="tab" id="t-importar" aria-selected="false" hidden>Importar</button>
     <button class="aba" role="tab" id="t-equipe" aria-selected="false" hidden>Equipe</button>
   </div></nav>
@@ -355,6 +356,38 @@
       </div>
     </section>
 
+    <section id="v-fin" hidden>
+      <div class="secao-tit">
+        <h2>Financeiro</h2>
+        <p>Pacientes com valores em aberto. Informação restrita: só aparece para quem a gestão liberou.</p>
+      </div>
+      <div class="tiles" id="finTiles"></div>
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Contas a receber</h3>
+          <span class="sub" id="finSub"></span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="fqBusca">Buscar</label>
+              <input id="fqBusca" placeholder="nome, CPF ou telefone" autocomplete="off"></div>
+            <div class="campo"><label for="fqPerfil">Perfil</label><select id="fqPerfil"></select></div>
+            <div class="campo"><label for="fqProf">Dentista</label><select id="fqProf"></select></div>
+            <div class="campo"><label for="fqAtraso">Atraso</label>
+              <select id="fqAtraso">
+                <option value="">Qualquer atraso</option>
+                <option value="90">Até 90 dias</option>
+                <option value="365">De 91 a 365 dias</option>
+                <option value="1095">De 1 a 3 anos</option>
+                <option value="9999">Mais de 3 anos</option>
+              </select></div>
+            <div class="campo"><label for="fqCob">Cobrança</label><select id="fqCob"></select></div>
+          </div>
+        </div>
+        <div class="rolagem"><table id="tabFin"></table></div>
+      </div>
+    </section>
+
     <section id="v-importar" hidden>
       <div class="secao-tit">
         <h2>Importar planilhas</h2>
@@ -407,6 +440,20 @@
         </div>
       </div>
 
+      <div class="bloco" id="blocoImpFin" hidden>
+        <div class="bloco-topo">
+          <h3>Contas a receber de pacientes</h3>
+          <span class="sub">A planilha com a aba Valores em aberto. Alimenta a aba Financeiro. Só quem tem acesso ao financeiro consegue importar.</span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="impFiArq">Arquivo .xlsx</label>
+              <input type="file" id="impFiArq" accept=".xlsx,.xlsm,.xls"></div>
+          </div>
+          <div id="impFiPreview"></div>
+        </div>
+      </div>
+
       <div class="bloco">
         <div class="bloco-topo">
           <h3>Diretório ou prospecção de dentistas</h3>
@@ -425,7 +472,7 @@
     <section id="v-equipe" hidden>
       <div class="secao-tit"><h2>Equipe</h2><p>Quem entra no sistema e quem aparece na grade.</p></div>
       <div class="bloco">
-        <div class="bloco-topo"><h3>Liberar acesso</h3><span class="sub">A pessoa entra com a conta Google desse e-mail. Gestão pode excluir e administrar; o outro nível só preenche e corrige.</span></div>
+        <div class="bloco-topo"><h3>Liberar acesso</h3><span class="sub">A pessoa entra com a conta Google desse e-mail. Gestão pode excluir e administrar; o outro nível só preenche e corrige. O acesso ao financeiro é separado e só a conta dona altera.</span></div>
         <div class="bloco-corpo">
           <div class="linha-form">
             <div class="campo"><label for="aEmail">E-mail</label><input id="aEmail" type="email" placeholder="nome@gmail.com" autocomplete="off"></div>
@@ -434,6 +481,11 @@
               <select id="aNivel">
                 <option value="lanca">Lança dados, sem excluir</option>
                 <option value="gestao">Gestão, acesso total</option>
+              </select></div>
+            <div class="campo"><label for="aFin">Acesso ao financeiro</label>
+              <select id="aFin">
+                <option value="nao">Não vê o financeiro</option>
+                <option value="sim">Vê o financeiro</option>
               </select></div>
             <div class="campo"><label for="aAdd">&nbsp;</label><button class="btn-primario" id="aAdd">Liberar</button></div>
           </div>

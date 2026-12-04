@@ -22,6 +22,7 @@ const db = getFirestore(app);
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const MESC  = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const hoje = new Date();
+const DONO = "marketing.altamed@gmail.com";
 
 const estado = {
   ano: hoje.getFullYear(), mes: hoje.getMonth() + 1,
@@ -31,7 +32,8 @@ const estado = {
   leads: [], leadsCarregado: false,
   recup: [], recupCarregado: false, recupResolvidos: false,
   pacientes: [], pacientesCarregado: false,
-  contratos: [], contratosCarregado: false, contratoEditando: null
+  contratos: [], contratosCarregado: false, contratoEditando: null,
+  fin: [], finCarregado: false, financeiro: false, dono: false
 };
 
 const $ = id => document.getElementById(id);
@@ -118,6 +120,7 @@ onAuthStateChanged(auth, async user => {
     const d = await getDoc(doc(db, "equipe", estado.email));
     liberado = d.exists();
     estado.admin = liberado && d.data().admin === true;
+    estado.financeiro = liberado && d.data().financeiro === true;
   } catch (e) { liberado = false; }
 
   if (!liberado) {
@@ -128,8 +131,16 @@ onAuthStateChanged(auth, async user => {
   $("telaLogin").hidden = true; $("telaBloqueio").hidden = true; $("app").hidden = false;
   $("quem").textContent = (estado.nome || "").split(" ")[0];
   $("t-equipe").hidden = !estado.admin;
-  $("t-importar").hidden = !estado.admin;
+  $("t-importar").hidden = !(estado.admin || estado.financeiro);
   $("blocoNovoContrato").hidden = !estado.admin;
+  estado.dono = estado.email === DONO;
+  if (estado.dono) { estado.admin = true; estado.financeiro = true; $("t-equipe").hidden = false; $("t-importar").hidden = false; }
+  $("t-fin").hidden = !estado.financeiro;
+  $("blocoImpFin").hidden = !estado.financeiro;
+  if (!estado.admin) ["impAgArq","impPrArq","impLeArq","impRcArq"].forEach(x => {
+    const el = $(x); if (el) el.closest(".bloco").hidden = true;
+  });
+  if (!estado.financeiro && !$("v-fin").hidden) abre("t-painel");
   iniciar();
 });
 
@@ -146,7 +157,7 @@ function montaSeletores() {
 
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-listas","v-listas"],
   ["t-pacientes","v-pacientes"],["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
-  ["t-importar","v-importar"],["t-equipe","v-equipe"]];
+  ["t-fin","v-fin"],["t-importar","v-importar"],["t-equipe","v-equipe"]];
 function abre(id) {
   VIEWS.forEach(([t, v]) => {
     const sel = t === id;
@@ -407,9 +418,14 @@ function renderAcesso() {
       `Libere acima o e-mail de cada pessoa da equipe.</div></td></tr></tbody>`;
     $("acSub").textContent = ""; return;
   }
-  t.innerHTML = `<thead><tr><th>E-mail</th><th>Nome</th><th>Nível</th><th></th></tr></thead><tbody>` +
+  t.innerHTML = `<thead><tr><th>E-mail</th><th>Nome</th><th>Nível</th><th>Financeiro</th><th></th></tr></thead><tbody>` +
     estado.acesso.map(a => `<tr><td class="nome-prof">${esc(a.id)}</td><td>${esc(a.nome || "—")}</td>` +
       `<td>${a.admin === true ? '<span class="pill azul">gestão</span>' : '<span class="pill neutro">lança dados</span>'}</td>` +
+      `<td>${estado.dono
+          ? `<select data-afin="${esc(a.id)}" aria-label="Acesso ao financeiro">` +
+            `<option value="nao"${a.financeiro === true ? "" : " selected"}>não vê</option>` +
+            `<option value="sim"${a.financeiro === true ? " selected" : ""}>vê</option></select>`
+          : (a.financeiro === true ? '<span class="pill ok">vê</span>' : '<span class="pill neutro">não vê</span>')}</td>` +
       `<td><button class="btn-icone" data-dela="${esc(a.id)}">Remover</button></td></tr>`).join("") + `</tbody>`;
   $("acSub").textContent = estado.acesso.length + " além da gestão";
 }
@@ -418,8 +434,10 @@ $("aAdd").onclick = async () => {
   if (!email || !email.includes("@")) { toast("Digite um e-mail válido"); $("aEmail").focus(); return; }
   try {
     const gestao = $("aNivel").value === "gestao";
+    const verFin = estado.dono && $("aFin").value === "sim";
+    if (!estado.dono && $("aFin").value === "sim") toast("Só a conta dona libera o financeiro");
     await setDoc(doc(db, "equipe", email), {
-      id: email, nome: $("aNome").value.trim(), admin: gestao, em: new Date().toISOString()
+      id: email, nome: $("aNome").value.trim(), admin: gestao, financeiro: verFin, em: new Date().toISOString()
     });
     $("aEmail").value = ""; $("aNome").value = "";
     toast(gestao ? "Liberada como gestão" : "Liberada para lançar dados");
@@ -497,6 +515,7 @@ function render() {
   if (!$("v-recup").hidden) { carregaRecup(); renderRecup(); }
   if (!$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
+  if (!$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
 }
 
 /* ===================== início ===================== */
@@ -1798,3 +1817,310 @@ document.addEventListener("click", e => {
   tr.querySelector(".pSalvar").onclick = salvar;
   inp.onkeydown = ev => { if (ev.key === "Enter") salvar(); };
 });
+
+/* ===================== financeiro ===================== */
+const COB = {
+  aberto:    ["Em aberto", "neutro"],
+  tent1:     ["Tentativa 1", "warn"],
+  tent2:     ["Tentativa 2", "warn"],
+  negociando:["Negociando", "warn"],
+  acordo:    ["Acordo fechado", "ok"],
+  pago:      ["Quitado", "ok"],
+  perdido:   ["Considerado perdido", "crit"],
+  prescrito: ["Prescrito", "crit"]
+};
+const ORDEM_C = ["aberto","tent1","tent2","negociando","acordo","pago","perdido","prescrito"];
+const FECHADO = new Set(["pago","perdido","prescrito"]);
+const PERFIS = ["Nunca pagou nada","Pagou em parte","Parcial e vencido há mais de 1 ano"];
+
+function brl2(n) { return "R$ " + Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function cpfBr(c) {
+  const d = String(c || "").replace(/\D/g, "");
+  return d.length === 11 ? `${d.slice(0,3)}.${d.slice(3,6)}.${d.slice(6,9)}-${d.slice(9)}` : (c || "—");
+}
+
+/* só o dono altera o acesso ao financeiro */
+document.addEventListener("change", async e => {
+  const s = e.target;
+  if (!s.dataset?.afin) return;
+  if (!estado.dono) { toast("Só a conta dona altera isso"); return; }
+  try {
+    await updateDoc(doc(db, "equipe", s.dataset.afin), {
+      financeiro: s.value === "sim", financeiroPor: estado.email, financeiroEm: new Date().toISOString()
+    });
+    toast(s.value === "sim" ? "Liberado para ver o financeiro" : "Acesso ao financeiro retirado");
+  } catch (err) { toast("Não consegui alterar"); }
+});
+
+async function carregaFin() {
+  if (estado.finCarregado) return;
+  estado.finCarregado = true;
+  preencheFiltrosFin();
+  onSnapshot(collection(db, "financeiro"), snap => {
+    estado.fin = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheFiltrosFin();
+    if (!$("v-fin").hidden) renderFin();
+  }, () => toast("Não consegui ler o financeiro"));
+}
+function preencheFiltrosFin() {
+  const pf = $("fqPerfil"), pr = $("fqProf"), cb = $("fqCob");
+  const a = pf.value, b = pr.value, c = cb.value;
+  pf.innerHTML = '<option value="">Todos os perfis</option>';
+  PERFIS.forEach(x => pf.add(new Option(x, x)));
+  const profs = [...new Set(estado.fin.map(f => f.prof).filter(Boolean))].sort((x, y) => x.localeCompare(y, "pt-BR"));
+  pr.innerHTML = '<option value="">Todos os dentistas</option>';
+  profs.forEach(x => pr.add(new Option(x, x)));
+  cb.innerHTML = '<option value="">Em aberto, ainda sem desfecho</option><option value="__todos">Todos</option>';
+  ORDEM_C.forEach(k => cb.add(new Option(COB[k][0], k)));
+  pf.value = a; pr.value = b; cb.value = c;
+}
+function renderFinTiles() {
+  const F = estado.fin;
+  const vivos = F.filter(f => !FECHADO.has(f.cobranca || "aberto"));
+  const total = vivos.reduce((s, f) => s + (+f.valor || 0), 0);
+  const mes = new Date().toISOString().slice(0, 7);
+  const recup = F.filter(f => (f.cobranca === "pago" || f.cobranca === "acordo") &&
+    String(f.atualizadoEm || "").slice(0, 7) === mes);
+  const vRecup = recup.reduce((s, f) => s + (+f.valor || 0), 0);
+  const trabalhados = F.filter(f => (f.cobranca || "aberto") !== "aberto");
+  const fechados = F.filter(f => f.cobranca === "pago" || f.cobranca === "acordo");
+  const taxa = trabalhados.length ? (100 * fechados.length / trabalhados.length) : 0;
+  $("finTiles").innerHTML =
+    tile("Em aberto", total ? brl2(total) : "—", `${vivos.length} pacientes`, "destaque", total ? "crit" : "") +
+    tile("Vencido há mais de 1 ano", (() => {
+      const v = vivos.filter(f => (+f.atraso || 0) > 365);
+      return v.length ? brl2(v.reduce((s, f) => s + (+f.valor || 0), 0)) : "—";
+    })(), "cobrança mais difícil", "", "warn") +
+    tile("Recuperado no mês", vRecup ? brl2(vRecup) : "—", `${recup.length} acordos ou quitações`, "", vRecup ? "ok" : "") +
+    tile("Já contatados", trabalhados.length || "—", "receberam alguma tentativa") +
+    tile("Taxa de acordo", trabalhados.length ? taxa.toFixed(0) + "%" : "—", "sobre quem foi contatado", "", taxa >= 30 ? "ok" : "");
+}
+function renderFin() {
+  renderFinTiles();
+  const t = $("tabFin");
+  if (!estado.fin.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Financeiro vazio</strong>` +
+      `Importe a planilha de contas a receber pela aba Importar.</div></td></tr></tbody>`;
+    $("finSub").textContent = "";
+    return;
+  }
+  const q = normaliza($("fqBusca").value.trim()), qd = soDigitos($("fqBusca").value);
+  const fp = $("fqPerfil").value, fpr = $("fqProf").value, fa = $("fqAtraso").value, fc = $("fqCob").value;
+  let itens = estado.fin.slice();
+  if (!fc) itens = itens.filter(f => !FECHADO.has(f.cobranca || "aberto"));
+  else if (fc !== "__todos") itens = itens.filter(f => (f.cobranca || "aberto") === fc);
+  if (fp) itens = itens.filter(f => f.perfil === fp);
+  if (fpr) itens = itens.filter(f => f.prof === fpr);
+  if (fa) {
+    const lim = +fa, faixas = { 90: [0,90], 365: [91,365], 1095: [366,1095], 9999: [1096,99999] };
+    const [lo, hi] = faixas[lim];
+    itens = itens.filter(f => (+f.atraso || 0) >= lo && (+f.atraso || 0) <= hi);
+  }
+  if (q) itens = itens.filter(f => normaliza(f.nome).includes(q) ||
+    (qd && (soDigitos(f.telefone).includes(qd) || soDigitos(f.cpf).includes(qd))));
+  itens.sort((a, b) => (+b.valor || 0) - (+a.valor || 0));
+  const soma = itens.reduce((s, f) => s + (+f.valor || 0), 0);
+  $("finSub").textContent = `${itens.length} pacientes · ${brl2(soma)}`;
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>` +
+      `Troque a cobrança para Todos e veja os já resolvidos.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Paciente</th><th>CPF</th><th>Telefone</th><th>Dentista</th>` +
+    `<th class="n">Em aberto</th><th class="n">Parcelas</th><th>Vencimento</th><th class="n">Atraso</th>` +
+    `<th class="n">Já pagou</th><th>Perfil</th><th>Cobrança</th><th></th></tr></thead><tbody>` +
+    itens.slice(0, 500).map(f => {
+      const cb = f.cobranca || "aberto";
+      const zap = linkZap(f.telefone);
+      const ult = (f.contatos || []).slice(-1)[0];
+      const velho = (+f.atraso || 0) > 1095;
+      return `<tr><td style="white-space:normal;max-width:240px"><div class="nome-prof">${esc(f.nome)}</div>` +
+        (f.agenda ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(f.agenda)}</div>` : "") + `</td>` +
+        `<td>${esc(cpfBr(f.cpf))}</td>` +
+        `<td>${esc(f.telefone || "—")}` +
+        (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a></div>` : "") + `</td>` +
+        `<td style="white-space:normal;max-width:190px">${esc(f.prof || "—")}</td>` +
+        `<td class="n"><b>${esc(brl2(f.valor))}</b></td>` +
+        `<td class="n">${f.parcelas || "—"}</td>` +
+        `<td>${esc(f.vencimento || "—")}</td>` +
+        `<td class="n"${velho ? ' style="color:var(--crit);font-weight:700"' : ""}>${f.atraso ? f.atraso + " d" : "—"}</td>` +
+        `<td class="n">${esc(brl2(f.pago))}</td>` +
+        `<td style="white-space:normal;max-width:150px">${esc(f.perfil || "—")}</td>` +
+        `<td><select data-fcob="${esc(f.id)}" aria-label="Cobrança">` +
+        ORDEM_C.map(k => `<option value="${k}"${k === cb ? " selected" : ""}>${COB[k][0]}</option>`).join("") +
+        `</select>` +
+        (ult ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(dataCurta(ult.em))} · ${esc(String(ult.porNome || "").split(" ")[0])}</div>` : "") +
+        `</td>` +
+        `<td><button class="btn-icone" data-fcont="${esc(f.id)}">Registrar</button>` +
+        ((f.pagamentos || "").trim() ? ` <button class="btn-icone" data-fhist="${esc(f.id)}">Pagamentos</button>` : "") +
+        `</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+["fqBusca","fqPerfil","fqProf","fqAtraso","fqCob"].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener(id === "fqBusca" ? "input" : "change", renderFin);
+});
+document.addEventListener("change", async e => {
+  const s = e.target;
+  if (!s.dataset?.fcob) return;
+  const f = estado.fin.find(x => String(x.id) === s.dataset.fcob);
+  if (!f) return;
+  try {
+    await updateDoc(doc(db, "financeiro", String(f.id)), {
+      cobranca: s.value, atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
+    });
+    toast("Cobrança atualizada");
+  } catch (err) { toast("Não consegui atualizar"); }
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-fhist]");
+  if (!b) return;
+  const f = estado.fin.find(x => String(x.id) === b.getAttribute("data-fhist"));
+  if (!f) return;
+  const linha = b.closest("tr");
+  if (linha.nextElementSibling?.dataset?.hist === String(f.id)) { linha.nextElementSibling.remove(); return; }
+  if (linha.nextElementSibling?.classList.contains("detalhe")) linha.nextElementSibling.remove();
+  const tr = document.createElement("tr");
+  tr.className = "detalhe"; tr.dataset.hist = String(f.id);
+  tr.innerHTML = `<td colspan="12"><b>Pagamentos de ${esc(f.nome)}</b>` +
+    `<div style="margin-top:6px;font-size:13px;white-space:pre-wrap">${esc(f.pagamentos || "sem pagamento registrado")}</div>` +
+    `<p class="pe" style="margin:8px 0 0">Total já pago ${esc(brl2(f.pago))} · em aberto ${esc(brl2(f.valor))}` +
+    (f.procedimentos ? ` · ${esc(f.procedimentos)}` : "") + `</p></td>`;
+  linha.after(tr);
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-fcont]");
+  if (!b) return;
+  const f = estado.fin.find(x => String(x.id) === b.getAttribute("data-fcont"));
+  if (!f) return;
+  const linha = b.closest("tr");
+  if (linha.nextElementSibling?.dataset?.form === String(f.id)) { linha.nextElementSibling.remove(); return; }
+  if (linha.nextElementSibling?.classList.contains("detalhe")) linha.nextElementSibling.remove();
+  const cb = f.cobranca || "aberto";
+  const prox = cb === "aberto" ? "tent1" : cb === "tent1" ? "tent2" : cb;
+  const tr = document.createElement("tr");
+  tr.className = "detalhe"; tr.dataset.form = String(f.id);
+  tr.innerHTML = `<td colspan="12"><div class="linha-form" style="padding:4px 0">
+      <div class="campo"><label>Como foi a cobrança</label>
+        <input class="fNota" placeholder="o que o paciente respondeu, o que ficou combinado" autocomplete="off"></div>
+      <div class="campo"><label>Resultado</label><select class="fNovo">` +
+    ORDEM_C.map(k => `<option value="${k}"${k === prox ? " selected" : ""}>${COB[k][0]}</option>`).join("") +
+    `</select></div>
+      <div class="campo"><label>Valor acordado</label><input type="number" step="0.01" min="0" class="fVal" placeholder="opcional"></div>
+      <div class="campo"><label>Data combinada</label><input type="date" class="fData" value="${esc(f.dataAcordo || "")}"></div>
+      <div class="campo"><label>&nbsp;</label><button class="btn-primario fSalvar">Salvar</button></div>
+    </div></td>`;
+  linha.after(tr);
+  const inp = tr.querySelector(".fNota");
+  inp.focus();
+  const salvar = async () => {
+    const hist = (f.contatos || []).concat([{
+      em: new Date().toISOString(), por: estado.email, porNome: estado.nome,
+      nota: inp.value.trim(), cobranca: tr.querySelector(".fNovo").value,
+      acordado: tr.querySelector(".fVal").value || ""
+    }]);
+    try {
+      await updateDoc(doc(db, "financeiro", String(f.id)), {
+        contatos: hist, cobranca: tr.querySelector(".fNovo").value,
+        valorAcordado: tr.querySelector(".fVal").value || "",
+        dataAcordo: tr.querySelector(".fData").value || "",
+        atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
+      });
+      tr.remove(); toast("Cobrança registrada");
+    } catch (err) { toast("Não consegui registrar"); }
+  };
+  tr.querySelector(".fSalvar").onclick = salvar;
+  inp.onkeydown = ev => { if (ev.key === "Enter") salvar(); };
+});
+
+/* --- importação das contas a receber --- */
+function extraiFin(wb) {
+  let aba = null;
+  wb.SheetNames.forEach(n => { if (normaliza(n).includes("VALORES EM ABERTO")) aba = n; });
+  if (!aba) wb.SheetNames.forEach(n => { if (normaliza(n).includes("ABERTO")) aba = n; });
+  if (!aba) throw new Error('não encontrei a aba "Valores em aberto"');
+  const linhas = XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, defval: null, blankrows: false, raw: false });
+  const hi = achaCabecalho(linhas, ["PACIENTE", "CPF"]);
+  if (hi < 0) throw new Error("não reconheci o cabeçalho");
+  const c = mapaColunas(linhas[hi] || []);
+  const iPerf = c.ix("SITUACAO FINANCEIRA"), iAg = c.ix("SITUACAO NA AGENDA"), iNome = c.ix("PACIENTE"),
+    iCpf = c.ix("CPF"), iTel = c.ix("TELEFONE"), iProf = c.ix("DENTISTA"),
+    iPar = c.ix("PARCELAS EM ABERTO"), iVal = c.ix("VALOR EM ABERTO"),
+    iVenc = c.ix("VENCIMENTO MAIS ANTIGO"), iAtr = c.ix("DIAS DE ATRASO"),
+    iPago = c.ix("TOTAL JA PAGO", "TOTAL JÁ PAGO"), iDatas = c.ix("DATAS DOS PAGAMENTOS"),
+    iId = c.ix("N INTERNO", "Nº INTERNO", "NO INTERNO");
+  const num = v => {
+    if (v == null) return 0;
+    const t = String(v).replace(/[R$\s.]/g, "").replace(",", ".");
+    return parseFloat(t) || 0;
+  };
+  const out = [];
+  for (let i = hi + 1; i < linhas.length; i++) {
+    const L = linhas[i] || [];
+    const g = j => (j >= 0 && L[j] != null) ? String(L[j]).trim() : "";
+    const nome = g(iNome);
+    if (!nome) continue;
+    const id = g(iId).replace(/\D/g, "") || slug(nome + "-" + g(iCpf)).slice(0, 180);
+    if (!id) continue;
+    out.push({
+      id, nome, cpf: g(iCpf).replace(/\D/g, ""), telefone: g(iTel),
+      prof: g(iProf), perfil: g(iPerf), agenda: g(iAg),
+      parcelas: parseInt(g(iPar), 10) || 0, valor: num(L[iVal]), pago: num(L[iPago]),
+      vencimento: g(iVenc), atraso: parseInt(g(iAtr).replace(/\D/g, ""), 10) || 0,
+      pagamentos: g(iDatas)
+    });
+  }
+  return out;
+}
+$("impFiArq") && ($("impFiArq").onchange = async () => {
+  const alvo = $("impFiPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impFiArq"));
+    const lista = extraiFin(wb);
+    if (!lista.length) { alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não li nenhuma linha.</p>`; return; }
+    const total = lista.reduce((s, f) => s + f.valor, 0);
+    const porPerfil = {};
+    lista.forEach(f => porPerfil[f.perfil || "sem perfil"] = (porPerfil[f.perfil || "sem perfil"] || 0) + 1);
+    const jaTem = new Set(estado.fin.map(f => String(f.id)));
+    const novos = lista.filter(f => !jaTem.has(String(f.id))).length;
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Perfil</th><th class="n">Pacientes</th></tr></thead><tbody>` +
+      Object.keys(porPerfil).sort().map(k => `<tr><td class="nome-prof">${esc(k)}</td><td class="n">${porPerfil[k]}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${lista.length}</td></tr>` +
+      `<tr><td class="nome-prof">Valor em aberto</td><td class="n">${esc(brl2(total))}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">${novos} novos e ${lista.length - novos} já na base. ` +
+      `A situação da cobrança e os registros de contato dos que já existem são preservados.</p>` +
+      `<button class="btn-primario" id="impFiOk">Gravar ${lista.length} pacientes</button>`;
+    $("impFiOk").onclick = () => gravaFin(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+async function gravaFin(lista) {
+  const btn = $("impFiOk");
+  btn.disabled = true;
+  const atuais = {};
+  estado.fin.forEach(f => atuais[String(f.id)] = f);
+  try {
+    let lote = writeBatch(db), n = 0, feitos = 0;
+    for (const f of lista) {
+      const ja = atuais[String(f.id)];
+      const dados = ja
+        ? { ...f, cobranca: ja.cobranca || "aberto", contatos: ja.contatos || [],
+            valorAcordado: ja.valorAcordado || "", dataAcordo: ja.dataAcordo || "",
+            atualizadoPor: ja.atualizadoPor || null, atualizadoEm: ja.atualizadoEm || null }
+        : { ...f, cobranca: "aberto", contatos: [], valorAcordado: "", dataAcordo: "",
+            criadoPor: estado.email, criadoEm: new Date().toISOString() };
+      lote.set(doc(db, "financeiro", String(f.id)), dados);
+      feitos++;
+      if (++n >= 300) { await lote.commit(); lote = writeBatch(db); n = 0; btn.textContent = `Gravando ${feitos}...`; }
+    }
+    if (n) await lote.commit();
+    btn.textContent = "Importado";
+    toast(`${feitos} pacientes no financeiro`);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Tentar de novo";
+    toast(e.code === "permission-denied" ? "Sem permissão para gravar no financeiro" : "Falhou ao gravar");
+  }
+}
