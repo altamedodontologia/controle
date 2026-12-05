@@ -2457,21 +2457,28 @@ function renderFin() {
       `Troque a cobrança para Todos e veja os já resolvidos.</div></td></tr></tbody>`;
     return;
   }
-  t.innerHTML = `<thead><tr><th>Paciente</th><th>CPF</th><th>Telefone</th><th>Dentista</th>` +
-    `<th class="n">Em aberto</th><th class="n">Parcelas</th><th>Vencimento</th><th class="n">Atraso</th>` +
+  /* O procedimento é a primeira pergunta de qualquer cobrança, então vem
+     logo depois do valor, e não escondido no detalhe dos pagamentos.
+     O CPF desce para baixo do nome para a tabela não esticar. */
+  t.innerHTML = `<thead><tr><th>Paciente</th><th class="n">Em aberto</th>` +
+    `<th>Do que é a dívida</th><th>Telefone</th><th>Dentista</th>` +
+    `<th class="n">Parcelas</th><th>Vencimento</th><th class="n">Atraso</th>` +
     `<th class="n">Já pagou</th><th>Perfil</th><th>Cobrança</th><th></th></tr></thead><tbody>` +
     itens.slice(0, 500).map(f => {
       const cb = f.cobranca || "aberto";
       const zap = linkZap(f.telefone);
       const ult = (f.contatos || []).slice(-1)[0];
       const velho = (+f.atraso || 0) > 1095;
-      return `<tr><td style="white-space:normal;max-width:240px"><div class="nome-prof">${esc(f.nome)}</div>` +
-        (f.agenda ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(f.agenda)}</div>` : "") + `</td>` +
-        `<td>${esc(cpfBr(f.cpf))}</td>` +
+      return `<tr><td style="white-space:normal;max-width:215px"><div class="nome-prof">${esc(f.nome)}</div>` +
+        `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(cpfBr(f.cpf))}` +
+        (f.agenda ? ` · ${esc(f.agenda)}` : "") + `</div></td>` +
+        `<td class="n"><b>${esc(brl2(f.valor))}</b></td>` +
+        `<td style="white-space:normal;max-width:260px">${f.procedimentos
+            ? esc(String(f.procedimentos).replace(/;\s*/g, " · "))
+            : '<span style="color:var(--muted)">não informado</span>'}</td>` +
         `<td>${esc(f.telefone || "—")}` +
         (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a></div>` : "") + `</td>` +
-        `<td style="white-space:normal;max-width:190px">${esc(f.prof || "—")}</td>` +
-        `<td class="n"><b>${esc(brl2(f.valor))}</b></td>` +
+        `<td style="white-space:normal;max-width:180px">${esc(f.prof || "—")}</td>` +
         `<td class="n">${f.parcelas || "—"}</td>` +
         `<td>${esc(f.vencimento || "—")}</td>` +
         `<td class="n"${velho ? ' style="color:var(--crit);font-weight:700"' : ""}>${f.atraso ? f.atraso + " d" : "—"}</td>` +
@@ -2516,8 +2523,7 @@ document.addEventListener("click", e => {
   tr.className = "detalhe"; tr.dataset.hist = String(f.id);
   tr.innerHTML = `<td colspan="12"><b>Pagamentos de ${esc(f.nome)}</b>` +
     `<div style="margin-top:6px;font-size:13px;white-space:pre-wrap">${esc(f.pagamentos || "sem pagamento registrado")}</div>` +
-    `<p class="pe" style="margin:8px 0 0">Total já pago ${esc(brl2(f.pago))} · em aberto ${esc(brl2(f.valor))}` +
-    (f.procedimentos ? ` · ${esc(f.procedimentos)}` : "") + `</p></td>`;
+    `<p class="pe" style="margin:8px 0 0">Total já pago ${esc(brl2(f.pago))} · em aberto ${esc(brl2(f.valor))}</p></td>`;
   linha.after(tr);
 });
 document.addEventListener("click", e => {
