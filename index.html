@@ -71,6 +71,7 @@
     <button class="aba" role="tab" id="t-painel" aria-selected="true">Painel</button>
     <button class="aba" role="tab" id="t-lanc" aria-selected="false">Lançamento</button>
     <button class="aba" role="tab" id="t-recup" aria-selected="false">Recuperação de perdidos</button>
+    <button class="aba" role="tab" id="t-limpezas" aria-selected="false">Limpezas do plano</button>
     <button class="aba" role="tab" id="t-listas" aria-selected="false">Listas de trabalho</button>
     <button class="aba" role="tab" id="t-pacientes" aria-selected="false">Prospecção de novos pacientes</button>
     <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção de dentistas</button>
@@ -303,6 +304,43 @@
       </div>
     </section>
 
+    <section id="v-limpezas" hidden>
+      <div class="secao-tit">
+        <h2>Limpezas do plano</h2>
+        <p>Cada associado do Vida Mais tem direito a uma limpeza por ano, renovada em 1º de janeiro. Aqui você vê quem usou, quem não usou e quem já esteve na clínica sem usar.</p>
+      </div>
+      <div class="tiles" id="limTiles"></div>
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Associados</h3>
+          <span class="sub" id="limSub"></span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="lqBusca">Buscar</label>
+              <input id="lqBusca" placeholder="nome, CPF ou telefone" autocomplete="off"></div>
+            <div class="campo"><label for="lqSit">Situação</label>
+              <select id="lqSit">
+                <option value="veio">Veio e não fez, prioridade</option>
+                <option value="naofez">Todos que não fizeram</option>
+                <option value="naoveio">Não veio à clínica</option>
+                <option value="fez">Já fez a limpeza</option>
+                <option value="">Todos</option>
+              </select></div>
+            <div class="campo"><label for="lqPlano">Plano</label><select id="lqPlano"></select></div>
+            <div class="campo"><label for="lqTipo">Titular ou dependente</label>
+              <select id="lqTipo">
+                <option value="">Todos</option>
+                <option value="Titular">Só titulares</option>
+                <option value="Dependente">Só dependentes</option>
+              </select></div>
+            <div class="campo"><label for="lqAno">Ano do direito</label><select id="lqAno"></select></div>
+          </div>
+        </div>
+        <div class="rolagem"><table id="tabLimpezas"></table></div>
+      </div>
+    </section>
+
     <section id="v-contratos" hidden>
       <div class="secao-tit">
         <h2>Contratos e termos</h2>
@@ -411,6 +449,22 @@
               <input type="number" id="impAgAno" min="2020" max="2100" value="2026"></div>
           </div>
           <div id="impAgPreview"></div>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Limpezas do plano Vida Mais</h3>
+          <span class="sub">Planilha com a aba Limpezas por família, gerada do cruzamento com o prontuário. Alimenta a aba Limpezas do plano</span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="impLiArq">Arquivo .xlsx</label>
+              <input type="file" id="impLiArq" accept=".xlsx,.xlsm,.xls"></div>
+            <div class="campo"><label for="impLiAno">Ano do direito</label>
+              <input type="number" id="impLiAno" min="2020" max="2100" value="2026"></div>
+          </div>
+          <div id="impLiPreview"></div>
         </div>
       </div>
 

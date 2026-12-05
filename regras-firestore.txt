@@ -69,6 +69,7 @@ service cloud.firestore {
       allow create, update: if equipe() || fundadora();
       allow delete: if gestao() || fundadora();
     }
+    match /limpezas/{doc}     { allow read: if equipe()||fundadora(); allow create, update: if equipe()||fundadora(); allow delete: if gestao()||fundadora(); }
     match /financeiro/{doc} {
       allow read: if verFinanceiro() || fundadora();
       allow create, update: if verFinanceiro() || fundadora();

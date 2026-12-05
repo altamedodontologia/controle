@@ -39,7 +39,8 @@ const estado = {
   recup: [], recupCarregado: false, recupResolvidos: false,
   pacientes: [], pacientesCarregado: false,
   contratos: [], contratosCarregado: false, contratoEditando: null,
-  fin: [], finCarregado: false, financeiro: false, dono: false
+  fin: [], finCarregado: false, financeiro: false, dono: false,
+  lim: [], limCarregado: false
 };
 
 const $ = id => document.getElementById(id);
@@ -188,7 +189,7 @@ function montaSeletores() {
   sa.onchange = () => { estado.ano = +sa.value; render(); };
 }
 
-const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-listas","v-listas"],
+const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-limpezas","v-limpezas"],["t-listas","v-listas"],
   ["t-pacientes","v-pacientes"],["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
   ["t-fin","v-fin"],["t-importar","v-importar"],["t-equipe","v-equipe"]];
 function abre(id) {
@@ -546,6 +547,7 @@ function render() {
   if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
   if (!$("v-crm").hidden) { carregaLeads(); renderCrm(); }
   if (!$("v-recup").hidden) { carregaRecup(); renderRecup(); }
+  if (!$("v-limpezas").hidden) { carregaLimpezas(); renderLimpezas(); }
   if (!$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
   if (!$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
@@ -871,6 +873,267 @@ async function gravaPrecos(porGrupo, grupos) {
     }
     btn.textContent = "Importado";
     toast("Tabela de preços gravada");
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Tentar de novo";
+    toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");
+  }
+}
+
+/* ===================== limpezas do plano Vida Mais ===================== */
+/* Um documento por contrato, com os membros dentro. São 1.940 contratos para
+   7.126 vidas: guardar vida por vida estouraria a cota gratuita de leitura do
+   Firestore toda vez que alguém abrisse a aba. */
+const ANO_DIREITO = () => +($("lqAno")?.value) || new Date().getFullYear();
+
+async function carregaLimpezas() {
+  if (estado.limCarregado) return;
+  estado.limCarregado = true;
+  onSnapshot(collection(db, "limpezas"), snap => {
+    estado.lim = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheFiltrosLim();
+    if (!$("v-limpezas").hidden) renderLimpezas();
+  }, () => toast("Não consegui ler as limpezas do plano"));
+}
+
+/* achata contratos em pessoas, que é como a recepção trabalha */
+function vidasLim(ano) {
+  const out = [];
+  for (const c of estado.lim) {
+    for (const m of (c.membros || [])) {
+      const feita = (m.limpezas || {})[ano] || "";
+      out.push({
+        ...m, contrato: c.id, titular: c.titular, plano: c.plano || "",
+        adesao: c.adesao || "", feita,
+        sit: feita ? "fez" : (m.veio ? "veio" : "naoveio")
+      });
+    }
+  }
+  return out;
+}
+
+function preencheFiltrosLim() {
+  const sp = $("lqPlano"), sa = $("lqAno");
+  if (!sp || !sa) return;
+  const vp = sp.value;
+  const planos = [...new Set(estado.lim.map(c => c.plano).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  sp.innerHTML = '<option value="">Todos os planos</option>';
+  planos.forEach(x => sp.add(new Option(x, x)));
+  sp.value = vp;
+  if (!sa.options.length) {
+    const atual = new Date().getFullYear();
+    for (let a = atual + 1; a >= atual - 3; a--) sa.add(new Option(a, a));
+    sa.value = atual;
+  }
+}
+
+function renderLimTiles(vidas) {
+  const fez = vidas.filter(v => v.sit === "fez").length;
+  const veio = vidas.filter(v => v.sit === "veio").length;
+  const naoveio = vidas.filter(v => v.sit === "naoveio").length;
+  const tot = vidas.length;
+  const pct = tot ? (100 * fez / tot) : 0;
+  const fim = new Date(ANO_DIREITO(), 11, 31);
+  const faltam = Math.max(0, Math.ceil((fim - new Date()) / 86400000));
+  $("limTiles").innerHTML =
+    tile("Direito no ano", tot.toLocaleString("pt-BR") || "—", "uma limpeza por pessoa") +
+    tile("Já usaram", fez.toLocaleString("pt-BR") || "—", tot ? pct.toFixed(1) + "% dos associados" : "", "",
+         pct >= 30 ? "ok" : pct >= 15 ? "warn" : "crit") +
+    tile("Veio e não fez", veio.toLocaleString("pt-BR") || "—", "esteve na clínica este ano", "destaque", veio ? "warn" : "") +
+    tile("Não veio", naoveio.toLocaleString("pt-BR") || "—", "nenhum atendimento no ano") +
+    tile("Dias até vencer", faltam, "o direito renova em 1º de janeiro", "", faltam <= 60 ? "crit" : "");
+}
+
+const ROTSIT = { fez: ["Fez a limpeza","ok"], veio: ["Veio e não fez","warn"], naoveio: ["Não veio","crit"] };
+
+function renderLimpezas() {
+  const t = $("tabLimpezas");
+  if (!estado.lim.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhum associado importado</strong>` +
+      `Suba a planilha de limpezas do Vida Mais pela aba Importar.</div></td></tr></tbody>`;
+    $("limSub").textContent = ""; $("limTiles").innerHTML = ""; return;
+  }
+  const ano = ANO_DIREITO();
+  const todas = vidasLim(ano);
+  renderLimTiles(todas);
+
+  const q = normaliza($("lqBusca").value.trim());
+  const qd = soDigitos($("lqBusca").value);
+  const fs = $("lqSit").value, fp = $("lqPlano").value, ft = $("lqTipo").value;
+
+  let itens = todas;
+  if (fs === "naofez") itens = itens.filter(v => v.sit !== "fez");
+  else if (fs) itens = itens.filter(v => v.sit === fs);
+  if (fp) itens = itens.filter(v => v.plano === fp);
+  if (ft) itens = itens.filter(v => v.tipo === ft);
+  if (q || qd) itens = itens.filter(v => normaliza(v.nome).includes(q) ||
+    normaliza(v.titular).includes(q) || (qd && (soDigitos(v.cpf).includes(qd) || soDigitos(v.tel).includes(qd))));
+
+  const ordem = { veio: 0, naoveio: 1, fez: 2 };
+  itens.sort((a,b) => ordem[a.sit] - ordem[b.sit] ||
+    String(a.titular).localeCompare(String(b.titular),"pt-BR") ||
+    (a.tipo === "Titular" ? -1 : 1) - (b.tipo === "Titular" ? -1 : 1) ||
+    String(a.nome).localeCompare(String(b.nome),"pt-BR"));
+
+  $("limSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${todas.length.toLocaleString("pt-BR")} associados · direito de ${ano}`;
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>` +
+      `Limpe a busca ou troque a situação.</div></td></tr></tbody>`;
+    return;
+  }
+  let titAnt = null;
+  t.innerHTML = `<thead><tr><th>Situação</th><th>Pessoa</th><th>Titular do plano</th><th>Plano</th>` +
+    `<th>Adesão</th><th>CPF</th><th>Telefone</th><th>Limpeza de ${ano}</th><th></th></tr></thead><tbody>` +
+    itens.slice(0, 600).map(v => {
+      const [rot, nv] = ROTSIT[v.sit];
+      const zap = linkZap(v.tel);
+      const novoTit = v.titular !== titAnt; titAnt = v.titular;
+      return `<tr><td><span class="pill ${nv}">${rot}</span></td>` +
+        `<td style="white-space:normal;max-width:230px"><div class="nome-prof">${esc(v.nome)}</div>` +
+        `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(v.tipo)}</div></td>` +
+        `<td style="white-space:normal;max-width:210px">${novoTit ? esc(v.titular) : '<span style="color:var(--muted)">idem</span>'}</td>` +
+        `<td>${esc(v.plano || "—")}</td>` +
+        `<td><input class="ades" data-lad="${esc(v.contrato)}" value="${esc(v.adesao)}" placeholder="dd/mm/aaaa" style="width:100px"></td>` +
+        `<td>${esc(cpfBr(v.cpf))}</td>` +
+        `<td>${esc(telBr(v.tel))}` +
+        (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">abrir no WhatsApp</a></div>` : "") + `</td>` +
+        `<td>${v.feita ? `<span class="pill ok">${esc(dataBr(v.feita))}</span>` : "—"}` +
+        (v.trecho ? `<div class="pe" style="font-size:11px;color:var(--muted);white-space:normal;max-width:200px">${esc(v.trecho)}</div>` : "") + `</td>` +
+        `<td>${v.feita
+            ? `<button class="btn-icone" data-ldesf="${esc(v.contrato)}|${esc(v.cpf)}">Desfazer</button>`
+            : `<button class="btn-icone" data-lfeita="${esc(v.contrato)}|${esc(v.cpf)}">Marcar feita</button>`}</td>` +
+        `</tr>`;
+    }).join("") + `</tbody>`;
+}
+["lqBusca","lqSit","lqPlano","lqTipo","lqAno"].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener(id === "lqBusca" ? "input" : "change", renderLimpezas);
+});
+
+/* marcar e desfazer a limpeza do ano */
+async function gravaLimpeza(contrato, cpf, dataIso) {
+  const c = estado.lim.find(x => x.id === contrato);
+  if (!c) return;
+  const ano = ANO_DIREITO();
+  const membros = (c.membros || []).map(m => {
+    if (soDigitos(m.cpf) !== soDigitos(cpf)) return m;
+    const lz = { ...(m.limpezas || {}) };
+    if (dataIso) lz[ano] = dataIso; else delete lz[ano];
+    return { ...m, limpezas: lz, origem: dataIso ? "marcado na recepção" : "" };
+  });
+  try {
+    await updateDoc(doc(db, "limpezas", contrato),
+      { membros, atualizadoPor: estado.email, atualizadoEm: new Date().toISOString() });
+    toast(dataIso ? "Limpeza registrada" : "Registro desfeito");
+  } catch (e) { toast("Não consegui gravar"); }
+}
+document.addEventListener("click", e => {
+  const bf = e.target.closest?.("[data-lfeita]");
+  if (bf) { const [c, cpf] = bf.getAttribute("data-lfeita").split("|");
+    gravaLimpeza(c, cpf, new Date().toISOString().slice(0,10)); return; }
+  const bd = e.target.closest?.("[data-ldesf]");
+  if (bd) { const [c, cpf] = bd.getAttribute("data-ldesf").split("|");
+    gravaLimpeza(c, cpf, ""); return; }
+});
+/* data de adesão, preenchida à mão pelo NexUP */
+document.addEventListener("change", async e => {
+  const el = e.target;
+  if (!el.dataset?.lad) return;
+  const v = el.value.trim();
+  if (v && !/^\d{2}\/\d{2}\/\d{4}$/.test(v)) { toast("Use o formato dd/mm/aaaa"); return; }
+  try {
+    await updateDoc(doc(db, "limpezas", el.dataset.lad),
+      { adesao: v, atualizadoPor: estado.email, atualizadoEm: new Date().toISOString() });
+    toast("Adesão salva");
+  } catch (err) { toast("Não consegui salvar a adesão"); }
+});
+
+/* --- importação da planilha de limpezas --- */
+function extraiLimpezas(wb, ano) {
+  let aba = null;
+  wb.SheetNames.forEach(n => { if (normaliza(n).includes("LIMPEZAS POR FAMILIA")) aba = n; });
+  if (!aba) aba = wb.SheetNames[0];
+  const linhas = XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, defval: null, blankrows: false, raw: false });
+  const h = achaCabecalho(linhas, ["PESSOA", "CPF", "TELEFONE", "PLANO"]);
+  if (h < 0) return null;
+  const c = mapaColunas(linhas[h] || []);
+  const iTit = c.ix("TITULAR", "TITULAR DO PLANO"), iPlano = c.ix("PLANO"), iAde = c.ix("ADESAO"),
+    iNome = c.ix("PESSOA"), iTipo = c.ix("TITULAR OU DEPENDENTE"), iCpf = c.ix("CPF"),
+    iTel = c.ix("TELEFONE"), iVeio = c.ix("ESTEVE NA CLINICA"), iLimp = c.ix("LIMPEZA EM"),
+    iTre = c.ix("O QUE O PRONTUARIO REGISTROU", "PRONTUARIO");
+  const contratos = {};
+  let tit = "", plano = "", ade = "";
+  for (let i = h + 1; i < linhas.length; i++) {
+    const L = linhas[i] || [];
+    const g = j => (j >= 0 && L[j] != null) ? String(L[j]).trim() : "";
+    if (g(iTit)) { tit = g(iTit); plano = g(iPlano); ade = g(iAde); }
+    const nome = g(iNome);
+    if (!nome || !tit) continue;
+    const id = slug(tit).slice(0, 180);
+    const ct = contratos[id] || (contratos[id] = { id, titular: tit, plano, adesao: ade, membros: [] });
+    const d = isoDe(g(iLimp));
+    const m = { nome, tipo: g(iTipo) || "Dependente", cpf: soDigitos(g(iCpf)), tel: g(iTel),
+      veio: normaliza(g(iVeio)) === "SIM", trecho: g(iTre), limpezas: {} };
+    if (d) { m.limpezas[ano] = d; m.origem = "prontuário do Simples Dental"; }
+    ct.membros.push(m);
+  }
+  return Object.values(contratos);
+}
+$("impLiArq") && ($("impLiArq").onchange = async () => {
+  const alvo = $("impLiPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impLiArq"));
+    const ano = +$("impLiAno").value || new Date().getFullYear();
+    const lista = extraiLimpezas(wb, ano);
+    if (!lista) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava a aba Limpezas por família, com as colunas Titular, Pessoa, CPF e Limpeza em ${ano}.</p>`;
+      return;
+    }
+    const vidas = lista.reduce((n, c) => n + c.membros.length, 0);
+    const fez = lista.reduce((n, c) => n + c.membros.filter(m => m.limpezas[ano]).length, 0);
+    const veio = lista.reduce((n, c) => n + c.membros.filter(m => m.veio && !m.limpezas[ano]).length, 0);
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:12px"><table><thead><tr><th>O que foi lido</th>` +
+      `<th class="n">Quantidade</th></tr></thead><tbody>` +
+      `<tr><td class="nome-prof">Contratos</td><td class="n">${lista.length.toLocaleString("pt-BR")}</td></tr>` +
+      `<tr><td class="nome-prof">Vidas</td><td class="n">${vidas.toLocaleString("pt-BR")}</td></tr>` +
+      `<tr><td class="nome-prof">Já fizeram a limpeza de ${ano}</td><td class="n">${fez.toLocaleString("pt-BR")}</td></tr>` +
+      `<tr><td class="nome-prof">Vieram à clínica e não fizeram</td><td class="n">${veio.toLocaleString("pt-BR")}</td></tr>` +
+      `</tbody></table></div>` +
+      `<p class="pe" style="margin-top:10px">Gravar substitui os contratos de mesmo titular e preserva as limpezas de outros anos.</p>` +
+      `<div style="margin-top:10px"><button class="btn" id="impLiOk">Gravar ${lista.length} contratos</button></div>`;
+    $("impLiOk").onclick = () => gravaLimpezas(lista, ano);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+async function gravaLimpezas(lista, ano) {
+  const btn = $("impLiOk");
+  btn.disabled = true;
+  const antes = {}; estado.lim.forEach(c => antes[c.id] = c);
+  try {
+    let lote = writeBatch(db), n = 0;
+    for (let i = 0; i < lista.length; i++) {
+      const c = lista[i];
+      const velho = antes[c.id];
+      /* preserva limpezas de outros anos e marcações feitas na recepção */
+      if (velho) {
+        const porCpf = {}; (velho.membros || []).forEach(m => porCpf[soDigitos(m.cpf)] = m);
+        c.membros = c.membros.map(m => {
+          const v = porCpf[soDigitos(m.cpf)];
+          if (!v) return m;
+          const lz = { ...(v.limpezas || {}), ...m.limpezas };
+          if (!m.limpezas[ano] && (v.limpezas || {})[ano]) lz[ano] = v.limpezas[ano];
+          return { ...m, limpezas: lz };
+        });
+        if (!c.adesao && velho.adesao) c.adesao = velho.adesao;
+      }
+      lote.set(doc(db, "limpezas", c.id), { ...c, em: new Date().toISOString(), por: estado.email });
+      if (++n >= 300) { btn.textContent = `Gravando ${i + 1} de ${lista.length}...`; await lote.commit(); lote = writeBatch(db); n = 0; }
+    }
+    if (n) await lote.commit();
+    btn.textContent = "Importado";
+    toast(`${lista.length} contratos gravados`);
   } catch (e) {
     btn.disabled = false; btn.textContent = "Tentar de novo";
     toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");
