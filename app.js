@@ -198,8 +198,8 @@ onAuthStateChanged(auth, async user => {
   if ($("blocoNovoUsuario")) $("blocoNovoUsuario").hidden = !estado.equipeAdmin;
   if ($("avisoEquipeLeitura")) $("avisoEquipeLeitura").hidden = estado.equipeAdmin;
   if ($("t-auditoria")) $("t-auditoria").hidden = !estado.dono;
-  /* apagar a base inteira de uma vez é só da conta dona */
-  if ($("limZerar")) $("limZerar").hidden = !estado.dono;
+  /* apagar uma base inteira de uma vez é só da conta dona */
+  document.querySelectorAll("button.zerar, #limZerar").forEach(b => { b.hidden = !estado.dono; });
   if ($("avisoLimZerar")) $("avisoLimZerar").hidden = !estado.dono;
   $("t-fin").hidden = !estado.financeiro;
   $("blocoImpFin").hidden = !estado.financeiro;
@@ -1189,32 +1189,52 @@ document.addEventListener("change", async e => {
   } catch (err) { toast("Não consegui salvar a adesão"); }
 });
 
-/* zera a coleção inteira, para reimportar do zero */
-$("limZerar") && ($("limZerar").onclick = async (ev) => {
-  const b = ev.currentTarget;
+/* ===== apagar tudo de uma importação =====
+   Dois cliques, só para a conta dona, e sempre com registro na auditoria.
+   Apaga em lotes porque o Firestore não aceita uma remoção em massa. */
+const ZERAR = {
+  limZerar: { col: "limpezas",    rot: "limpezas V+B",              ids: () => estado.lim.map(x => x.id) },
+  /* a chave do estado.agenda é o próprio id do documento */
+  zerAg:    { col: "agenda",      rot: "agendamentos e faltas",     ids: () => Object.keys(estado.agenda) },
+  /* precos guarda um documento por grupo, com os itens dentro */
+  zerPr:    { col: "precos",      rot: "tabela de preços",          ids: () => [...new Set(estado.precos.map(x => slug(x.grupo)))] },
+  zerRc:    { col: "recuperacao", rot: "recuperação de perdidos",   ids: () => estado.recup.map(x => String(x.id)) },
+  zerFi:    { col: "financeiro",  rot: "contas a receber",          ids: () => estado.fin.map(x => String(x.id)) },
+  zerLe:    { col: "prospeccao",  rot: "dentistas da prospecção",   ids: () => estado.leads.map(x => String(x.id)) },
+};
+async function apagaTudo(b) {
+  const cfg = ZERAR[b.id];
+  if (!cfg) return;
   if (!estado.dono) { toast("Só a conta dona apaga tudo de uma vez"); return; }
+  let ids = [];
+  try { ids = [...new Set(cfg.ids().filter(Boolean))]; } catch (e) { ids = []; }
+  if (!ids.length) { toast("Não há nada para apagar aqui"); return; }
   if (b.dataset.confirma !== "1") {
     b.dataset.confirma = "1";
-    b.textContent = `Confirmar: apagar ${estado.lim.length} contratos`;
-    setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover todos os associados importados"; } }, 6000);
+    b.textContent = `Confirmar: apagar ${ids.length.toLocaleString("pt-BR")} registros`;
+    setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Selecionar todos e apagar"; } }, 6000);
     return;
   }
   b.disabled = true;
-  const total = estado.lim.length;
+  const total = ids.length;
   try {
     let lote = writeBatch(db), n = 0, feitos = 0;
-    for (const c of [...estado.lim]) {
-      lote.delete(doc(db, "limpezas", c.id));
+    for (const id of ids) {
+      lote.delete(doc(db, cfg.col, id));
       feitos++;
-      if (++n >= 300) { await lote.commit(); lote = writeBatch(db); n = 0; b.textContent = `Removendo ${feitos} de ${total}...`; }
+      if (++n >= 300) { await lote.commit(); lote = writeBatch(db); n = 0; b.textContent = `Apagando ${feitos} de ${total}...`; }
     }
     if (n) await lote.commit();
-    registra("Removeu limpezas V+B", "coleção inteira", `${total} contratos`);
-    b.textContent = "Removido"; toast(`${total} contratos removidos`);
+    registra("Apagou tudo: " + cfg.rot, cfg.col, `${total} registros`);
+    b.textContent = "Apagado"; toast(`${total} registros apagados`);
   } catch (e) {
     b.disabled = false; b.dataset.confirma = ""; b.textContent = "Tentar de novo";
-    toast(e.code === "permission-denied" ? "Sem permissão para remover" : "Falhou ao remover");
+    toast(e.code === "permission-denied" ? "Sem permissão para apagar" : "Falhou ao apagar");
   }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("button.zerar, #limZerar");
+  if (b && ZERAR[b.id]) apagaTudo(b);
 });
 
 /* --- importação da planilha de limpezas --- */
