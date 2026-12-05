@@ -191,6 +191,7 @@ onAuthStateChanged(auth, async user => {
   $("blocoNovoContrato").hidden = !estado.admin;
   estado.dono = estado.email === DONO;
   estado.equipeAdmin = podeEquipe();
+  ligaPonte();
   if (estado.dono) { estado.admin = true; estado.financeiro = true; $("t-importar").hidden = false; }
   /* A aba Equipe aparece só para quem tem gestão, nunca para o nível de
      lançamento. Mas ver não é alterar: criar, mudar e remover usuários
@@ -3329,4 +3330,91 @@ async function gravaFin(lista) {
     btn.disabled = false; btn.textContent = "Tentar de novo";
     toast(e.code === "permission-denied" ? "Sem permissão para gravar no financeiro" : "Falhou ao gravar");
   }
+}
+
+/* ===================== ponte de sincronização =====================
+   O sistema roda inteiro no navegador e por isso não consegue falar
+   direto com a API do Simples Dental: o próprio Chrome bloqueia
+   chamada entre domínios diferentes. Enquanto a clínica não tiver um
+   token oficial de integração, a ponte é esta sessão já autenticada:
+   ela expõe, só para a conta dona e para quem tem senha de gestão, as
+   funções de gravação que a rotina de sincronização chama.
+
+   Nada aqui lê nem escreve no Simples Dental. A ponte só grava no
+   Firestore o que a sincronização trouxe de lá, e cada gravação passa
+   pelas mesmas regras de permissão do resto do sistema. */
+function esperaCarregar(teste, limiteMs) {
+  return new Promise(ok => {
+    const t0 = Date.now();
+    const olha = () => {
+      if (teste() || Date.now() - t0 > (limiteMs || 15000)) return ok(teste());
+      setTimeout(olha, 250);
+    };
+    olha();
+  });
+}
+function ligaPonte() {
+  if (!(estado.dono || estado.admin)) { delete window.__altamed; return; }
+  window.__altamed = {
+    quem: () => ({ email: estado.email, nome: estado.nome, dono: estado.dono }),
+
+    /* deixa as bases na memória antes de qualquer gravação */
+    async prepara() {
+      carregaLimpezas(); carregaContatos();
+      const ok = await esperaCarregar(() => (estado.lim || []).length > 0, 20000);
+      return { limpezas: (estado.lim || []).length, fichas: (estado.contatos || []).length, pronto: ok };
+    },
+
+    /* marca a limpeza do Vida Mais de um CPF, achando o contrato sozinho.
+       Não sobrescreve uma limpeza já registrada no mesmo ano: a primeira
+       é a que vale para o direito anual. */
+    async marcaLimpeza(cpf, dataIso, origem) {
+      const d = soDigitos(cpf);
+      const ano = new Date(dataIso + "T12:00:00").getFullYear();
+      for (const c of (estado.lim || [])) {
+        const m = (c.membros || []).find(x => soDigitos(x.cpf) === d);
+        if (!m) continue;
+        if ((m.limpezas || {})[ano]) return { ok: false, motivo: "já tinha limpeza em " + ano };
+        const membros = c.membros.map(x => soDigitos(x.cpf) !== d ? x : {
+          ...x,
+          limpezas: { ...(x.limpezas || {}), [ano]: dataIso },
+          origens: { ...(x.origens || {}), [ano]: origem || "sincronização do Simples Dental" }
+        });
+        await updateDoc(doc(db, "limpezas", c.id), { membros,
+          atualizadoPor: estado.email, atualizadoEm: new Date().toISOString() });
+        return { ok: true, contrato: c.id, titular: c.titular, nome: m.nome };
+      }
+      return { ok: false, motivo: "CPF não está em nenhum contrato do Vida Mais" };
+    },
+
+    /* acrescenta um contato na linha do tempo da ficha. Se a pessoa
+       ainda não tem ficha e esteve na clínica, abre uma, porque é
+       justamente quem a equipe vai trabalhar depois. */
+    async registraNaFicha(cpf, nome, canal, texto, quando) {
+      if (!nome) return { ok: false, motivo: "sem nome" };
+      const chave = soDigitos(cpf) || "n:" + slug(nome);
+      const f = (estado.contatos || []).find(x => x.chave === chave);
+      const em = (quando || new Date().toISOString().slice(0, 10)) + "T12:00:00.000Z";
+      const nova = { em, canal: canal || "Presencial", texto: String(texto || "").slice(0, 400),
+        por: estado.email, porNome: "Sincronização do Simples Dental" };
+      /* não repete o mesmo fato se a rotina rodar duas vezes no dia */
+      if ((f?.interacoes || []).some(i => i.em === em && i.texto === nova.texto))
+        return { ok: false, motivo: "já registrado" };
+      const base = { chave, cpf: soDigitos(cpf), nome, telefone: f?.telefone || "" };
+      const dados = { ...base, ...(f || {}),
+        interacoes: [...(f?.interacoes || []), nova].slice(-80),
+        etapa: f?.etapa || "compareceu",
+        responsavel: f?.responsavel || "",
+        origem: f?.origem || "Simples Dental",
+        ultimoContato: em,
+        criadoPor: f?.criadoPor || estado.email,
+        criadoEm: f?.criadoEm || new Date().toISOString(),
+        por: estado.email, porNome: estado.nome, em: new Date().toISOString() };
+      await setDoc(doc(db, "contatos", chave), dados);
+      return { ok: true, nova: !f, chave };
+    },
+
+    /* a rotina chama isto no fim para deixar rastro na auditoria */
+    async fecha(resumo) { await registra("Sincronização do Simples Dental", "", String(resumo || "")); }
+  };
 }
