@@ -341,15 +341,30 @@ td{font-size:14.5px}
   .cal-item{font-size:9.5px;padding:2px 3px}
 }
 
-/* subabas de Configurações */
-.subabas{display:flex;gap:4px;flex-wrap:wrap;margin:-4px 0 18px;
-  border-bottom:1px solid var(--line);padding-bottom:0}
-.subaba{background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;
-  padding:9px 14px;font:inherit;font-size:14px;color:var(--muted);border-radius:8px 8px 0 0}
-.subaba:hover{color:var(--fg);background:var(--surface-2)}
-.subaba[aria-selected="true"]{color:var(--azul);border-bottom-color:var(--azul);font-weight:600}
-#v-config > section > .secao-tit h2{font-size:17px}
-#v-config > .secao-tit{margin-bottom:14px}
+/* Subabas de Pacientes e de Configurações.
+   Sublinhado fino não se enxerga em tela clara com degradê. Então elas
+   são botões de verdade, cada um com contorno escuro, dentro de uma
+   moldura que mostra onde o grupo começa e termina. O selecionado é
+   azul cheio com texto branco, que é o maior contraste possível. */
+.subabas{display:inline-flex;gap:6px;flex-wrap:wrap;margin:0 0 20px;
+  padding:5px;border:1px solid var(--line-forte);border-radius:13px;
+  background:linear-gradient(180deg, var(--surface-2) 0%, var(--surface) 100%);
+  box-shadow:var(--sombra-card)}
+.subaba{background:var(--surface);border:1.5px solid var(--line-forte);cursor:pointer;
+  padding:9px 16px;font:inherit;font-size:13.5px;font-weight:600;color:var(--fg);
+  border-radius:9px;transition:background .13s ease,border-color .13s ease,color .13s ease,transform .1s ease}
+.subaba:hover{border-color:var(--azul);background:var(--azul-fundo);color:var(--azul)}
+.subaba:active{transform:translateY(1px)}
+.subaba[aria-selected="true"]{
+  background:linear-gradient(180deg, color-mix(in srgb, var(--azul) 88%, #fff) 0%, var(--azul) 100%);
+  border-color:color-mix(in srgb, var(--azul) 70%, #000);color:#fff;
+  box-shadow:0 1px 1px rgba(255,255,255,.25) inset, 0 2px 8px rgba(34,110,170,.32)}
+#v-config > section > .secao-tit h2,#v-pac > section > .secao-tit h2{font-size:17px}
+#v-config > .secao-tit,#v-pac > .secao-tit{margin-bottom:14px}
+@media (max-width:620px){
+  .subabas{display:flex;width:100%}
+  .subaba{flex:1 1 auto;text-align:center;padding:9px 11px;font-size:12.5px}
+}
 
 /* ===== tela de relatórios ===== */
 .rel-h4{margin:18px 0 10px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
