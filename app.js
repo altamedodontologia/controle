@@ -1760,6 +1760,7 @@ const ZERAR = {
   zerPr:    { col: "precos",      rot: "tabela de preços",          ids: () => [...new Set(estado.precos.map(x => slug(x.grupo)))] },
   zerRc:    { col: "recuperacao", rot: "prospecção de perdidos",   ids: () => estado.recup.map(x => String(x.id)) },
   zerFi:    { col: "financeiro",  rot: "contas a receber",          ids: () => estado.fin.map(x => String(x.id)) },
+  zerEx:    { col: "exames",      rot: "exames por dentista",      ids: () => estado.exames.map(x => String(x.id)) },
   zerLe:    { col: "leads",       rot: "dentistas da prospecção",   ids: () => estado.leads.map(x => String(x.id)) },
 };
 async function apagaTudo(b) {
@@ -3402,6 +3403,10 @@ async function carregaExames() {
   }, () => toast("Não consegui ler os exames solicitados"));
 }
 const chaveDent = (nome, cro) => soDigitos(cro) ? "c:" + soDigitos(cro) : "n:" + slug(nome || "");
+/* Uma linha pode valer por várias solicitações. É o que permite trazer o
+   histórico do iDoc sem criar milhares de documentos, e o lançamento do
+   dia a dia continua valendo 1 sem ninguém precisar pensar nisso. */
+const qtdDe = e => Math.max(1, parseInt(e.quantidade, 10) || 1);
 /* a ficha mais recente de cada dentista, para autocompletar e para o ranking */
 function dentistasConhecidos() {
   const m = new Map();
@@ -3511,15 +3516,17 @@ function renderExames() {
 
   /* tiles */
   const dentes = new Set(noAno.map(e => chaveDent(e.dentista, e.cro)));
+  const noAnoQtd = noAno.reduce((s, e) => s + qtdDe(e), 0);
   const porTipo = {};
-  noAno.forEach(e => { porTipo[e.exame || "sem tipo"] = (porTipo[e.exame || "sem tipo"] || 0) + 1; });
+  noAno.forEach(e => { porTipo[e.exame || "sem tipo"] = (porTipo[e.exame || "sem tipo"] || 0) + qtdDe(e); });
   const maisPedido = Object.entries(porTipo).sort((a, b) => b[1] - a[1])[0];
   const rankTodos = [...dentistasConhecidos().values()]
-    .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === ano).length }))
+    .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === ano)
+      .reduce((s, p) => s + qtdDe(p), 0) }))
     .filter(d => d.n > 0).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR"));
   const topo = rankTodos[0];
   $("exTiles").innerHTML =
-    tile("Exames solicitados", noAno.length || "—", "em " + ano) +
+    tile("Exames solicitados", noAnoQtd || "—", "em " + ano) +
     tile("Dentistas que encaminharam", dentes.size || "—") +
     tile("Exame mais pedido", maisPedido ? maisPedido[0] : "—", maisPedido ? maisPedido[1] + " pedidos" : "") +
     tile("Quem mais encaminhou", topo ? topo.nome : "—", topo ? topo.n + " exames" : "", "destaque", topo ? "ok" : "");
@@ -3527,7 +3534,8 @@ function renderExames() {
   /* ranking */
   let rank = rankTodos;
   if (ft) rank = [...dentistasConhecidos().values()]
-    .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === ano && p.exame === ft).length }))
+    .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === ano && p.exame === ft)
+      .reduce((s, p) => s + qtdDe(p), 0) }))
     .filter(d => d.n > 0).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR"));
   if (q) rank = rank.filter(d => normaliza(d.nome).includes(q) || normaliza(d.cro).includes(q));
   renderPodio(rank, ano);
@@ -3572,7 +3580,8 @@ function renderExames() {
         `<tr><td style="white-space:nowrap">${esc(dataBr(e.data))}</td>` +
         `<td style="white-space:normal;max-width:200px">${esc(e.dentista)}</td>` +
         `<td style="white-space:nowrap">${esc(e.cro || "—")}</td>` +
-        `<td style="white-space:normal;max-width:210px">${esc(e.exame || "—")}</td>` +
+        `<td style="white-space:normal;max-width:210px">${esc(e.exame || "—")}` +
+        (qtdDe(e) > 1 ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${qtdDe(e)} solicitações neste lançamento</div>` : "") + `</td>` +
         `<td style="white-space:normal;max-width:220px">${esc(e.obs || "—")}</td>` +
         `<td style="white-space:normal;max-width:150px"><div class="pe" style="font-size:12px">${esc(e.porNome || e.por || "—")}</div></td>` +
         `<td>${estado.admin || e.por === estado.email
@@ -3598,10 +3607,11 @@ $("exAdd") && ($("exAdd").onclick = async () => {
   const id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
   try {
     await setDoc(doc(db, "exames", id), { id, dentista, exame, data,
+      quantidade: Math.max(1, parseInt($("exQtd").value, 10) || 1),
       cro: $("exCro").value.trim(), telefone: $("exTel").value.trim(),
       endereco: $("exEnd").value.trim(), obs: $("exObs").value.trim(),
       por: estado.email, porNome: estado.nome, em: new Date().toISOString() });
-    $("exTipo").value = ""; $("exObs").value = "";
+    $("exTipo").value = ""; $("exObs").value = ""; $("exQtd").value = "1";
     if ($("exqAno")) $("exqAno").value = data.slice(0, 4);
     toast("Solicitação lançada");
   } catch (e) { toast("Não consegui lançar"); }
@@ -3925,19 +3935,21 @@ function blocoAgenda(mesIso) {
 }
 function blocoExames(ano) {
   const noAno = (estado.exames || []).filter(e => String(e.data).slice(0, 4) === String(ano));
+  const noAnoQtd = noAno.reduce((s, e) => s + qtdDe(e), 0);
   const rank = [...dentistasConhecidos().values()]
-    .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === String(ano)).length }))
+    .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === String(ano))
+      .reduce((s, p) => s + qtdDe(p), 0) }))
     .filter(d => d.n > 0).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR"));
   const soma = rank.reduce((s, d) => s + d.n, 0);
   const porTipo = {};
-  noAno.forEach(e => { porTipo[e.exame || "sem tipo"] = (porTipo[e.exame || "sem tipo"] || 0) + 1; });
+  noAno.forEach(e => { porTipo[e.exame || "sem tipo"] = (porTipo[e.exame || "sem tipo"] || 0) + qtdDe(e); });
   const linhas = rank.slice(0, 20).map((d, i) => [
     (i + 1) + "º", d.nome, d.cro || "—", d.telefone || "—", n0(d.n), relPct(d.n, soma)]);
   const tipos = Object.entries(porTipo).sort((a, b) => b[1] - a[1]).slice(0, 10)
-    .map(([k, v]) => [k, n0(v), relPct(v, noAno.length)]);
+    .map(([k, v]) => [k, n0(v), relPct(v, noAnoQtd)]);
   return secao(`Exames por dentista solicitante, ${ano}`,
     relKpis([
-      ["Exames encaminhados", n0(noAno.length)],
+      ["Exames encaminhados", n0(noAnoQtd)],
       ["Dentistas encaminhando", n0(rank.length)],
       ["Quem mais encaminhou", rank[0] ? rank[0].nome : "—", rank[0] ? rank[0].n + " exames" : ""],
       ["Peso do primeiro", rank[0] ? relPct(rank[0].n, soma) : "—", "do total do ano"],
@@ -4111,6 +4123,29 @@ function ligaPonte() {
         por: estado.email, porNome: estado.nome, em: new Date().toISOString() };
       await setDoc(doc(db, "contatos", chave), dados);
       return { ok: true, nova: !f, chave };
+    },
+
+    /* carga do histórico de exames vindo do iDoc. Cada linha pode valer
+       por várias solicitações do mesmo dentista no mesmo mês: é assim que
+       o ano inteiro entra sem virar milhares de documentos. O id é
+       derivado do conteúdo, então rodar duas vezes substitui em vez de
+       duplicar. */
+    async importaExames(lista, origem) {
+      let ok = 0, erro = 0;
+      for (const e of lista) {
+        const id = "idoc-" + slug(e.dentista) + "-" + String(e.data).replace(/-/g, "");
+        try {
+          await setDoc(doc(db, "exames", id), { id,
+            dentista: e.dentista, exame: e.exame || "Documentação", data: e.data,
+            quantidade: Math.max(1, parseInt(e.quantidade, 10) || 1),
+            cro: "", telefone: "", endereco: "",
+            obs: origem || "importado do iDoc",
+            por: estado.email, porNome: estado.nome, em: new Date().toISOString() });
+          ok++;
+        } catch (x) { erro++; }
+      }
+      registra("Importou exames do iDoc", String(ok) + " lançamentos", origem || "");
+      return { ok, erro };
     },
 
     /* a rotina chama isto no fim para deixar rastro na auditoria */

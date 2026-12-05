@@ -475,6 +475,8 @@
                 <input id="exTipo" list="listaExames" placeholder="panorâmica, tomografia, documentação..."></div>
               <div class="campo"><label for="exData">Data da solicitação</label>
                 <input type="date" id="exData"></div>
+              <div class="campo" style="max-width:130px"><label for="exQtd">Quantidade</label>
+                <input type="number" id="exQtd" min="1" step="1" value="1"></div>
               <div class="campo" style="min-width:220px"><label for="exObs">Observação, opcional</label>
                 <input id="exObs" placeholder="paciente, convênio, detalhe do pedido"></div>
               <div class="campo" style="align-self:end">
@@ -510,6 +512,7 @@
         <div class="bloco">
           <div class="bloco-topo"><h3>Solicitações lançadas</h3><span class="sub" id="exSub2"></span></div>
           <div class="bloco-corpo">
+            <button class="btn zerar" id="zerEx" hidden>Selecionar todos e apagar</button>
             <div class="rolagem"><table id="tabExames"></table></div>
           </div>
         </div>
