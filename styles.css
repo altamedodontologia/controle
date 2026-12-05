@@ -305,3 +305,15 @@ td{font-size:14.5px}
 .marca b{font-size:16px}
 .aviso-login{font-size:14px}
 @media (max-width:899px){ .tile .num{font-size:26px} }
+
+/* ===== tabelas largas: colunas do tamanho do conteúdo =====
+   Com width:100% o navegador espalha a sobra entre as colunas e abre
+   vãos enormes em umas enquanto corta outras. Com width:auto cada
+   coluna fica do tamanho do que tem dentro, e min-width garante que a
+   tabela ainda preencha o bloco quando sobra espaço. */
+#tabLimpezas,#tabFin,#tabRecup,#tabAuditoria,#tabLeads,#tabPacientes,#tabPrecos,#tabContratos,#tabAcesso{width:auto;min-width:100%}
+/* a barra de rolagem lateral fica visível sem precisar ir até o fim da lista */
+.rolagem{overflow-x:auto;scrollbar-width:thin}
+.rolagem:not(:hover)::-webkit-scrollbar{height:8px}
+.rolagem::-webkit-scrollbar{height:10px}
+.rolagem::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}

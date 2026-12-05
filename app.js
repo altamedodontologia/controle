@@ -1112,20 +1112,23 @@ function renderLimpezas() {
     return;
   }
   let titAnt = null;
-  t.innerHTML = `<thead><tr><th>Situação</th><th>Pessoa</th><th>Titular do plano</th><th>Plano</th>` +
-    `<th>Adesão</th><th>CPF</th><th>Telefone</th><th>Limpeza de ${ano}</th>` +
+  /* Menos colunas, mais informação em cada uma: o CPF entra embaixo do
+     nome e o plano embaixo do titular. Era isso que esticava a tabela
+     para fora da tela e abria aqueles vãos entre as colunas. */
+  t.innerHTML = `<thead><tr><th>Situação</th><th>Pessoa</th><th>Titular e plano</th>` +
+    `<th>Adesão</th><th>Telefone</th><th>Limpeza de ${ano}</th>` +
     `<th>O que fez na clínica</th><th></th></tr></thead><tbody>` +
     itens.slice(0, 600).map(v => {
       const [rot, nv] = ROTSIT[v.sit];
       const zap = linkZap(v.tel);
       const novoTit = v.titular !== titAnt; titAnt = v.titular;
       return `<tr><td><span class="pill ${nv}">${rot}</span></td>` +
-        `<td style="white-space:normal;max-width:230px"><div class="nome-prof">${esc(v.nome)}</div>` +
-        `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(v.tipo)}</div></td>` +
-        `<td style="white-space:normal;max-width:210px">${novoTit ? esc(v.titular) : '<span style="color:var(--muted)">idem</span>'}</td>` +
-        `<td>${esc(v.plano || "—")}</td>` +
-        `<td><input class="ades" data-lad="${esc(v.contrato)}" value="${esc(v.adesao)}" placeholder="dd/mm/aaaa" style="width:100px"></td>` +
-        `<td>${esc(cpfBr(v.cpf))}</td>` +
+        `<td style="white-space:normal;max-width:210px"><div class="nome-prof">${esc(v.nome)}</div>` +
+        `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(v.tipo)} · ${esc(cpfBr(v.cpf))}</div></td>` +
+        `<td style="white-space:normal;max-width:190px">` +
+        (novoTit ? esc(v.titular) : '<span style="color:var(--muted)">idem</span>') +
+        `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(v.plano || "—")}</div></td>` +
+        `<td><input class="ades" data-lad="${esc(v.contrato)}" value="${esc(v.adesao)}" placeholder="dd/mm/aaaa" style="width:98px"></td>` +
         `<td>${esc(telBr(v.tel))}` +
         (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">abrir no WhatsApp</a></div>` : "") + `</td>` +
         `<td>${v.feita ? `<span class="pill ok">${esc(dataBr(v.feita))}</span>` : "—"}` +
