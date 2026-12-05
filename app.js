@@ -8,10 +8,13 @@ import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot
 
 const firebaseConfig = {
   apiKey: "AIzaSyB0bEvmLv38AnRjLG0EHPFjq-k174q5kcA",
-  /* Mesmo domínio em que o sistema é servido pelo Firebase Hosting.
-     Isso faz o login do Google ser same-origin e resolve o bloqueio do
-     Safari do iPhone e do Chrome do Android. */
-  authDomain: "altamed-odontologia-f5fd9.web.app",
+  /* Tem de ser este domínio. O cliente OAuth do projeto só tem o handler
+     do firebaseapp.com registrado como URI de redirecionamento autorizada;
+     apontar para o web.app devolve redirect_uri_mismatch no login do Google.
+     Quando o sistema for servido pelo Firebase Hosting, use o endereço
+     https://altamed-odontologia-f5fd9.firebaseapp.com/ para que o login
+     fique no mesmo domínio da página. */
+  authDomain: "altamed-odontologia-f5fd9.firebaseapp.com",
   projectId: "altamed-odontologia-f5fd9",
   storageBucket: "altamed-odontologia-f5fd9.firebasestorage.app",
   messagingSenderId: "243492204897",
