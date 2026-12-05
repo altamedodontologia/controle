@@ -3470,11 +3470,10 @@ function medalha(pos, tam) {
         `<stop offset="1" stop-color="${medio}"/></radialGradient>` +
       `<linearGradient id="${g}a" x1="0" y1="0" x2="1" y2="1">` +
         `<stop offset="0" stop-color="${medio}"/><stop offset="1" stop-color="${escuro}"/></linearGradient>` +
-      `<linearGradient id="${g}f" x1="0" y1="0" x2="0" y2="1">` +
-        `<stop offset="0" stop-color="${claro}"/><stop offset="1" stop-color="${medio}"/></linearGradient>` +
     `</defs>` +
-    `<path d="M6.3 1 L11.8 14.2 L5 16.6 Z" fill="url(#${g}f)"/>` +
-    `<path d="M19.7 1 L14.2 14.2 L21 16.6 Z" fill="url(#${g}a)"/>` +
+    `<path d="M5.6 0 L11 0 L14.6 13.4 L8.6 15.4 Z" fill="#2E86C8"/>` +
+    `<path d="M20.4 0 L15 0 L11.4 13.4 L17.4 15.4 Z" fill="#1B5D93"/>` +
+    `<path d="M11 0 L15 0 L14 4.6 L12 4.6 Z" fill="#164C77" opacity=".55"/>` +
     `<ellipse cx="13" cy="32" rx="7.4" ry="1.1" fill="${escuro}" opacity=".20"/>` +
     `<circle cx="13" cy="21.6" r="10.1" fill="url(#${g}a)"/>` +
     `<circle cx="13" cy="21.3" r="9.3" fill="url(#${g}d)"/>` +
