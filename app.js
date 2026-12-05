@@ -2091,6 +2091,7 @@ function extraiFin(wb) {
     iPar = c.ix("PARCELAS EM ABERTO"), iVal = c.ix("VALOR EM ABERTO"),
     iVenc = c.ix("VENCIMENTO MAIS ANTIGO"), iAtr = c.ix("DIAS DE ATRASO"),
     iPago = c.ix("TOTAL JA PAGO", "TOTAL JÁ PAGO"), iDatas = c.ix("DATAS DOS PAGAMENTOS"),
+    iProc = c.ix("PROCEDIMENTOS EM ABERTO", "PROCEDIMENTOS"),
     iId = c.ix("N INTERNO", "Nº INTERNO", "NO INTERNO");
   const num = v => {
     if (v == null) return 0;
@@ -2110,7 +2111,7 @@ function extraiFin(wb) {
       prof: g(iProf), perfil: g(iPerf), agenda: g(iAg),
       parcelas: parseInt(g(iPar), 10) || 0, valor: num(L[iVal]), pago: num(L[iPago]),
       vencimento: g(iVenc), atraso: parseInt(g(iAtr).replace(/\D/g, ""), 10) || 0,
-      pagamentos: g(iDatas)
+      pagamentos: g(iDatas), procedimentos: g(iProc).replace(/\n/g, "; ")
     });
   }
   return out;
