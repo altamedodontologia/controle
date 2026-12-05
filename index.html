@@ -79,10 +79,8 @@
     <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção de dentistas</button>
     <button class="aba" role="tab" id="t-contratos" aria-selected="false">Contratos</button>
     <button class="aba" role="tab" id="t-precos" aria-selected="false">Preços</button>
-    <button class="aba" role="tab" id="t-fin" aria-selected="false" hidden>Financeiro</button>
     <button class="aba" role="tab" id="t-importar" aria-selected="false" hidden>Importar</button>
-    <button class="aba" role="tab" id="t-equipe" aria-selected="false" hidden>Equipe</button>
-    <button class="aba" role="tab" id="t-auditoria" aria-selected="false" hidden>Auditoria</button>
+    <button class="aba" role="tab" id="t-config" aria-selected="false" hidden>Configurações</button>
   </div></nav>
 
   <main class="pagina">
@@ -505,41 +503,135 @@
       </div>
     </section>
 
-    <section id="v-fin" hidden>
+    <section id="v-config" hidden>
       <div class="secao-tit">
-        <h2>Financeiro</h2>
-        <p>Pacientes com valores em aberto. Informação restrita: só aparece para quem a gestão liberou.</p>
+        <h2>Configurações</h2>
+        <p>Auditoria, equipe, financeiro e relatórios de gestão. Cada parte aparece conforme a permissão da sua conta.</p>
       </div>
-      <div class="tiles" id="finTiles"></div>
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Contas a receber</h3>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-            <span class="sub" id="finSub"></span>
-            <button class="btn-icone" id="finLimpar">Remover os da tela</button>
+      <div class="subabas" role="tablist" aria-label="Seções de configuração">
+        <button class="subaba" role="tab" id="s-aud" aria-selected="false" hidden>Auditoria</button>
+        <button class="subaba" role="tab" id="s-equipe" aria-selected="false" hidden>Equipe</button>
+        <button class="subaba" role="tab" id="s-fin" aria-selected="false" hidden>Financeiro</button>
+        <button class="subaba" role="tab" id="s-rel" aria-selected="false" hidden>Relatórios</button>
+      </div>
+      <section id="v-auditoria" hidden>
+        <div class="secao-tit">
+          <h2>Auditoria</h2>
+          <p>Tudo o que foi removido, liberado ou importado no sistema, com quem fez e quando. Só a conta dona vê esta aba, e ninguém consegue apagar ou editar um registro, nem a própria conta dona.</p>
+        </div>
+        <div class="tiles" id="audTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Registro</h3>
+            <span class="sub" id="audSub"></span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="xqBusca">Buscar</label>
+                <input id="xqBusca" placeholder="pessoa, ação ou registro" autocomplete="off"></div>
+              <div class="campo"><label for="xqQuem">Quem fez</label><select id="xqQuem"></select></div>
+              <div class="campo"><label for="xqAcao">Ação</label><select id="xqAcao"></select></div>
+              <div class="campo"><label for="xqDias">Período</label>
+                <select id="xqDias">
+                  <option value="7">Últimos 7 dias</option>
+                  <option value="30" selected>Últimos 30 dias</option>
+                  <option value="90">Últimos 90 dias</option>
+                  <option value="0">Tudo</option>
+                </select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabAuditoria"></table></div>
+        </div>
+      </section>
+      <section id="v-equipe" hidden>
+        <div class="secao-tit"><h2>Equipe</h2><p>Quem entra no sistema e quem aparece na grade.</p></div>
+        <p class="aviso-login" id="avisoEquipeLeitura" hidden>Você vê a equipe, mas não altera. Criar, mudar o nível e remover usuários é restrito às contas autorizadas.</p>
+        <div class="bloco" id="blocoNovoUsuario">
+          <div class="bloco-topo"><h3>Liberar acesso</h3><span class="sub">A pessoa entra com a conta Google desse e-mail. Gestão pode excluir e administrar; o outro nível só preenche e corrige. O acesso ao financeiro é separado e só a conta dona altera.</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="aEmail">E-mail</label><input id="aEmail" type="email" placeholder="nome@gmail.com" autocomplete="off"></div>
+              <div class="campo"><label for="aNome">Nome</label><input id="aNome" placeholder="como chamar" autocomplete="off"></div>
+              <div class="campo"><label for="aNivel">Nível de acesso</label>
+                <select id="aNivel">
+                  <option value="lanca">Lança dados, sem excluir</option>
+                  <option value="gestao">Gestão, acesso total</option>
+                </select></div>
+              <div class="campo"><label for="aFin">Acesso ao financeiro</label>
+                <select id="aFin">
+                  <option value="nao">Não vê o financeiro</option>
+                  <option value="sim">Vê o financeiro</option>
+                </select></div>
+              <div class="campo"><label for="aAdd">&nbsp;</label><button class="btn-primario" id="aAdd">Liberar</button></div>
+            </div>
           </div>
         </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="fqBusca">Buscar</label>
-              <input id="fqBusca" placeholder="nome, CPF ou telefone" autocomplete="off"></div>
-            <div class="campo"><label for="fqPerfil">Perfil</label><select id="fqPerfil"></select></div>
-            <div class="campo"><label for="fqProf">Dentista</label><select id="fqProf"></select></div>
-            <div class="campo"><label for="fqAtraso">Atraso</label>
-              <select id="fqAtraso">
-                <option value="">Qualquer atraso</option>
-                <option value="90">Até 90 dias</option>
-                <option value="365">De 91 a 365 dias</option>
-                <option value="1095">De 1 a 3 anos</option>
-                <option value="9999">Mais de 3 anos</option>
-              </select></div>
-            <div class="campo"><label for="fqCob">Cobrança</label><select id="fqCob"></select></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Com acesso</h3><span class="sub" id="acSub"></span></div>
+          <div class="rolagem"><table id="tabAcesso"></table></div>
+        </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Incluir profissional na grade</h3></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="pNome">Nome</label><input id="pNome" placeholder="MARIA BEATRIZ" autocomplete="off"></div>
+              <div class="campo"><label for="pUnidade">Unidade</label>
+                <select id="pUnidade"><option>São Joaquim da Barra</option><option>Guará</option><option>As duas</option></select></div>
+              <div class="campo"><label for="pAdd">&nbsp;</label><button class="btn-primario" id="pAdd">Incluir</button></div>
+            </div>
           </div>
         </div>
-        <div class="rolagem"><table id="tabFin"></table></div>
-      </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Profissionais</h3><span class="sub" id="eqSub"></span></div>
+          <div class="rolagem"><table id="tabEquipe"></table></div>
+        </div>
+      </section>
+      <section id="v-fin" hidden>
+        <div class="secao-tit">
+          <h2>Financeiro</h2>
+          <p>Pacientes com valores em aberto. Informação restrita: só aparece para quem a gestão liberou.</p>
+        </div>
+        <div class="tiles" id="finTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Contas a receber</h3>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <span class="sub" id="finSub"></span>
+              <button class="btn-icone" id="finLimpar">Remover os da tela</button>
+            </div>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="fqBusca">Buscar</label>
+                <input id="fqBusca" placeholder="nome, CPF ou telefone" autocomplete="off"></div>
+              <div class="campo"><label for="fqPerfil">Perfil</label><select id="fqPerfil"></select></div>
+              <div class="campo"><label for="fqProf">Dentista</label><select id="fqProf"></select></div>
+              <div class="campo"><label for="fqAtraso">Atraso</label>
+                <select id="fqAtraso">
+                  <option value="">Qualquer atraso</option>
+                  <option value="90">Até 90 dias</option>
+                  <option value="365">De 91 a 365 dias</option>
+                  <option value="1095">De 1 a 3 anos</option>
+                  <option value="9999">Mais de 3 anos</option>
+                </select></div>
+              <div class="campo"><label for="fqCob">Cobrança</label><select id="fqCob"></select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabFin"></table></div>
+        </div>
+      </section>
+      <section id="v-rel" hidden>
+        <div class="secao-tit">
+          <h2>Relatórios</h2>
+          <p>Espaço reservado para os relatórios de gestão. Ainda sem conteúdo definido.</p>
+        </div>
+        <div class="bloco">
+          <div class="bloco-corpo">
+            <div class="vazio"><strong>Em construção</strong>Os relatórios serão montados aqui.</div>
+          </div>
+        </div>
+      </section>
     </section>
-
     <section id="v-importar" hidden>
       <div class="secao-tit">
         <h2>Importar planilhas</h2>
@@ -643,81 +735,6 @@
         </div>
       </div>
     </section>
-
-    <section id="v-auditoria" hidden>
-      <div class="secao-tit">
-        <h2>Auditoria</h2>
-        <p>Tudo o que foi removido, liberado ou importado no sistema, com quem fez e quando. Só a conta dona vê esta aba, e ninguém consegue apagar ou editar um registro, nem a própria conta dona.</p>
-      </div>
-      <div class="tiles" id="audTiles"></div>
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Registro</h3>
-          <span class="sub" id="audSub"></span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="xqBusca">Buscar</label>
-              <input id="xqBusca" placeholder="pessoa, ação ou registro" autocomplete="off"></div>
-            <div class="campo"><label for="xqQuem">Quem fez</label><select id="xqQuem"></select></div>
-            <div class="campo"><label for="xqAcao">Ação</label><select id="xqAcao"></select></div>
-            <div class="campo"><label for="xqDias">Período</label>
-              <select id="xqDias">
-                <option value="7">Últimos 7 dias</option>
-                <option value="30" selected>Últimos 30 dias</option>
-                <option value="90">Últimos 90 dias</option>
-                <option value="0">Tudo</option>
-              </select></div>
-          </div>
-        </div>
-        <div class="rolagem"><table id="tabAuditoria"></table></div>
-      </div>
-    </section>
-
-    <section id="v-equipe" hidden>
-      <div class="secao-tit"><h2>Equipe</h2><p>Quem entra no sistema e quem aparece na grade.</p></div>
-      <p class="aviso-login" id="avisoEquipeLeitura" hidden>Você vê a equipe, mas não altera. Criar, mudar o nível e remover usuários é restrito às contas autorizadas.</p>
-      <div class="bloco" id="blocoNovoUsuario">
-        <div class="bloco-topo"><h3>Liberar acesso</h3><span class="sub">A pessoa entra com a conta Google desse e-mail. Gestão pode excluir e administrar; o outro nível só preenche e corrige. O acesso ao financeiro é separado e só a conta dona altera.</span></div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="aEmail">E-mail</label><input id="aEmail" type="email" placeholder="nome@gmail.com" autocomplete="off"></div>
-            <div class="campo"><label for="aNome">Nome</label><input id="aNome" placeholder="como chamar" autocomplete="off"></div>
-            <div class="campo"><label for="aNivel">Nível de acesso</label>
-              <select id="aNivel">
-                <option value="lanca">Lança dados, sem excluir</option>
-                <option value="gestao">Gestão, acesso total</option>
-              </select></div>
-            <div class="campo"><label for="aFin">Acesso ao financeiro</label>
-              <select id="aFin">
-                <option value="nao">Não vê o financeiro</option>
-                <option value="sim">Vê o financeiro</option>
-              </select></div>
-            <div class="campo"><label for="aAdd">&nbsp;</label><button class="btn-primario" id="aAdd">Liberar</button></div>
-          </div>
-        </div>
-      </div>
-      <div class="bloco">
-        <div class="bloco-topo"><h3>Com acesso</h3><span class="sub" id="acSub"></span></div>
-        <div class="rolagem"><table id="tabAcesso"></table></div>
-      </div>
-      <div class="bloco">
-        <div class="bloco-topo"><h3>Incluir profissional na grade</h3></div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="pNome">Nome</label><input id="pNome" placeholder="MARIA BEATRIZ" autocomplete="off"></div>
-            <div class="campo"><label for="pUnidade">Unidade</label>
-              <select id="pUnidade"><option>São Joaquim da Barra</option><option>Guará</option><option>As duas</option></select></div>
-            <div class="campo"><label for="pAdd">&nbsp;</label><button class="btn-primario" id="pAdd">Incluir</button></div>
-          </div>
-        </div>
-      </div>
-      <div class="bloco">
-        <div class="bloco-topo"><h3>Profissionais</h3><span class="sub" id="eqSub"></span></div>
-        <div class="rolagem"><table id="tabEquipe"></table></div>
-      </div>
-    </section>
-
   </main>
   <footer class="rodape">Altamed Odontologia · São Joaquim da Barra e Guará</footer>
 </div>

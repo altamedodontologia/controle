@@ -340,3 +340,13 @@ td{font-size:14.5px}
   .cal-dia{min-height:62px;padding:3px}
   .cal-item{font-size:9.5px;padding:2px 3px}
 }
+
+/* subabas de Configurações */
+.subabas{display:flex;gap:4px;flex-wrap:wrap;margin:-4px 0 18px;
+  border-bottom:1px solid var(--line);padding-bottom:0}
+.subaba{background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;
+  padding:9px 14px;font:inherit;font-size:14px;color:var(--muted);border-radius:8px 8px 0 0}
+.subaba:hover{color:var(--fg);background:var(--surface-2)}
+.subaba[aria-selected="true"]{color:var(--azul);border-bottom-color:var(--azul);font-weight:600}
+#v-config > section > .secao-tit h2{font-size:17px}
+#v-config > .secao-tit{margin-bottom:14px}

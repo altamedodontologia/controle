@@ -197,14 +197,18 @@ onAuthStateChanged(auth, async user => {
      lançamento. Mas ver não é alterar: criar, mudar e remover usuários
      fica restrito às contas em GESTORES_EQUIPE, e para os demais a aba
      abre em modo leitura. */
-  $("t-equipe").hidden = !estado.admin;
+  $("s-equipe").hidden = !estado.admin;
+  $("s-fin").hidden = !estado.financeiro;
+  $("s-rel").hidden = !(estado.admin || estado.financeiro);
+  $("s-aud").hidden = !estado.dono;
+  $("t-config").hidden = $("s-equipe").hidden && $("s-fin").hidden
+    && $("s-rel").hidden && $("s-aud").hidden;
   if ($("blocoNovoUsuario")) $("blocoNovoUsuario").hidden = !estado.equipeAdmin;
   if ($("avisoEquipeLeitura")) $("avisoEquipeLeitura").hidden = estado.equipeAdmin;
-  if ($("t-auditoria")) $("t-auditoria").hidden = !estado.dono;
+
   /* apagar uma base inteira de uma vez é só da conta dona */
   document.querySelectorAll("button.zerar, #limZerar").forEach(b => { b.hidden = !estado.dono; });
   if ($("avisoLimZerar")) $("avisoLimZerar").hidden = !estado.dono;
-  $("t-fin").hidden = !estado.financeiro;
   $("blocoImpFin").hidden = !estado.financeiro;
   if (!estado.admin) ["impAgArq","impPrArq","impLeArq","impRcArq"].forEach(x => {
     const el = $(x); if (el) el.closest(".bloco").hidden = true;
@@ -227,7 +231,30 @@ function montaSeletores() {
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-limpezas","v-limpezas"],
   ["t-ficha","v-ficha"],["t-agenda","v-agenda"],["t-listas","v-listas"],
   ["t-pacientes","v-pacientes"],["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
-  ["t-fin","v-fin"],["t-importar","v-importar"],["t-equipe","v-equipe"],["t-auditoria","v-auditoria"]];
+  ["t-importar","v-importar"],["t-config","v-config"]];
+
+/* Configurações junta num só lugar o que é de gestão: auditoria, equipe,
+   financeiro e relatórios. São subabas dentro da mesma tela, cada uma
+   aparecendo conforme a permissão da conta, e não abas soltas na barra
+   de cima, que é por onde a equipe trabalha o dia todo. */
+const SUBS = [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"],
+              ["s-fin", "v-fin"], ["s-rel", "v-rel"]];
+function abreSub(id) {
+  SUBS.forEach(([b, v]) => {
+    const sel = b === id;
+    $(b).setAttribute("aria-selected", sel ? "true" : "false");
+    $(v).hidden = !sel;
+  });
+  try { localStorage.setItem("altamed.subaba", id); } catch (e) {}
+  render();
+}
+function primeiraSub() {
+  const salva = (() => { try { return localStorage.getItem("altamed.subaba"); } catch (e) { return null; } })();
+  if (salva && SUBS.some(([b]) => b === salva) && !$(salva).hidden) return salva;
+  const livre = SUBS.find(([b]) => !$(b).hidden);
+  return livre ? livre[0] : null;
+}
+SUBS.forEach(([b]) => { $(b) && ($(b).onclick = () => abreSub(b)); });
 function abre(id) {
   VIEWS.forEach(([t, v]) => {
     const sel = t === id;
@@ -235,6 +262,10 @@ function abre(id) {
     $(v).hidden = !sel;
   });
   try { localStorage.setItem("altamed.aba", id); } catch (e) {}
+  if (id === "t-config") {
+    const sub = primeiraSub();
+    if (sub) { abreSub(sub); return; }
+  }
   render();
 }
 VIEWS.forEach(([t]) => { $(t).onclick = () => abre(t); });
@@ -593,7 +624,6 @@ function render() {
   if (!$("v-painel").hidden) renderPainel();
   if (!$("v-lanc").hidden) renderGrade();
   if (!$("v-listas").hidden) renderListas();
-  if (!$("v-equipe").hidden) renderEquipe();
   if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
   if (!$("v-crm").hidden) { carregaLeads(); renderCrm(); }
   if (!$("v-recup").hidden) { carregaRecup(); renderRecup(); }
@@ -603,8 +633,10 @@ function render() {
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (!$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
-  if (!$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
-  if (!$("v-auditoria").hidden && estado.dono) { carregaAuditoria(); renderAuditoria(); }
+  const emConfig = !$("v-config").hidden;
+  if (emConfig && !$("v-equipe").hidden) renderEquipe();
+  if (emConfig && !$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
+  if (emConfig && !$("v-auditoria").hidden && estado.dono) { carregaAuditoria(); renderAuditoria(); }
 }
 
 /* ===================== início ===================== */
