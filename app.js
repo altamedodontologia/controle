@@ -1,7 +1,7 @@
 // Controle da equipe — Altamed Odontologia
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
-  signOut, onAuthStateChanged }
+  setPersistence, browserLocalPersistence, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, writeBatch }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -67,6 +67,8 @@ function provedorGoogle() {
   return p;
 }
 
+const CHAVE_RED = "altamed:voltando-do-google";
+
 $("btnEntrar").onclick = async () => {
   $("avisoLogin").hidden = true;
   if (ehNavegadorDeApp()) {
@@ -78,26 +80,46 @@ $("btnEntrar").onclick = async () => {
   }
   const btn = $("btnEntrar");
   btn.disabled = true;
+  try { await setPersistence(auth, browserLocalPersistence); } catch (e) {}
+  /* A janela do Google funciona no celular e no computador. O redirect só entra
+     como último recurso: no Safari do iPhone e no Chrome do Android com cookies
+     de terceiros bloqueados ele volta para cá sem sessão, porque o endereço do
+     sistema e o authDomain do Firebase são domínios diferentes. */
   try {
-    if (ehCelular()) {
-      await signInWithRedirect(auth, provedorGoogle());
-      return;
-    }
     await signInWithPopup(auth, provedorGoogle());
+    return;
   } catch (e) {
-    if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") {
+    const cod = e && e.code || "";
+    if (cod === "auth/popup-closed-by-user" || cod === "auth/cancelled-popup-request" ||
+        cod === "auth/user-cancelled") {
       btn.disabled = false; return;
     }
-    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
-      try { await signInWithRedirect(auth, provedorGoogle()); return; } catch (e2) {}
+    try {
+      sessionStorage.setItem(CHAVE_RED, "1");
+      await signInWithRedirect(auth, provedorGoogle());
+      return;
+    } catch (e2) {
+      try { sessionStorage.removeItem(CHAVE_RED); } catch (e3) {}
+      btn.disabled = false;
+      $("avisoLogin").textContent = "Não consegui entrar: " + (cod || e.message);
+      $("avisoLogin").hidden = false;
     }
-    btn.disabled = false;
-    $("avisoLogin").textContent = "Não consegui entrar: " + (e.code || e.message);
-    $("avisoLogin").hidden = false;
   }
 };
 
-getRedirectResult(auth).catch(e => {
+getRedirectResult(auth).then(res => {
+  let voltando = null;
+  try { voltando = sessionStorage.getItem(CHAVE_RED); sessionStorage.removeItem(CHAVE_RED); } catch (e) {}
+  if (res && res.user) return;
+  if (!voltando) return;
+  $("avisoLogin").innerHTML = "Você entrou no Google, mas este navegador não guardou a sessão " +
+    "e o sistema voltou para a tela de login. Toque em <strong>Entrar com o Google</strong> " +
+    "mais uma vez: agora ele abre em uma aba do Google e volta logado. " +
+    "Se insistir em voltar para cá, libere os cookies para google.com nas configurações do navegador.";
+  $("avisoLogin").hidden = false;
+  $("btnEntrar").disabled = false;
+}).catch(e => {
+  try { sessionStorage.removeItem(CHAVE_RED); } catch (e2) {}
   if (!e || !e.code) return;
   $("avisoLogin").textContent = "Não consegui entrar: " + e.code;
   $("avisoLogin").hidden = false;
