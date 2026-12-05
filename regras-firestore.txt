@@ -81,6 +81,13 @@ service cloud.firestore {
     match /auditoria/{doc}   { allow create: if equipe()||fundadora(); allow read: if fundadora(); allow update, delete: if false; }
     // Agenda da equipe: todo mundo da equipe lanca e le; remover e so de
     // quem lancou ou da gestao, o que a propria tela ja respeita.
+    // Fichas de paciente: o CRM. Toda a equipe le e trabalha; apagar uma
+    // ficha joga fora o historico de contato, entao so a gestao apaga.
+    match /contatos/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
     match /compromissos/{doc} {
       allow read: if equipe() || fundadora();
       allow create, update: if equipe() || fundadora();

@@ -70,6 +70,7 @@
   <nav class="abas"><div class="abas-in" role="tablist">
     <button class="aba" role="tab" id="t-painel" aria-selected="true">Painel</button>
     <button class="aba" role="tab" id="t-lanc" aria-selected="false">Lançamento</button>
+    <button class="aba" role="tab" id="t-ficha" aria-selected="false">Ficha do paciente</button>
     <button class="aba" role="tab" id="t-recup" aria-selected="false">Recuperação de perdidos</button>
     <button class="aba" role="tab" id="t-limpezas" aria-selected="false">Limpezas V+B</button>
     <button class="aba" role="tab" id="t-agenda" aria-selected="false">Agenda da equipe</button>
@@ -372,6 +373,44 @@
           </div>
         </div>
         <div class="rolagem"><table id="tabRecup"></table></div>
+      </div>
+    </section>
+
+    <section id="v-ficha" hidden>
+      <div class="secao-tit">
+        <h2>Ficha do paciente</h2>
+        <p>Uma ficha por pessoa, reunindo o que o sistema já sabe dela: plano Vida Mais, limpeza do ano, débito em aberto, faltas e cada contato que a equipe registrou. É daqui que se trabalha o funil.</p>
+      </div>
+      <div class="tiles" id="fiTiles"></div>
+      <datalist id="listaOrigens">
+        <option value="Instagram"><option value="Indicação de paciente"><option value="Vida Mais Benefícios">
+        <option value="Convênio"><option value="Passou na porta"><option value="Google"><option value="WhatsApp">
+        <option value="Campanha de limpeza"><option value="Retorno de tratamento">
+      </datalist>
+
+      <div class="bloco" id="fiAberta" hidden></div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Procurar pessoa</h3>
+          <span class="sub" id="fiSub"></span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo" style="min-width:260px"><label for="fqBusca">Nome, CPF ou telefone</label>
+              <input id="fqBusca" placeholder="digite ao menos 3 letras" autocomplete="off"></div>
+            <div class="campo"><label for="fqEtapa">Etapa do funil</label><select id="fqEtapa"></select></div>
+            <div class="campo"><label for="fqResp">Responsável</label><select id="fqResp"></select></div>
+            <div class="campo"><label for="fqPasso">Próximo passo</label>
+              <select id="fqPasso">
+                <option value="">Tanto faz</option>
+                <option value="vencido">Vencidos</option>
+                <option value="hoje">Para hoje ou antes</option>
+                <option value="sem">Sem próximo passo</option>
+              </select></div>
+          </div>
+          <div class="rolagem"><table id="tabFicha"></table></div>
+        </div>
       </div>
     </section>
 

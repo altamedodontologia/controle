@@ -46,7 +46,8 @@ const estado = {
   fin: [], finCarregado: false, financeiro: false, dono: false,
   lim: [], limCarregado: false,
   aud: [], audCarregado: false, equipeAdmin: false, gerencia: false,
-  compromissos: [], agCarregado: false
+  compromissos: [], agCarregado: false,
+  contatos: [], contatosCarregado: false
 };
 
 const $ = id => document.getElementById(id);
@@ -223,7 +224,7 @@ function montaSeletores() {
 }
 
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-limpezas","v-limpezas"],
-  ["t-agenda","v-agenda"],["t-listas","v-listas"],
+  ["t-ficha","v-ficha"],["t-agenda","v-agenda"],["t-listas","v-listas"],
   ["t-pacientes","v-pacientes"],["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
   ["t-fin","v-fin"],["t-importar","v-importar"],["t-equipe","v-equipe"],["t-auditoria","v-auditoria"]];
 function abre(id) {
@@ -597,6 +598,8 @@ function render() {
   if (!$("v-recup").hidden) { carregaRecup(); renderRecup(); }
   if (!$("v-limpezas").hidden) { carregaLimpezas(); renderLimpezas(); }
   if (!$("v-agenda").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
+  if (!$("v-ficha").hidden) { carregaLimpezas(); carregaRecup(); carregaContatos();
+    if (estado.financeiro) carregaFin(); renderFicha(); }
   if (!$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
   if (!$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
@@ -928,6 +931,328 @@ async function gravaPrecos(porGrupo, grupos) {
     toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");
   }
 }
+
+/* ===================== ficha do paciente, o CRM =====================
+   As outras abas são listas: limpezas, dívidas, faltas, prospecção. Cada
+   uma enxerga um pedaço da mesma pessoa. Esta aba inverte: parte da
+   pessoa e junta o que as listas sabem dela, mais o que a equipe
+   registrou de conversa. É isso que transforma controle em CRM.
+
+   A ficha só é gravada quando alguém trabalha a pessoa, nunca em massa:
+   são 7 mil vidas no Vida Mais e o plano gratuito do Firebase tem
+   limite de leitura por dia. A busca roda na memória, sobre o que já
+   foi carregado, e só a ficha aberta vira documento. */
+const ETAPAS = [
+  ["novo",       "Ainda não falamos",       "neutro"],
+  ["contato",    "Tentando contato",        "warn"],
+  ["agendado",   "Avaliação agendada",      "azul"],
+  ["compareceu", "Compareceu, orçou",       "azul"],
+  ["negociando", "Orçamento em aberto",     "warn"],
+  ["fechado",    "Em tratamento",           "ok"],
+  ["concluido",  "Concluído, manutenção",   "ok"],
+  ["perdido",    "Perdido",                 "crit"],
+];
+const ROT_ETAPA = Object.fromEntries(ETAPAS.map(e => [e[0], e[1]]));
+const COR_ETAPA = Object.fromEntries(ETAPAS.map(e => [e[0], e[2]]));
+const CANAIS = ["WhatsApp", "Ligação", "Presencial", "Instagram", "E-mail", "Outro"];
+let fiAtual = null;
+
+async function carregaContatos() {
+  if (estado.contatosCarregado) return;
+  estado.contatosCarregado = true;
+  onSnapshot(collection(db, "contatos"), snap => {
+    estado.contatos = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-ficha").hidden) renderFicha();
+  }, () => toast("Não consegui ler as fichas"));
+}
+
+/* chave da pessoa: CPF quando existe, senão o nome normalizado. É o que
+   permite reconhecer a mesma pessoa vinda de planilhas diferentes. */
+const chaveDe = (cpf, nome) => soDigitos(cpf) || "n:" + slug(nome || "");
+
+/* junta, só na memória, todo mundo que já está em alguma lista */
+function pessoasConhecidas() {
+  const mapa = new Map();
+  const põe = (cpf, nome, tel, fonte) => {
+    if (!nome) return;
+    const k = chaveDe(cpf, nome);
+    const p = mapa.get(k) || { chave: k, cpf: soDigitos(cpf), nome, telefone: "", fontes: new Set() };
+    if (!p.cpf && soDigitos(cpf)) p.cpf = soDigitos(cpf);
+    if (!p.telefone && tel) p.telefone = tel;
+    if (nome.length > p.nome.length) p.nome = nome;
+    p.fontes.add(fonte);
+    mapa.set(k, p);
+  };
+  (estado.lim || []).forEach(c => (c.membros || []).forEach(m =>
+    põe(m.cpf, m.nome, m.tel, "Vida Mais")));
+  (estado.fin || []).forEach(f => põe(f.cpf, f.nome, f.telefone, "Financeiro"));
+  (estado.recup || []).forEach(r => põe(r.cpf, r.nome, r.telefone, "Recuperação"));
+  (estado.pacientes || []).forEach(x => põe(x.cpf, x.nome, x.telefone, "Prospecção"));
+  (estado.contatos || []).forEach(c => põe(c.cpf, c.nome, c.telefone, "Ficha"));
+  return mapa;
+}
+
+/* o que as outras abas sabem desta pessoa, calculado na hora */
+function fatosDe(p) {
+  const d = soDigitos(p.cpf), n = normaliza(p.nome);
+  const f = { plano: "", titular: "", tipo: "", adesao: "", limpezas: [], veio: false,
+    trecho: "", divida: 0, procedimentos: "", vencimento: "", perdido: null };
+  for (const c of (estado.lim || [])) {
+    const m = (c.membros || []).find(x => (d && soDigitos(x.cpf) === d) ||
+      (!d && normaliza(x.nome) === n));
+    if (!m) continue;
+    f.plano = c.plano || ""; f.titular = c.titular || ""; f.adesao = c.adesao || "";
+    f.tipo = m.tipo || ""; f.veio = !!m.veio; f.trecho = m.oque || m.trecho || "";
+    Object.entries(m.limpezas || {}).forEach(([a, data]) => f.limpezas.push({ ano: a, data }));
+    Object.entries(m.extras || {}).forEach(([a, lista]) =>
+      (lista || []).forEach(data => f.limpezas.push({ ano: a, data, extra: true })));
+    break;
+  }
+  f.limpezas.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  for (const x of (estado.fin || [])) {
+    if ((d && soDigitos(x.cpf) === d) || (!d && normaliza(x.nome) === n)) {
+      f.divida += +x.valor || 0;
+      if (x.procedimentos && !f.procedimentos) f.procedimentos = x.procedimentos;
+      if (x.vencimento && !f.vencimento) f.vencimento = x.vencimento;
+    }
+  }
+  const r = (estado.recup || []).find(x => normaliza(x.nome) === n ||
+    (p.telefone && soDigitos(x.telefone) && soDigitos(x.telefone) === soDigitos(p.telefone)));
+  if (r) f.perdido = r;
+  return f;
+}
+
+function fichaDe(chave) { return (estado.contatos || []).find(c => c.chave === chave) || null; }
+
+function preencheFiltrosFi() {
+  const e = $("fqEtapa"), r = $("fqResp");
+  if (!e || e.dataset.pronto) { } else {
+    e.innerHTML = '<option value="">Todas as etapas</option>' +
+      ETAPAS.map(x => `<option value="${x[0]}">${x[1]}</option>`).join("");
+    e.dataset.pronto = "1";
+  }
+  const nomes = [...new Set((estado.acesso || []).map(a => a.nome).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const v = r.value;
+  r.innerHTML = '<option value="">Qualquer responsável</option><option value="__eu">Só os meus</option>';
+  nomes.forEach(n => r.add(new Option(n, n)));
+  r.value = v;
+}
+
+function renderFiTiles() {
+  const fs = estado.contatos || [];
+  const hoje = new Date().toISOString().slice(0, 10);
+  const ativos = fs.filter(c => !["perdido", "concluido"].includes(c.etapa));
+  const vencidos = fs.filter(c => c.passoData && c.passoData < hoje &&
+    !["perdido", "concluido"].includes(c.etapa));
+  const meus = fs.filter(c => normaliza(c.responsavel) === normaliza(estado.nome) &&
+    !["perdido", "concluido"].includes(c.etapa));
+  const fechados = fs.filter(c => ["fechado", "concluido"].includes(c.etapa));
+  $("fiTiles").innerHTML =
+    tile("No funil", ativos.length || "—", "fichas em andamento") +
+    tile("Próximo passo vencido", vencidos.length || "—", "precisa de contato hoje",
+      "destaque", vencidos.length ? "crit" : "ok") +
+    tile("Meus", meus.length || "—", "no seu nome") +
+    tile("Fecharam", fechados.length || "—", "em tratamento ou concluído", "", "ok");
+}
+
+function renderFicha() {
+  preencheFiltrosFi();
+  renderFiTiles();
+  if (fiAtual) renderFichaAberta();
+
+  const q = normaliza($("fqBusca").value || "").trim();
+  const qd = soDigitos($("fqBusca").value || "");
+  const fe = $("fqEtapa").value, fr = $("fqResp").value, fp = $("fqPasso").value;
+  const hoje = new Date().toISOString().slice(0, 10);
+  const filtrando = fe || fr || fp;
+  const t = $("tabFicha");
+
+  let lista;
+  if (filtrando) {
+    /* filtrar por funil só faz sentido sobre quem já tem ficha */
+    lista = (estado.contatos || []).map(c => ({ chave: c.chave, cpf: c.cpf, nome: c.nome,
+      telefone: c.telefone, fontes: new Set(["Ficha"]) }));
+  } else if (q.length >= 3 || qd.length >= 3) {
+    lista = [...pessoasConhecidas().values()];
+  } else {
+    $("fiSub").textContent = `${(estado.contatos || []).length} fichas abertas`;
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Procure uma pessoa</strong>` +
+      `Digite três letras do nome, ou o CPF ou telefone. A busca passa pelo Vida Mais, ` +
+      `pelo financeiro, pela recuperação de perdidos e pela prospecção de uma vez só.</div></td></tr></tbody>`;
+    return;
+  }
+
+  if (q.length >= 3 || qd.length >= 3) {
+    lista = lista.filter(p => normaliza(p.nome).includes(q) ||
+      (qd.length >= 3 && (p.cpf.includes(qd) || soDigitos(p.telefone).includes(qd))));
+  }
+  lista = lista.map(p => ({ p, f: fichaDe(p.chave) }));
+  if (fe) lista = lista.filter(x => (x.f?.etapa || "novo") === fe);
+  if (fr === "__eu") lista = lista.filter(x => normaliza(x.f?.responsavel) === normaliza(estado.nome));
+  else if (fr) lista = lista.filter(x => x.f?.responsavel === fr);
+  if (fp === "vencido") lista = lista.filter(x => x.f?.passoData && x.f.passoData < hoje);
+  else if (fp === "hoje") lista = lista.filter(x => x.f?.passoData && x.f.passoData <= hoje);
+  else if (fp === "sem") lista = lista.filter(x => !x.f?.passoData);
+  lista.sort((a, b) => a.p.nome.localeCompare(b.p.nome, "pt-BR"));
+
+  $("fiSub").textContent = `${lista.length} ${lista.length === 1 ? "pessoa" : "pessoas"}`;
+  if (!lista.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Ninguém com esse filtro</strong>` +
+      `Troque a busca ou limpe os filtros do funil.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Pessoa</th><th>Onde aparece</th><th>Etapa</th>` +
+    `<th>Responsável</th><th>Próximo passo</th><th></th></tr></thead><tbody>` +
+    lista.slice(0, 300).map(({ p, f }) => {
+      const et = f?.etapa || "novo";
+      const atraso = f?.passoData && f.passoData < hoje;
+      return `<tr><td style="white-space:normal;max-width:240px">` +
+        `<div class="nome-prof">${esc(p.nome)}</div>` +
+        `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(cpfBr(p.cpf))}` +
+        (p.telefone ? ` · ${esc(p.telefone)}` : "") + `</div></td>` +
+        `<td style="white-space:normal;max-width:190px">` +
+        [...p.fontes].map(x => `<span class="pill neutro" style="margin:1px 2px 1px 0">${esc(x)}</span>`).join("") + `</td>` +
+        `<td><span class="pill ${COR_ETAPA[et]}">${esc(ROT_ETAPA[et])}</span></td>` +
+        `<td style="white-space:normal;max-width:150px">${esc(f?.responsavel || "—")}</td>` +
+        `<td style="white-space:normal;max-width:200px">` +
+        (f?.passoData
+          ? `<span class="pill ${atraso ? "crit" : "neutro"}">${esc(dataBr(f.passoData))}</span>` +
+            (f.passoOque ? `<div class="pe" style="font-size:11.5px">${esc(f.passoOque)}</div>` : "")
+          : `<span style="color:var(--muted)">—</span>`) + `</td>` +
+        `<td><button class="btn-icone" data-fiabre="${esc(p.chave)}">Abrir ficha</button></td></tr>`;
+    }).join("") + `</tbody>` +
+    (lista.length > 300 ? `<tfoot><tr><td colspan="6" class="pe">Mostrando as 300 primeiras. Refine a busca.</td></tr></tfoot>` : "");
+}
+
+function renderFichaAberta() {
+  const cx = $("fiAberta");
+  if (!fiAtual) { cx.hidden = true; return; }
+  const p = fiAtual, f = fichaDe(p.chave), ft = fatosDe(p);
+  const et = f?.etapa || "novo";
+  const hist = [...(f?.interacoes || [])].sort((a, b) => String(b.em).localeCompare(String(a.em)));
+  cx.hidden = false;
+  cx.innerHTML =
+    `<div class="bloco-topo"><h3>${esc(p.nome)}</h3>` +
+    `<span class="sub">${esc(cpfBr(p.cpf) || "sem CPF")}${p.telefone ? " · " + esc(p.telefone) : ""}</span>` +
+    `<button class="btn-icone" id="fiFechar" style="margin-left:auto">Fechar ficha</button></div>` +
+    `<div class="bloco-corpo">` +
+
+    /* o que o sistema já sabe */
+    `<div class="tiles" style="margin-bottom:14px">` +
+    tile("Plano Vida Mais", ft.plano || "—",
+      ft.titular ? (ft.tipo || "") + (ft.titular ? " de " + ft.titular : "") : "não é associado") +
+    tile("Limpeza do ano", ft.limpezas.find(l => l.ano == new Date().getFullYear())
+      ? dataBr(ft.limpezas.find(l => l.ano == new Date().getFullYear()).data) : "não fez",
+      ft.veio ? "já esteve na clínica" : "", "",
+      ft.limpezas.find(l => l.ano == new Date().getFullYear()) ? "ok" : (ft.veio ? "crit" : "warn")) +
+    tile("Débito em aberto", ft.divida ? brl2(ft.divida) : "—",
+      ft.procedimentos ? ft.procedimentos.slice(0, 80) : "", "", ft.divida ? "crit" : "ok") +
+    tile("Faltas e perdidos", ft.perdido ? (ft.perdido.status || "pendente") : "—",
+      ft.perdido?.ultima ? "última consulta " + dataBr(ft.perdido.ultima) : "") +
+    `</div>` +
+
+    /* funil */
+    `<div class="linha-form">` +
+    `<div class="campo"><label for="fiEtapa">Etapa do funil</label><select id="fiEtapa">` +
+    ETAPAS.map(x => `<option value="${x[0]}"${x[0] === et ? " selected" : ""}>${x[1]}</option>`).join("") +
+    `</select></div>` +
+    `<div class="campo"><label for="fiResp">Responsável</label>` +
+    `<input id="fiResp" list="listaEquipe" value="${esc(f?.responsavel || estado.nome || "")}"></div>` +
+    `<div class="campo"><label for="fiOrigem">Como chegou</label>` +
+    `<input id="fiOrigem" list="listaOrigens" value="${esc(f?.origem || "")}" placeholder="Instagram, indicação, Vida Mais..."></div>` +
+    `<div class="campo"><label for="fiPassoData">Próximo passo em</label>` +
+    `<input type="date" id="fiPassoData" value="${esc(f?.passoData || "")}"></div>` +
+    `<div class="campo" style="min-width:220px"><label for="fiPassoOque">Qual é o próximo passo</label>` +
+    `<input id="fiPassoOque" value="${esc(f?.passoOque || "")}" placeholder="ligar, mandar orçamento..."></div>` +
+    `<div class="campo" style="align-self:end"><button class="btn" id="fiSalvar">Salvar</button></div>` +
+    `</div>` +
+
+    /* nova interação */
+    `<div class="linha-form" style="margin-top:4px">` +
+    `<div class="campo"><label for="fiCanal">Registrar contato por</label><select id="fiCanal">` +
+    CANAIS.map(c => `<option>${c}</option>`).join("") + `</select></div>` +
+    `<div class="campo" style="min-width:300px"><label for="fiTexto">O que aconteceu</label>` +
+    `<input id="fiTexto" placeholder="atendeu, pediu para ligar na segunda..."></div>` +
+    `<div class="campo" style="align-self:end"><button class="btn" id="fiAddInt">Registrar contato</button></div>` +
+    `</div>` +
+
+    /* linha do tempo */
+    `<h4 style="margin:16px 0 8px;font-size:14px">Linha do tempo</h4>` +
+    (hist.length || ft.limpezas.length || ft.perdido
+      ? `<div class="rolagem"><table><tbody>` +
+        hist.map(i => `<tr><td style="white-space:nowrap;width:1%"><span class="pill azul">${esc(dataBr(String(i.em).slice(0, 10)))}</span></td>` +
+          `<td style="white-space:normal"><strong>${esc(i.canal)}</strong> — ${esc(i.texto)}` +
+          `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(i.porNome || i.por || "")}</div></td></tr>`).join("") +
+        ft.limpezas.map(l => `<tr><td style="white-space:nowrap;width:1%"><span class="pill ok">${esc(dataBr(l.data))}</span></td>` +
+          `<td style="white-space:normal">Limpeza${l.extra ? " extra" : " do plano"} de ${esc(l.ano)}</td></tr>`).join("") +
+        (ft.perdido?.ultima ? `<tr><td style="white-space:nowrap;width:1%"><span class="pill warn">${esc(dataBr(ft.perdido.ultima))}</span></td>` +
+          `<td style="white-space:normal">Última consulta registrada${ft.perdido.prof ? " com " + esc(ft.perdido.prof) : ""}</td></tr>` : "") +
+        `</tbody></table></div>`
+      : `<div class="vazio"><strong>Nada registrado ainda</strong>Todo contato que a equipe registrar aparece aqui, com data e nome de quem fez.</div>`) +
+    `</div>`;
+
+  $("fiFechar").onclick = () => { fiAtual = null; renderFichaAberta(); };
+  $("fiSalvar").onclick = () => salvaFicha(p);
+  $("fiAddInt").onclick = () => addInteracao(p);
+}
+
+function baseFicha(p) {
+  return { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, telefone: p.telefone || "" };
+}
+async function salvaFicha(p) {
+  const f = fichaDe(p.chave);
+  const dados = { ...baseFicha(p), ...(f || {}),
+    etapa: $("fiEtapa").value,
+    responsavel: $("fiResp").value.trim(),
+    origem: $("fiOrigem").value.trim(),
+    passoData: $("fiPassoData").value || "",
+    passoOque: $("fiPassoOque").value.trim(),
+    interacoes: f?.interacoes || [],
+    criadoPor: f?.criadoPor || estado.email, criadoEm: f?.criadoEm || new Date().toISOString(),
+    porNome: estado.nome, por: estado.email, em: new Date().toISOString() };
+  try {
+    await setDoc(doc(db, "contatos", p.chave), dados);
+    if (!f) registra("Abriu ficha de paciente", p.nome, "");
+    else if (f.etapa !== dados.etapa)
+      registra("Mudou etapa do funil", p.nome, (ROT_ETAPA[f.etapa] || f.etapa || "novo") + " para " + ROT_ETAPA[dados.etapa]);
+    toast("Ficha salva");
+  } catch (e) { toast("Não consegui salvar a ficha"); }
+}
+async function addInteracao(p) {
+  const texto = $("fiTexto").value.trim();
+  if (!texto) { toast("Escreva o que aconteceu"); $("fiTexto").focus(); return; }
+  const f = fichaDe(p.chave);
+  const nova = { em: new Date().toISOString(), canal: $("fiCanal").value, texto,
+    por: estado.email, porNome: estado.nome };
+  /* a ficha guarda os 80 contatos mais recentes: o documento tem limite
+     de tamanho no Firestore e ninguém trabalha um histórico maior */
+  const hist = [...(f?.interacoes || []), nova].slice(-80);
+  const dados = { ...baseFicha(p), ...(f || {}), interacoes: hist,
+    etapa: f?.etapa || $("fiEtapa").value || "contato",
+    responsavel: f?.responsavel || estado.nome || "",
+    ultimoContato: nova.em, ultimoContatoPor: estado.nome,
+    criadoPor: f?.criadoPor || estado.email, criadoEm: f?.criadoEm || new Date().toISOString(),
+    por: estado.email, porNome: estado.nome, em: nova.em };
+  try {
+    await setDoc(doc(db, "contatos", p.chave), dados);
+    $("fiTexto").value = "";
+    toast("Contato registrado");
+  } catch (e) { toast("Não consegui registrar"); }
+}
+
+["fqBusca", "fqEtapa", "fqResp", "fqPasso"].forEach(id => {
+  const el = $(id); if (!el) return;
+  el.oninput = el.onchange = renderFicha;
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-fiabre]");
+  if (!b) return;
+  const k = b.getAttribute("data-fiabre");
+  fiAtual = pessoasConhecidas().get(k) || null;
+  renderFichaAberta();
+  $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 
 /* ===================== agenda da equipe =====================
    Dois tipos de item no mesmo calendário: o que a equipe lança à mão,
@@ -1381,7 +1706,7 @@ const ZERAR = {
   zerPr:    { col: "precos",      rot: "tabela de preços",          ids: () => [...new Set(estado.precos.map(x => slug(x.grupo)))] },
   zerRc:    { col: "recuperacao", rot: "recuperação de perdidos",   ids: () => estado.recup.map(x => String(x.id)) },
   zerFi:    { col: "financeiro",  rot: "contas a receber",          ids: () => estado.fin.map(x => String(x.id)) },
-  zerLe:    { col: "prospeccao",  rot: "dentistas da prospecção",   ids: () => estado.leads.map(x => String(x.id)) },
+  zerLe:    { col: "leads",       rot: "dentistas da prospecção",   ids: () => estado.leads.map(x => String(x.id)) },
 };
 async function apagaTudo(b) {
   const cfg = ZERAR[b.id];
