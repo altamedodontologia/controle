@@ -3485,6 +3485,7 @@ function medalha(pos, tam) {
       `font-family="system-ui,sans-serif" font-size="9.5" font-weight="700" fill="${escuro}">${pos}</text>` +
     `</svg>`;
 }
+window.__med = medalha;
 function renderPodio(rank, ano) {
   const cx = $("exPodio");
   if (!cx) return;
