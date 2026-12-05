@@ -1489,11 +1489,12 @@ function renderCrm() {
         `<td><select data-lcad="${esc(l.id)}" aria-label="Rotina de contato">` +
         Object.keys(CADENCIA).map(k => `<option value="${k}"${+k === cad ? " selected" : ""}>${CADENCIA[k]}</option>`).join("") +
         `</select></td>` +
-        `<td>${ult
+        `<td style="white-space:normal;max-width:230px">${ult
             ? `<span class="pill neutro">${esc(dataBr(String(ult.data || ult.em).slice(0, 10)))}</span>` +
-              `<div class="pe" style="font-size:11.5px;color:var(--muted)">` +
-              `${esc((ult.porNome || ult.por || "—").split(" ")[0])}${dias !== null ? ` · há ${dias} d` : ""}</div>` +
-              (ult.nota ? `<div class="pe" style="font-size:12px;max-width:210px;white-space:normal">${esc(ult.nota)}</div>` : "")
+              (dias !== null ? `<span class="pe" style="font-size:11.5px;color:var(--muted)"> há ${dias} d</span>` : "") +
+              /* nome inteiro de quem registrou, não só o primeiro nome */
+              `<div class="nome-prof" style="font-size:12.5px;margin-top:2px">${esc(ult.porNome || ult.por || "—")}</div>` +
+              (ult.nota ? `<div class="pe" style="font-size:12px;white-space:normal">${esc(ult.nota)}</div>` : "")
             : '<span class="pill crit">nunca</span>'}</td>` +
         `<td>${!cad ? '<span style="color:var(--muted)">sem rotina</span>'
             : (prox ? `<span class="pill ${vencido ? "crit" : "ok"}">${esc(dataBr(prox))}</span>` +
@@ -1850,7 +1851,8 @@ function renderRecup() {
         `<td><select data-rsit="${esc(r.id)}" aria-label="Situação">` +
         ORDEM_R.map(k => `<option value="${k}"${k === st ? " selected" : ""}>${SITR[k][0]}</option>`).join("") +
         `</select>` +
-        (ult ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(dataCurta(ult.em))} · ${esc(String(ult.porNome || "").split(" ")[0])}</div>` : "") +
+        (ult ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(dataCurta(ult.em))}</div>` +
+          `<div class="nome-prof" style="font-size:12px">${esc(ult.porNome || ult.por || "—")}</div>` : "") +
         `</td>` +
         `<td>${r.dataAgendada ? `<span class="pill ok">${esc(dataBr(r.dataAgendada))}</span>` : "—"}</td>` +
         `<td><button class="btn-icone" data-rcont="${esc(r.id)}">Registrar</button>` +
@@ -2360,7 +2362,8 @@ function renderPacientes() {
         `<td><select data-psit="${esc(l.id)}" aria-label="Situação">` +
         ORDEM_P.map(k => `<option value="${k}"${k === sit ? " selected" : ""}>${SITP[k][0]}</option>`).join("") +
         `</select></td>` +
-        `<td>${ult ? `<span class="pill neutro">${esc(dataCurta(ult.em))}</span> ${esc(String(ult.porNome || "").split(" ")[0])}` +
+        `<td style="white-space:normal;max-width:200px">${ult ? `<span class="pill neutro">${esc(dataCurta(ult.em))}</span>` +
+          `<div class="nome-prof" style="font-size:12px">${esc(ult.porNome || ult.por || "—")}</div>` +
           (ult.nota ? `<div class="pe" style="font-size:12px;max-width:220px;white-space:normal">${esc(ult.nota)}</div>` : "")
           : '<span class="pill neutro">nunca</span>'}</td>` +
         `<td><button class="btn-icone" data-pcont="${esc(l.id)}">Registrar</button>` +
@@ -2605,7 +2608,8 @@ function renderFin() {
         `<td><select data-fcob="${esc(f.id)}" aria-label="Cobrança">` +
         ORDEM_C.map(k => `<option value="${k}"${k === cb ? " selected" : ""}>${COB[k][0]}</option>`).join("") +
         `</select>` +
-        (ult ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(dataCurta(ult.em))} · ${esc(String(ult.porNome || "").split(" ")[0])}</div>` : "") +
+        (ult ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(dataCurta(ult.em))}</div>` +
+          `<div class="nome-prof" style="font-size:12px">${esc(ult.porNome || ult.por || "—")}</div>` : "") +
         `</td>` +
         `<td><button class="btn-icone" data-fcont="${esc(f.id)}">Registrar</button>` +
         ((f.pagamentos || "").trim() ? ` <button class="btn-icone" data-fhist="${esc(f.id)}">Pagamentos</button>` : "") +
