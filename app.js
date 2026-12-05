@@ -45,7 +45,8 @@ const estado = {
   contratos: [], contratosCarregado: false, contratoEditando: null,
   fin: [], finCarregado: false, financeiro: false, dono: false,
   lim: [], limCarregado: false,
-  aud: [], audCarregado: false, equipeAdmin: false, gerencia: false
+  aud: [], audCarregado: false, equipeAdmin: false, gerencia: false,
+  compromissos: [], agCarregado: false
 };
 
 const $ = id => document.getElementById(id);
@@ -221,7 +222,8 @@ function montaSeletores() {
   sa.onchange = () => { estado.ano = +sa.value; render(); };
 }
 
-const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-limpezas","v-limpezas"],["t-listas","v-listas"],
+const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-limpezas","v-limpezas"],
+  ["t-agenda","v-agenda"],["t-listas","v-listas"],
   ["t-pacientes","v-pacientes"],["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
   ["t-fin","v-fin"],["t-importar","v-importar"],["t-equipe","v-equipe"],["t-auditoria","v-auditoria"]];
 function abre(id) {
@@ -594,6 +596,7 @@ function render() {
   if (!$("v-crm").hidden) { carregaLeads(); renderCrm(); }
   if (!$("v-recup").hidden) { carregaRecup(); renderRecup(); }
   if (!$("v-limpezas").hidden) { carregaLimpezas(); renderLimpezas(); }
+  if (!$("v-agenda").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (!$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
   if (!$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
@@ -925,6 +928,179 @@ async function gravaPrecos(porGrupo, grupos) {
     toast(e.code === "permission-denied" ? "Sem permissão para gravar" : "Falhou ao gravar");
   }
 }
+
+/* ===================== agenda da equipe =====================
+   Dois tipos de item no mesmo calendário: o que a equipe lança à mão,
+   guardado na coleção compromissos, e o que o próprio sistema calcula,
+   como o retorno vencido da prospecção, que não é gravado e sim
+   derivado na hora a partir da rotina de contato de cada clínica. */
+const TIPOAG = {
+  reuniao:     ["Reunião", "azul"],
+  compromisso: ["Compromisso pessoal", "neutro"],
+  folga:       ["Folga", "warn"],
+  ferias:      ["Férias", "warn"],
+  tarefa:      ["Tarefa do sistema", "ok"],
+  outro:       ["Outro", "neutro"],
+};
+const DIASEM = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+let agMes = new Date().toISOString().slice(0, 7);
+
+async function carregaAgenda() {
+  if (estado.agCarregado) return;
+  estado.agCarregado = true;
+  if (!$("gData").value) $("gData").value = new Date().toISOString().slice(0, 10);
+  onSnapshot(collection(db, "compromissos"), snap => {
+    estado.compromissos = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheFiltrosAg();
+    if (!$("v-agenda").hidden) renderAgenda();
+  }, () => toast("Não consegui ler a agenda"));
+}
+/* retornos de prospecção vencidos, derivados e não gravados */
+function itensDoSistema() {
+  return (estado.leads || [])
+    .filter(l => (l.situacao || "novo") !== "nao" && cadenciaDe(l))
+    .map(l => {
+      const p = proximoContato(l);
+      if (!p) return null;
+      return { id: "sis-" + l.id, sistema: true, tipo: "tarefa", data: p,
+        titulo: "Retornar contato: " + (l.clinica || l.dentista || "clínica"),
+        quem: "", obs: (l.cidade || "") + " · " + (l.telefone || ""),
+        atraso: atrasoContato(l) };
+    }).filter(Boolean);
+}
+function todosItensAg() {
+  return [...(estado.compromissos || []), ...itensDoSistema()];
+}
+function preencheFiltrosAg() {
+  const dl = $("listaEquipe"), sq = $("gqQuem");
+  if (!dl || !sq) return;
+  const nomes = [...new Set([
+    ...(estado.acesso || []).map(a => a.nome).filter(Boolean),
+    ...(estado.compromissos || []).map(c => c.quem).filter(Boolean),
+  ])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  dl.innerHTML = nomes.map(n => `<option value="${esc(n)}">`).join("");
+  const v = sq.value;
+  sq.innerHTML = '<option value="">De todo mundo</option><option value="__eu">Só os meus</option>';
+  nomes.forEach(n => sq.add(new Option(n, n)));
+  sq.value = v;
+}
+function renderAgTiles(itens) {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const d7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const noDia = itens.filter(i => i.data === hoje).length;
+  const semana = itens.filter(i => i.data >= hoje && i.data <= d7).length;
+  const atrasados = itens.filter(i => i.sistema && i.atraso > 0).length;
+  const meus = itens.filter(i => !i.sistema && normaliza(i.quem) === normaliza(estado.nome)).length;
+  $("agTiles").innerHTML =
+    tile("Hoje", noDia || "—", "compromissos de hoje", "destaque", noDia ? "warn" : "") +
+    tile("Próximos 7 dias", semana || "—") +
+    tile("Retornos vencidos", atrasados || "—", "prospecção fora do prazo", "", atrasados ? "crit" : "ok") +
+    tile("Meus compromissos", meus || "—", "lançados no seu nome");
+}
+function renderAgenda() {
+  const itens = todosItensAg();
+  renderAgTiles(itens);
+
+  /* ---- calendário do mês ---- */
+  const [ano, mes] = agMes.split("-").map(Number);
+  const prim = new Date(Date.UTC(ano, mes - 1, 1));
+  const nDias = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  const vazio = prim.getUTCDay();
+  const hoje = new Date().toISOString().slice(0, 10);
+  $("agMesTit").textContent = MESES[mes - 1] + " de " + ano;
+  const porDia = {};
+  itens.filter(i => String(i.data).slice(0, 7) === agMes)
+       .forEach(i => (porDia[i.data] = porDia[i.data] || []).push(i));
+  let cal = `<div class="cal">` + DIASEM.map(d => `<div class="cal-cab">${d}</div>`).join("");
+  for (let i = 0; i < vazio; i++) cal += `<div class="cal-dia fora"></div>`;
+  for (let d = 1; d <= nDias; d++) {
+    const iso = `${ano}-${String(mes).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const lista = porDia[iso] || [];
+    cal += `<div class="cal-dia${iso === hoje ? " hoje" : ""}">` +
+      `<div class="cal-num">${d}</div>` +
+      lista.slice(0, 4).map(i =>
+        `<div class="cal-item ${i.sistema ? "sis" : esc(i.tipo)}" title="${esc(i.titulo)}">` +
+        (i.hora ? `<b>${esc(i.hora)}</b> ` : "") + esc(i.titulo) + `</div>`).join("") +
+      (lista.length > 4 ? `<div class="cal-mais">+${lista.length - 4}</div>` : "") +
+      `</div>`;
+  }
+  cal += `</div>`;
+  $("agCal").innerHTML = cal;
+
+  /* ---- lista do mês ---- */
+  const t = $("tabAgenda");
+  const fq = $("gqQuem").value, ft = $("gqTipo").value;
+  let lista = itens.filter(i => String(i.data).slice(0, 7) === agMes);
+  if (fq === "__eu") lista = lista.filter(i => normaliza(i.quem) === normaliza(estado.nome));
+  else if (fq) lista = lista.filter(i => i.quem === fq);
+  if (ft === "__sis") lista = lista.filter(i => i.sistema);
+  else if (ft) lista = lista.filter(i => !i.sistema && i.tipo === ft);
+  lista.sort((a, b) => String(a.data).localeCompare(String(b.data)) ||
+    String(a.hora || "").localeCompare(String(b.hora || "")));
+  if (!lista.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada neste mês</strong>` +
+      `Lance um compromisso acima ou troque o mês.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Data</th><th>O que é</th><th>Tipo</th><th>De quem</th>` +
+    `<th>Observação</th><th>Lançado por</th><th></th></tr></thead><tbody>` +
+    lista.map(i => {
+      const [rot, cor] = i.sistema ? ["Retorno do sistema", "crit"] : (TIPOAG[i.tipo] || TIPOAG.outro);
+      return `<tr><td style="white-space:nowrap"><span class="pill ${i.data === hoje ? "warn" : "neutro"}">` +
+        `${esc(dataBr(i.data))}</span>` +
+        (i.hora ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(i.hora)}</div>` : "") +
+        (i.ate && i.ate !== i.data ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">até ${esc(dataBr(i.ate))}</div>` : "") +
+        `</td>` +
+        `<td style="white-space:normal;max-width:260px"><div class="nome-prof">${esc(i.titulo)}</div></td>` +
+        `<td><span class="pill ${cor}">${rot}</span>` +
+        (i.sistema && i.atraso > 0 ? `<div class="pe" style="font-size:11.5px;color:var(--crit)">${i.atraso} d em atraso</div>` : "") + `</td>` +
+        `<td style="white-space:normal;max-width:180px">${esc(i.quem || "Equipe toda")}</td>` +
+        `<td style="white-space:normal;max-width:240px">${esc(i.obs || "—")}</td>` +
+        `<td style="white-space:normal;max-width:170px">${i.sistema ? '<span style="color:var(--muted)">calculado</span>'
+            : `<div class="nome-prof" style="font-size:12px">${esc(i.criadoPorNome || i.criadoPor || "—")}</div>`}</td>` +
+        `<td>${!i.sistema && (estado.admin || i.criadoPor === estado.email)
+            ? `<button class="btn-icone" data-gdel="${esc(i.id)}">Remover</button>` : ""}</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+["gqQuem", "gqTipo"].forEach(id => { const el = $(id); if (el) el.onchange = renderAgenda; });
+$("agAnt") && ($("agAnt").onclick = () => {
+  const [a, m] = agMes.split("-").map(Number);
+  agMes = new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 7); renderAgenda();
+});
+$("agProx") && ($("agProx").onclick = () => {
+  const [a, m] = agMes.split("-").map(Number);
+  agMes = new Date(Date.UTC(a, m, 1)).toISOString().slice(0, 7); renderAgenda();
+});
+$("agHoje") && ($("agHoje").onclick = () => { agMes = new Date().toISOString().slice(0, 7); renderAgenda(); });
+
+$("gAdd") && ($("gAdd").onclick = async () => {
+  const titulo = $("gTitulo").value.trim(), data = $("gData").value;
+  if (!titulo) { toast("Escreva o que é"); $("gTitulo").focus(); return; }
+  if (!data) { toast("Escolha a data"); $("gData").focus(); return; }
+  const id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+  try {
+    await setDoc(doc(db, "compromissos", id), {
+      id, titulo, tipo: $("gTipo").value, data, ate: $("gAte").value || "",
+      hora: $("gHora").value || "", quem: $("gQuem").value.trim(), obs: $("gObs").value.trim(),
+      criadoPor: estado.email, criadoPorNome: estado.nome, criadoEm: new Date().toISOString()
+    });
+    ["gTitulo", "gHora", "gObs", "gAte"].forEach(x => $(x).value = "");
+    agMes = data.slice(0, 7);
+    toast("Compromisso lançado");
+  } catch (e) { toast("Não consegui lançar"); }
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest?.("[data-gdel]");
+  if (!b) return;
+  const id = b.getAttribute("data-gdel");
+  if (b.dataset.confirma === "1") {
+    try { await deleteDoc(doc(db, "compromissos", id)); registra("Removeu compromisso", id, ""); }
+    catch (err) { toast("Não consegui remover"); }
+    return;
+  }
+  b.dataset.confirma = "1"; b.textContent = "Confirmar";
+  setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover"; } }, 4000);
+});
 
 /* ===================== auditoria =====================
    Só a conta dona enxerga. As regras do Firestore recusam update e

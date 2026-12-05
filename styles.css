@@ -317,3 +317,26 @@ td{font-size:14.5px}
 .rolagem:not(:hover)::-webkit-scrollbar{height:8px}
 .rolagem::-webkit-scrollbar{height:10px}
 .rolagem::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
+
+/* calendario da agenda da equipe */
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal-cab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
+  text-align:center;padding:6px 0;font-weight:700}
+.cal-dia{min-height:92px;border:1px solid var(--line);border-radius:10px;padding:5px;
+  background:var(--card);display:flex;flex-direction:column;gap:3px}
+.cal-dia.fora{border-style:dashed;opacity:.35;min-height:0}
+.cal-dia.hoje{border-color:var(--azul);box-shadow:inset 0 0 0 1px var(--azul)}
+.cal-num{font-size:12px;font-weight:700;color:var(--muted)}
+.cal-dia.hoje .cal-num{color:var(--azul)}
+.cal-item{font-size:11px;line-height:1.25;padding:3px 5px;border-radius:6px;
+  background:var(--linha-fraca,rgba(127,127,127,.12));overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.cal-item.reuniao{background:rgba(37,99,235,.14)}
+.cal-item.folga,.cal-item.ferias{background:rgba(217,119,6,.16)}
+.cal-item.sis{background:rgba(220,38,38,.14)}
+.cal-mais{font-size:10.5px;color:var(--muted)}
+@media (max-width:760px){
+  .cal{gap:2px}
+  .cal-dia{min-height:62px;padding:3px}
+  .cal-item{font-size:9.5px;padding:2px 3px}
+}

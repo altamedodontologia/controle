@@ -72,7 +72,8 @@
     <button class="aba" role="tab" id="t-lanc" aria-selected="false">Lançamento</button>
     <button class="aba" role="tab" id="t-recup" aria-selected="false">Recuperação de perdidos</button>
     <button class="aba" role="tab" id="t-limpezas" aria-selected="false">Limpezas V+B</button>
-    <button class="aba" role="tab" id="t-listas" aria-selected="false">Listas de trabalho</button>
+    <button class="aba" role="tab" id="t-agenda" aria-selected="false">Agenda da equipe</button>
+    <button class="aba" role="tab" id="t-listas" aria-selected="false" hidden>Listas de trabalho</button>
     <button class="aba" role="tab" id="t-pacientes" aria-selected="false">Prospecção de novos pacientes</button>
     <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção de dentistas</button>
     <button class="aba" role="tab" id="t-contratos" aria-selected="false">Contratos</button>
@@ -112,6 +113,75 @@
       <div class="bloco">
         <div class="bloco-topo"><h3>Agendamentos e faltas por dia</h3><span class="sub" id="lancSub"></span></div>
         <div class="rolagem"><table class="grade" id="grade"></table></div>
+      </div>
+    </section>
+
+    <section id="v-agenda" hidden>
+      <div class="secao-tit">
+        <h2>Agenda da equipe</h2>
+        <p>Compromissos, reuniões, folgas e férias da equipe, junto com os retornos que o próprio sistema já calcula.</p>
+      </div>
+      <div class="tiles" id="agTiles"></div>
+
+      <div class="bloco">
+        <div class="bloco-topo"><h3>Novo compromisso</h3>
+          <span class="sub">Fica registrado quem lançou e quando</span></div>
+        <div class="bloco-corpo">
+          <div class="linha-form">
+            <div class="campo"><label for="gTitulo">O que é</label>
+              <input id="gTitulo" placeholder="Reunião de equipe, consulta médica, folga" autocomplete="off"></div>
+            <div class="campo"><label for="gTipo">Tipo</label>
+              <select id="gTipo">
+                <option value="reuniao">Reunião</option>
+                <option value="compromisso">Compromisso pessoal</option>
+                <option value="folga">Folga</option>
+                <option value="ferias">Férias</option>
+                <option value="tarefa">Tarefa do sistema</option>
+                <option value="outro">Outro</option>
+              </select></div>
+            <div class="campo"><label for="gData">Data</label><input type="date" id="gData"></div>
+            <div class="campo"><label for="gAte">Até (opcional)</label><input type="date" id="gAte"></div>
+            <div class="campo"><label for="gHora">Hora</label><input type="time" id="gHora"></div>
+            <div class="campo"><label for="gQuem">De quem é</label>
+              <input id="gQuem" list="listaEquipe" placeholder="Equipe toda" autocomplete="off">
+              <datalist id="listaEquipe"></datalist></div>
+            <div class="campo"><label for="gObs">Observação</label>
+              <input id="gObs" placeholder="detalhe, local, link da reunião" autocomplete="off"></div>
+            <div class="campo"><label for="gAdd">&nbsp;</label><button class="btn-primario" id="gAdd">Lançar</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3 id="agMesTit">Mês</h3>
+          <div class="ctrl">
+            <button class="btn-icone" id="agAnt">‹ mês anterior</button>
+            <button class="btn-icone" id="agHoje">hoje</button>
+            <button class="btn-icone" id="agProx">próximo mês ›</button>
+          </div>
+        </div>
+        <div class="bloco-corpo"><div id="agCal"></div></div>
+      </div>
+
+      <div class="bloco">
+        <div class="bloco-topo">
+          <h3>Lista</h3>
+          <div class="ctrl">
+            <select id="gqQuem" aria-label="De quem"></select>
+            <select id="gqTipo" aria-label="Tipo">
+              <option value="">Todos os tipos</option>
+              <option value="reuniao">Reunião</option>
+              <option value="compromisso">Compromisso pessoal</option>
+              <option value="folga">Folga</option>
+              <option value="ferias">Férias</option>
+              <option value="tarefa">Tarefa do sistema</option>
+              <option value="outro">Outro</option>
+              <option value="__sis">Retornos do sistema</option>
+            </select>
+          </div>
+        </div>
+        <div class="rolagem"><table id="tabAgenda"></table></div>
       </div>
     </section>
 
