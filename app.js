@@ -3448,23 +3448,41 @@ function preencheFiltrosEx() {
    relatório. Da quarta posição em diante volta a ser só o número, senão
    o pódio perde o sentido. */
 const CORES_MEDALHA = {
-  1: ["#F7D154", "#D9A41C", "#7A5405", "ouro"],
-  2: ["#E3E9EE", "#AEB8C2", "#5F6B76", "prata"],
-  3: ["#EDB184", "#C47B42", "#6F3F17", "bronze"],
+  1: ["#FFF0B8", "#F7CE4B", "#C9941A", "#7A5405", "ouro"],
+  2: ["#FAFCFD", "#D5DDE4", "#9AA6B1", "#5A666F", "prata"],
+  3: ["#FBD9BE", "#E0A271", "#B06A33", "#6F3F17", "bronze"],
 };
-function medalha(pos) {
+/* O volume vem de gradientes e de um brilho especular, não de imagem.
+   Cada medalha carrega os próprios gradientes com id único, senão a
+   segunda do mesmo tipo na página herda o preenchimento da primeira. */
+let seqMedalha = 0;
+function medalha(pos, tam) {
   const c = CORES_MEDALHA[pos];
   if (!c) return `<span class="pos-num">${pos}</span>`;
-  const [claro, medio, escuro, nome] = c;
-  return `<svg class="medalha" viewBox="0 0 26 33" width="24" height="30" role="img" ` +
-    `aria-label="${pos}º lugar, medalha de ${nome}">` +
-    `<path d="M6.5 1 L11.5 14 L5 16.5 Z" fill="${medio}"/>` +
-    `<path d="M19.5 1 L14.5 14 L21 16.5 Z" fill="${escuro}"/>` +
-    `<circle cx="13" cy="22" r="10.2" fill="${escuro}" opacity=".45"/>` +
-    `<circle cx="13" cy="21.5" r="10" fill="${medio}"/>` +
-    `<circle cx="13" cy="21.5" r="7.6" fill="${claro}"/>` +
+  const [luz, claro, medio, escuro, nome] = c;
+  const g = "md" + (++seqMedalha);
+  const a = tam || 30;
+  return `<svg class="medalha" viewBox="0 0 26 33" width="${Math.round(a * 26 / 33)}" height="${a}" ` +
+    `role="img" aria-label="${pos}º lugar, medalha de ${nome}">` +
+    `<defs>` +
+      `<radialGradient id="${g}d" cx="36%" cy="30%" r="78%">` +
+        `<stop offset="0" stop-color="${luz}"/><stop offset=".52" stop-color="${claro}"/>` +
+        `<stop offset="1" stop-color="${medio}"/></radialGradient>` +
+      `<linearGradient id="${g}a" x1="0" y1="0" x2="1" y2="1">` +
+        `<stop offset="0" stop-color="${medio}"/><stop offset="1" stop-color="${escuro}"/></linearGradient>` +
+      `<linearGradient id="${g}f" x1="0" y1="0" x2="0" y2="1">` +
+        `<stop offset="0" stop-color="${claro}"/><stop offset="1" stop-color="${medio}"/></linearGradient>` +
+    `</defs>` +
+    `<path d="M6.3 1 L11.8 14.2 L5 16.6 Z" fill="url(#${g}f)"/>` +
+    `<path d="M19.7 1 L14.2 14.2 L21 16.6 Z" fill="url(#${g}a)"/>` +
+    `<ellipse cx="13" cy="32" rx="7.4" ry="1.1" fill="${escuro}" opacity=".20"/>` +
+    `<circle cx="13" cy="21.6" r="10.1" fill="url(#${g}a)"/>` +
+    `<circle cx="13" cy="21.3" r="9.3" fill="url(#${g}d)"/>` +
+    `<circle cx="13" cy="21.3" r="7.1" fill="none" stroke="${medio}" stroke-width=".7" opacity=".55"/>` +
+    `<path d="M6.4 16.2 A9.3 9.3 0 0 1 17.6 14.6" fill="none" stroke="${luz}" ` +
+      `stroke-width="1.7" stroke-linecap="round" opacity=".75"/>` +
     `<text x="13" y="22" text-anchor="middle" dominant-baseline="central" ` +
-    `font-family="system-ui,sans-serif" font-size="9.5" font-weight="700" fill="${escuro}">${pos}</text>` +
+      `font-family="system-ui,sans-serif" font-size="9.5" font-weight="700" fill="${escuro}">${pos}</text>` +
     `</svg>`;
 }
 function renderPodio(rank, ano) {
@@ -3477,7 +3495,7 @@ function renderPodio(rank, ano) {
   cx.innerHTML = ordem.map(d => {
     const pos = rank.indexOf(d) + 1;
     return `<div class="podio-lugar p${pos}">` +
-      medalha(pos) +
+      medalha(pos, pos === 1 ? 46 : 38) +
       `<div class="podio-nome">${esc(d.nome)}</div>` +
       `<div class="podio-n">${d.n} ${d.n === 1 ? "exame" : "exames"}</div>` +
       (d.cro ? `<div class="podio-pe">${esc(d.cro)}</div>` : "") +
