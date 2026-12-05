@@ -902,9 +902,10 @@ function vidasLim(ano) {
     for (const m of (c.membros || [])) {
       const feita = (m.limpezas || {})[ano] || "";
       const origem = (m.origens || {})[ano] || "";
+      const extras = ((m.extras || {})[ano]) || [];
       out.push({
         ...m, contrato: c.id, titular: c.titular, plano: c.plano || "",
-        adesao: c.adesao || "", feita, origem,
+        adesao: c.adesao || "", feita, origem, extras,
         sit: feita ? "fez" : (m.veio ? "veio" : "naoveio")
       });
     }
@@ -941,6 +942,8 @@ function renderLimTiles(vidas) {
          pct >= 30 ? "ok" : pct >= 15 ? "warn" : "crit") +
     tile("Veio e não fez", veio.toLocaleString("pt-BR") || "—", "esteve na clínica este ano", "destaque", veio ? "warn" : "") +
     tile("Não veio", naoveio.toLocaleString("pt-BR") || "—", "nenhum atendimento no ano") +
+    tile("Mais de uma limpeza", vidas.filter(v => (v.extras||[]).length).length || "—",
+         "conferir contra o faturamento", "", vidas.some(v => (v.extras||[]).length) ? "warn" : "") +
     tile("Dias até vencer", faltam, "o direito renova em 1º de janeiro", "", faltam <= 60 ? "crit" : "");
 }
 
@@ -969,10 +972,12 @@ function renderLimpezas() {
   if (q || qd) itens = itens.filter(v => normaliza(v.nome).includes(q) ||
     normaliza(v.titular).includes(q) || (qd && (soDigitos(v.cpf).includes(qd) || soDigitos(v.tel).includes(qd))));
 
-  const ordem = { veio: 0, naoveio: 1, fez: 2 };
-  itens.sort((a,b) => ordem[a.sit] - ordem[b.sit] ||
+  /* ordem alfabética por titular, com a família junta: o titular abre o bloco
+     e os dependentes vêm em seguida. A prioridade continua acessível pelo
+     filtro de situação, que já abre em "Veio e não fez". */
+  itens.sort((a,b) =>
     String(a.titular).localeCompare(String(b.titular),"pt-BR") ||
-    (a.tipo === "Titular" ? -1 : 1) - (b.tipo === "Titular" ? -1 : 1) ||
+    (a.tipo === "Titular" ? 0 : 1) - (b.tipo === "Titular" ? 0 : 1) ||
     String(a.nome).localeCompare(String(b.nome),"pt-BR"));
 
   $("limSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${todas.length.toLocaleString("pt-BR")} associados · direito de ${ano}`;
@@ -983,7 +988,8 @@ function renderLimpezas() {
   }
   let titAnt = null;
   t.innerHTML = `<thead><tr><th>Situação</th><th>Pessoa</th><th>Titular do plano</th><th>Plano</th>` +
-    `<th>Adesão</th><th>CPF</th><th>Telefone</th><th>Limpeza de ${ano}</th><th></th></tr></thead><tbody>` +
+    `<th>Adesão</th><th>CPF</th><th>Telefone</th><th>Limpeza de ${ano}</th>` +
+    `<th>O que fez na clínica</th><th></th></tr></thead><tbody>` +
     itens.slice(0, 600).map(v => {
       const [rot, nv] = ROTSIT[v.sit];
       const zap = linkZap(v.tel);
@@ -998,8 +1004,15 @@ function renderLimpezas() {
         `<td>${esc(telBr(v.tel))}` +
         (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">abrir no WhatsApp</a></div>` : "") + `</td>` +
         `<td>${v.feita ? `<span class="pill ok">${esc(dataBr(v.feita))}</span>` : "—"}` +
+        ((v.extras || []).length ? `<div class="pe" style="font-size:11px;color:var(--warn,#B9770E)">` +
+          `mais ${v.extras.length}: ${v.extras.map(x => esc(dataBr(x))).join(", ")}</div>` : "") +
         (v.feita && v.origem ? `<div class="pe" style="font-size:11px;color:var(--muted)">${esc(v.origem)}</div>` : "") +
         (v.feita && v.trecho ? `<div class="pe" style="font-size:11px;color:var(--muted);white-space:normal;max-width:200px">${esc(v.trecho)}</div>` : "") + `</td>` +
+        `<td style="white-space:normal;max-width:210px">${v.oque
+            ? (v.oque === "Sem anotação no prontuário"
+                ? `<span style="color:var(--crit,#C0392B);font-style:italic">${esc(v.oque)}</span>`
+                : esc(v.oque))
+            : "—"}</td>` +
         `<td>${v.feita
             ? `<button class="btn-icone" data-ldesf="${esc(v.contrato)}|${esc(v.cpf)}">Desfazer</button>`
             : `<button class="btn-icone" data-lfeita="${esc(v.contrato)}|${esc(v.cpf)}">Marcar feita</button>`}</td>` +
@@ -1063,6 +1076,8 @@ function extraiLimpezas(wb, ano) {
   const iTit = c.ix("TITULAR", "TITULAR DO PLANO"), iPlano = c.ix("PLANO"), iAde = c.ix("ADESAO"),
     iNome = c.ix("PESSOA"), iTipo = c.ix("TITULAR OU DEPENDENTE"), iCpf = c.ix("CPF"),
     iTel = c.ix("TELEFONE"), iVeio = c.ix("ESTEVE NA CLINICA"), iLimp = c.ix("LIMPEZA EM"),
+    iOut = c.ix("OUTRAS LIMPEZAS NO ANO", "OUTRAS LIMPEZAS"),
+    iOque = c.ix("O QUE FEZ NA CLINICA"),
     iTre = c.ix("O QUE O PRONTUARIO REGISTROU", "PRONTUARIO");
   const contratos = {};
   let tit = "", plano = "", ade = "";
@@ -1075,9 +1090,14 @@ function extraiLimpezas(wb, ano) {
     const id = slug(tit).slice(0, 180);
     const ct = contratos[id] || (contratos[id] = { id, titular: tit, plano, adesao: ade, membros: [] });
     const d = isoDe(g(iLimp));
+    /* a data tem barra dentro, entao nao da para quebrar por separador:
+       extrai todas as datas no formato dd/mm/aaaa ou aaaa-mm-dd */
+    const extras = (g(iOut).match(/\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}/g) || [])
+      .map(x => isoDe(x)).filter(Boolean);
     const m = { nome, tipo: g(iTipo) || "Dependente", cpf: soDigitos(g(iCpf)), tel: g(iTel),
-      veio: normaliza(g(iVeio)) === "SIM", trecho: g(iTre), limpezas: {} };
+      veio: normaliza(g(iVeio)) === "SIM", trecho: g(iTre), oque: g(iOque), limpezas: {}, extras: {} };
     if (d) { m.limpezas[ano] = d; m.origens = { [ano]: "prontuário do Simples Dental" }; }
+    if (extras.length) m.extras[ano] = extras;
     ct.membros.push(m);
   }
   return Object.values(contratos);
@@ -1132,7 +1152,8 @@ async function gravaLimpezas(lista, ano) {
             lz[ano] = v.limpezas[ano];
             og[ano] = (v.origens || {})[ano] || "marcado na recepção";
           }
-          return { ...m, limpezas: lz, origens: og };
+          const ex = { ...(v.extras || {}), ...(m.extras || {}) };
+          return { ...m, limpezas: lz, origens: og, extras: ex };
         });
         if (!c.adesao && velho.adesao) c.adesao = velho.adesao;
       }
