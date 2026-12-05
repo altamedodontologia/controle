@@ -19,18 +19,25 @@ service cloud.firestore {
         'marketing.altamed@gmail.com'
       ];
     }
+    function gerenciaEquipe() { return equipe() && ficha().gerencia == true; }
     function verFinanceiro() {
       return equipe() && ficha().financeiro == true;
     }
 
+    // Ver a equipe e alterar a equipe sao coisas diferentes: gestao ve,
+    // mas so a fundadora e quem tem gerencia == true criam, alteram e
+    // removem usuarios. Financeiro e gerencia so a fundadora concede.
     match /equipe/{email} {
       allow read: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow delete: if fundadora() || gerenciaEquipe();
       allow create: if fundadora()
-        || (gestao() && request.resource.data.get('financeiro', false) == false);
+        || (gerenciaEquipe() && request.resource.data.get('financeiro', false) == false
+                             && request.resource.data.get('gerencia', false) == false);
       allow update: if fundadora()
-        || (gestao() && request.resource.data.get('financeiro', false)
-                     == resource.data.get('financeiro', false));
+        || (gerenciaEquipe() && request.resource.data.get('financeiro', false)
+                             == resource.data.get('financeiro', false)
+                             && request.resource.data.get('gerencia', false)
+                             == resource.data.get('gerencia', false));
     }
     match /profissionais/{doc} {
       allow read: if equipe() || fundadora();
@@ -69,6 +76,9 @@ service cloud.firestore {
       allow create, update: if equipe() || fundadora();
       allow delete: if gestao() || fundadora();
     }
+    // Auditoria: grava-se, le-se so na conta dona, e nao se altera nem
+    // se apaga, nem pela conta dona. E isso que torna o registro confiavel.
+    match /auditoria/{doc}   { allow create: if equipe()||fundadora(); allow read: if fundadora(); allow update, delete: if false; }
     match /limpezas/{doc}     { allow read: if equipe()||fundadora(); allow create, update: if equipe()||fundadora(); allow delete: if gestao()||fundadora(); }
     match /financeiro/{doc} {
       allow read: if verFinanceiro() || fundadora();

@@ -29,6 +29,10 @@ const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Ag
 const MESC  = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const hoje = new Date();
 const DONO = "marketing.altamed@gmail.com";
+/* Alterar usuários é uma permissão à parte, gravada na ficha de cada
+   pessoa. Ter senha de gestão libera o resto do sistema, não a criação
+   e a remoção de usuários. Só a conta dona concede essa permissão. */
+const podeEquipe = () => estado.dono === true || estado.gerencia === true;
 
 const estado = {
   ano: hoje.getFullYear(), mes: hoje.getMonth() + 1,
@@ -40,10 +44,26 @@ const estado = {
   pacientes: [], pacientesCarregado: false,
   contratos: [], contratosCarregado: false, contratoEditando: null,
   fin: [], finCarregado: false, financeiro: false, dono: false,
-  lim: [], limCarregado: false
+  lim: [], limCarregado: false,
+  aud: [], audCarregado: false, equipeAdmin: false, gerencia: false
 };
 
 const $ = id => document.getElementById(id);
+
+/* ===================== registro de auditoria =====================
+   Grava o que foi feito de relevante no sistema: remoções, mudanças de
+   usuário e importações. Só a conta dona lê. Ninguém edita nem apaga,
+   nem a dona: as regras do Firestore recusam update e delete. */
+async function registra(acao, alvo, detalhe) {
+  try {
+    const id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+    await setDoc(doc(db, "auditoria", id), {
+      id, acao, alvo: String(alvo || ""), detalhe: String(detalhe || ""),
+      por: estado.email || "", porNome: estado.nome || "",
+      em: new Date().toISOString()
+    });
+  } catch (e) { /* o registro nunca pode travar a operação */ }
+}
 const esc = s => String(s ?? "");
 const slug = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase()
   .replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -155,6 +175,7 @@ onAuthStateChanged(auth, async user => {
     liberado = d.exists();
     estado.admin = liberado && d.data().admin === true;
     estado.financeiro = liberado && d.data().financeiro === true;
+    estado.gerencia = liberado && d.data().gerencia === true;
   } catch (e) { liberado = false; }
 
   if (!liberado) {
@@ -164,11 +185,22 @@ onAuthStateChanged(auth, async user => {
   }
   $("telaLogin").hidden = true; $("telaBloqueio").hidden = true; $("app").hidden = false;
   $("quem").textContent = (estado.nome || "").split(" ")[0];
-  $("t-equipe").hidden = !estado.admin;
   $("t-importar").hidden = !(estado.admin || estado.financeiro);
   $("blocoNovoContrato").hidden = !estado.admin;
   estado.dono = estado.email === DONO;
-  if (estado.dono) { estado.admin = true; estado.financeiro = true; $("t-equipe").hidden = false; $("t-importar").hidden = false; }
+  estado.equipeAdmin = podeEquipe();
+  if (estado.dono) { estado.admin = true; estado.financeiro = true; $("t-importar").hidden = false; }
+  /* A aba Equipe aparece só para quem tem gestão, nunca para o nível de
+     lançamento. Mas ver não é alterar: criar, mudar e remover usuários
+     fica restrito às contas em GESTORES_EQUIPE, e para os demais a aba
+     abre em modo leitura. */
+  $("t-equipe").hidden = !estado.admin;
+  if ($("blocoNovoUsuario")) $("blocoNovoUsuario").hidden = !estado.equipeAdmin;
+  if ($("avisoEquipeLeitura")) $("avisoEquipeLeitura").hidden = estado.equipeAdmin;
+  if ($("t-auditoria")) $("t-auditoria").hidden = !estado.dono;
+  /* apagar a base inteira de uma vez é só da conta dona */
+  if ($("limZerar")) $("limZerar").hidden = !estado.dono;
+  if ($("avisoLimZerar")) $("avisoLimZerar").hidden = !estado.dono;
   $("t-fin").hidden = !estado.financeiro;
   $("blocoImpFin").hidden = !estado.financeiro;
   if (!estado.admin) ["impAgArq","impPrArq","impLeArq","impRcArq"].forEach(x => {
@@ -191,7 +223,7 @@ function montaSeletores() {
 
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-limpezas","v-limpezas"],["t-listas","v-listas"],
   ["t-pacientes","v-pacientes"],["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
-  ["t-fin","v-fin"],["t-importar","v-importar"],["t-equipe","v-equipe"]];
+  ["t-fin","v-fin"],["t-importar","v-importar"],["t-equipe","v-equipe"],["t-auditoria","v-auditoria"]];
 function abre(id) {
   VIEWS.forEach(([t, v]) => {
     const sel = t === id;
@@ -431,7 +463,7 @@ document.addEventListener("click", async e => {
   if (!b) return;
   const id = b.getAttribute("data-del");
   if (b.dataset.confirma === "1") {
-    try { await deleteDoc(doc(db, "listas", id)); } catch (err) { toast("Não consegui remover"); }
+    try { await deleteDoc(doc(db, "listas", id)); registra("Removeu lista de trabalho", id, ""); } catch (err) { toast("Não consegui remover"); }
     return;
   }
   b.dataset.confirma = "1"; b.textContent = "Confirmar";
@@ -452,18 +484,26 @@ function renderAcesso() {
       `Libere acima o e-mail de cada pessoa da equipe.</div></td></tr></tbody>`;
     $("acSub").textContent = ""; return;
   }
-  t.innerHTML = `<thead><tr><th>E-mail</th><th>Nome</th><th>Nível</th><th>Financeiro</th><th></th></tr></thead><tbody>` +
+  t.innerHTML = `<thead><tr><th>E-mail</th><th>Nome</th><th>Nível</th><th>Altera usuários</th>` +
+    `<th>Financeiro</th><th></th></tr></thead><tbody>` +
     estado.acesso.map(a => `<tr><td class="nome-prof">${esc(a.id)}</td><td>${esc(a.nome || "—")}</td>` +
       `<td>${a.admin === true ? '<span class="pill azul">gestão</span>' : '<span class="pill neutro">lança dados</span>'}</td>` +
+      `<td>${estado.dono
+          ? `<select data-ager="${esc(a.id)}" aria-label="Pode alterar usuários">` +
+            `<option value="nao"${a.gerencia === true ? "" : " selected"}>não</option>` +
+            `<option value="sim"${a.gerencia === true ? " selected" : ""}>sim</option></select>`
+          : (a.gerencia === true ? '<span class="pill ok">sim</span>' : '<span class="pill neutro">não</span>')}</td>` +
       `<td>${estado.dono
           ? `<select data-afin="${esc(a.id)}" aria-label="Acesso ao financeiro">` +
             `<option value="nao"${a.financeiro === true ? "" : " selected"}>não vê</option>` +
             `<option value="sim"${a.financeiro === true ? " selected" : ""}>vê</option></select>`
           : (a.financeiro === true ? '<span class="pill ok">vê</span>' : '<span class="pill neutro">não vê</span>')}</td>` +
-      `<td><button class="btn-icone" data-dela="${esc(a.id)}">Remover</button></td></tr>`).join("") + `</tbody>`;
+      `<td>${podeEquipe() ? `<button class="btn-icone" data-dela="${esc(a.id)}">Remover</button>` : ""}</td></tr>`)
+      .join("") + `</tbody>`;
   $("acSub").textContent = estado.acesso.length + " além da gestão";
 }
 $("aAdd").onclick = async () => {
+  if (!podeEquipe()) { toast("Só as contas autorizadas alteram os usuários"); return; }
   const email = $("aEmail").value.trim().toLowerCase();
   if (!email || !email.includes("@")) { toast("Digite um e-mail válido"); $("aEmail").focus(); return; }
   try {
@@ -474,6 +514,8 @@ $("aAdd").onclick = async () => {
       id: email, nome: $("aNome").value.trim(), admin: gestao, financeiro: verFin, em: new Date().toISOString()
     });
     $("aEmail").value = ""; $("aNome").value = "";
+    registra("Liberou usuário", email,
+      (gestao ? "nível gestão" : "nível lançamento") + (verFin ? ", com financeiro" : ""));
     toast(gestao ? "Liberada como gestão" : "Liberada para lançar dados");
   } catch (e) { toast("Não consegui liberar"); }
 };
@@ -482,7 +524,9 @@ document.addEventListener("click", async e => {
   if (!b) return;
   const id = b.getAttribute("data-dela");
   if (b.dataset.confirma === "1") {
-    try { await deleteDoc(doc(db, "equipe", id)); } catch (err) { toast("Não consegui remover"); }
+    if (!podeEquipe()) { toast("Só as contas autorizadas alteram os usuários"); return; }
+    try { await deleteDoc(doc(db, "equipe", id)); registra("Removeu usuário", id, ""); }
+    catch (err) { toast("Não consegui remover"); }
     return;
   }
   b.dataset.confirma = "1"; b.textContent = "Confirmar";
@@ -525,7 +569,7 @@ document.addEventListener("click", async e => {
   if (!b) return;
   const id = b.getAttribute("data-delp");
   if (b.dataset.confirma === "1") {
-    try { await deleteDoc(doc(db, "profissionais", id)); } catch (err) { toast("Não consegui remover"); }
+    try { await deleteDoc(doc(db, "profissionais", id)); registra("Removeu profissional", id, ""); } catch (err) { toast("Não consegui remover"); }
     return;
   }
   b.dataset.confirma = "1"; b.textContent = "Confirmar";
@@ -551,6 +595,7 @@ function render() {
   if (!$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
   if (!$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
+  if (!$("v-auditoria").hidden && estado.dono) { carregaAuditoria(); renderAuditoria(); }
 }
 
 /* ===================== início ===================== */
@@ -879,6 +924,86 @@ async function gravaPrecos(porGrupo, grupos) {
   }
 }
 
+/* ===================== auditoria =====================
+   Só a conta dona enxerga. As regras do Firestore recusam update e
+   delete nesta coleção, então um registro gravado não some nem é
+   alterado por ninguém, inclusive pela própria conta dona. */
+async function carregaAuditoria() {
+  if (estado.audCarregado || !estado.dono) return;
+  estado.audCarregado = true;
+  onSnapshot(collection(db, "auditoria"), snap => {
+    estado.aud = snap.docs.map(d => d.data()).filter(Boolean)
+      .sort((a, b) => String(b.em).localeCompare(String(a.em)));
+    preencheFiltrosAud();
+    if (!$("v-auditoria").hidden) renderAuditoria();
+  }, () => toast("Não consegui ler a auditoria"));
+}
+function preencheFiltrosAud() {
+  const sq = $("xqQuem"), sa = $("xqAcao");
+  if (!sq || !sa) return;
+  const vq = sq.value, va = sa.value;
+  const quem = [...new Set(estado.aud.map(x => x.por).filter(Boolean))].sort();
+  const acoes = [...new Set(estado.aud.map(x => x.acao).filter(Boolean))].sort();
+  sq.innerHTML = '<option value="">Todo mundo</option>';
+  quem.forEach(x => sq.add(new Option(x, x)));
+  sa.innerHTML = '<option value="">Todas as ações</option>';
+  acoes.forEach(x => sa.add(new Option(x, x)));
+  sq.value = vq; sa.value = va;
+}
+function quandoCurto(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d)) return "—";
+  return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit",
+    hour: "2-digit", minute: "2-digit" });
+}
+function renderAuditoria() {
+  const t = $("tabAuditoria");
+  if (!estado.aud.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada registrado ainda</strong>` +
+      `O registro vale daqui para a frente, nas próximas remoções, liberações e importações.</div></td></tr></tbody>`;
+    $("audSub").textContent = ""; $("audTiles").innerHTML = ""; return;
+  }
+  const agora = Date.now();
+  const dias = x => (agora - new Date(x.em).getTime()) / 86400000;
+  const d7 = estado.aud.filter(x => dias(x) <= 7).length;
+  const rem = estado.aud.filter(x => String(x.acao).startsWith("Removeu")).length;
+  const pessoas = new Set(estado.aud.map(x => x.por)).size;
+  $("audTiles").innerHTML =
+    tile("Registros", estado.aud.length.toLocaleString("pt-BR")) +
+    tile("Nos últimos 7 dias", d7 || "—", "", "destaque", d7 ? "warn" : "") +
+    tile("Remoções", rem || "—", "exclusões de registros", "", rem ? "crit" : "") +
+    tile("Pessoas que mexeram", pessoas);
+
+  const q = normaliza($("xqBusca").value.trim());
+  const fq = $("xqQuem").value, fa = $("xqAcao").value, fd = +$("xqDias").value;
+  let itens = estado.aud;
+  if (fd) itens = itens.filter(x => dias(x) <= fd);
+  if (fq) itens = itens.filter(x => x.por === fq);
+  if (fa) itens = itens.filter(x => x.acao === fa);
+  if (q) itens = itens.filter(x => normaliza(`${x.acao} ${x.alvo} ${x.detalhe} ${x.por} ${x.porNome}`).includes(q));
+
+  $("audSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${estado.aud.length.toLocaleString("pt-BR")} registros`;
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>` +
+      `Aumente o período ou limpe a busca.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Registro</th><th>Detalhe</th></tr></thead><tbody>` +
+    itens.slice(0, 500).map(x => {
+      const crit = String(x.acao).startsWith("Removeu");
+      return `<tr><td style="white-space:nowrap">${esc(quandoCurto(x.em))}</td>` +
+        `<td style="white-space:normal;max-width:230px"><div class="nome-prof">${esc(x.porNome || "—")}</div>` +
+        `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(x.por)}</div></td>` +
+        `<td><span class="pill ${crit ? "crit" : "neutro"}">${esc(x.acao)}</span></td>` +
+        `<td style="white-space:normal;max-width:260px">${esc(x.alvo || "—")}</td>` +
+        `<td style="white-space:normal;max-width:260px">${esc(x.detalhe || "—")}</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+["xqBusca", "xqQuem", "xqAcao", "xqDias"].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener(id === "xqBusca" ? "input" : "change", renderAuditoria);
+});
+
 /* ===================== limpezas V+B (Vida Mais Benefícios) ===================== */
 /* Um documento por contrato, com os membros dentro. São 1.940 contratos para
    7.126 vidas: guardar vida por vida estouraria a cota gratuita de leitura do
@@ -1062,6 +1187,34 @@ document.addEventListener("change", async e => {
       { adesao: v, atualizadoPor: estado.email, atualizadoEm: new Date().toISOString() });
     toast("Adesão salva");
   } catch (err) { toast("Não consegui salvar a adesão"); }
+});
+
+/* zera a coleção inteira, para reimportar do zero */
+$("limZerar") && ($("limZerar").onclick = async (ev) => {
+  const b = ev.currentTarget;
+  if (!estado.dono) { toast("Só a conta dona apaga tudo de uma vez"); return; }
+  if (b.dataset.confirma !== "1") {
+    b.dataset.confirma = "1";
+    b.textContent = `Confirmar: apagar ${estado.lim.length} contratos`;
+    setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover todos os associados importados"; } }, 6000);
+    return;
+  }
+  b.disabled = true;
+  const total = estado.lim.length;
+  try {
+    let lote = writeBatch(db), n = 0, feitos = 0;
+    for (const c of [...estado.lim]) {
+      lote.delete(doc(db, "limpezas", c.id));
+      feitos++;
+      if (++n >= 300) { await lote.commit(); lote = writeBatch(db); n = 0; b.textContent = `Removendo ${feitos} de ${total}...`; }
+    }
+    if (n) await lote.commit();
+    registra("Removeu limpezas V+B", "coleção inteira", `${total} contratos`);
+    b.textContent = "Removido"; toast(`${total} contratos removidos`);
+  } catch (e) {
+    b.disabled = false; b.dataset.confirma = ""; b.textContent = "Tentar de novo";
+    toast(e.code === "permission-denied" ? "Sem permissão para remover" : "Falhou ao remover");
+  }
 });
 
 /* --- importação da planilha de limpezas --- */
@@ -1747,7 +1900,7 @@ document.addEventListener("click", async e => {
     setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover"; } }, 4000);
     return;
   }
-  try { await deleteDoc(doc(db, "contratos", id)); toast("Modelo removido"); }
+  try { await deleteDoc(doc(db, "contratos", id)); registra("Removeu modelo de contrato", id, ""); toast("Modelo removido"); }
   catch (err) { toast("Não consegui remover"); }
 });
 
@@ -2114,7 +2267,7 @@ document.addEventListener("click", async e => {
     setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover"; } }, 4000);
     return;
   }
-  try { await deleteDoc(doc(db, "prospeccao", id)); toast("Lead removido"); }
+  try { await deleteDoc(doc(db, "prospeccao", id)); registra("Removeu lead de dentista", id, ""); toast("Lead removido"); }
   catch (err) { toast("Não consegui remover"); }
 });
 document.addEventListener("click", e => {
@@ -2186,7 +2339,23 @@ document.addEventListener("change", async e => {
     await updateDoc(doc(db, "equipe", s.dataset.afin), {
       financeiro: s.value === "sim", financeiroPor: estado.email, financeiroEm: new Date().toISOString()
     });
+    registra(s.value === "sim" ? "Liberou o financeiro" : "Tirou o financeiro", s.dataset.afin, "");
     toast(s.value === "sim" ? "Liberado para ver o financeiro" : "Acesso ao financeiro retirado");
+  } catch (err) { toast("Não consegui alterar"); }
+});
+
+/* só a conta dona concede a permissão de alterar usuários */
+document.addEventListener("change", async e => {
+  const s = e.target;
+  if (!s.dataset?.ager) return;
+  if (!estado.dono) { toast("Só a conta dona altera isso"); return; }
+  try {
+    await updateDoc(doc(db, "equipe", s.dataset.ager), {
+      gerencia: s.value === "sim", gerenciaPor: estado.email, gerenciaEm: new Date().toISOString()
+    });
+    registra(s.value === "sim" ? "Liberou alteração de usuários" : "Tirou alteração de usuários",
+      s.dataset.ager, "");
+    toast(s.value === "sim" ? "Pode alterar usuários" : "Não altera mais usuários");
   } catch (err) { toast("Não consegui alterar"); }
 });
 
@@ -2384,7 +2553,7 @@ document.addEventListener("click", async e => {
     setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover"; } }, 4000);
     return;
   }
-  try { await deleteDoc(doc(db, "financeiro", String(id))); toast("Removido do financeiro"); }
+  try { await deleteDoc(doc(db, "financeiro", String(id))); registra("Removeu registro do financeiro", id, ""); toast("Removido do financeiro"); }
   catch (err) { toast("Não consegui remover"); }
 });
 
