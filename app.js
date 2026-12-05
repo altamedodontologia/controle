@@ -8,7 +8,10 @@ import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot
 
 const firebaseConfig = {
   apiKey: "AIzaSyB0bEvmLv38AnRjLG0EHPFjq-k174q5kcA",
-  authDomain: "altamed-odontologia-f5fd9.firebaseapp.com",
+  /* Mesmo domínio em que o sistema é servido pelo Firebase Hosting.
+     Isso faz o login do Google ser same-origin e resolve o bloqueio do
+     Safari do iPhone e do Chrome do Android. */
+  authDomain: "altamed-odontologia-f5fd9.web.app",
   projectId: "altamed-odontologia-f5fd9",
   storageBucket: "altamed-odontologia-f5fd9.firebasestorage.app",
   messagingSenderId: "243492204897",
