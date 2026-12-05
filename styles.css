@@ -438,3 +438,87 @@ td{font-size:14.5px}
   .saudacao h1{font-size:22px}
   .dia-grade{grid-template-columns:1fr}
 }
+
+/* ======================================================================
+   Acabamento visual: fundo em degradê, superfícies com profundidade
+   e barra superior com brilho. Só pintura, nenhuma mudança de estrutura.
+   Os três blocos abaixo repetem os mesmos seletores de tema do topo do
+   arquivo, para o degradê acompanhar claro, escuro e a escolha manual.
+   ====================================================================== */
+:root{
+  --fundo-1:rgba(25,231,215,.16); --fundo-2:rgba(34,110,170,.13);
+  --fundo-3:#F5F9FC; --fundo-4:#E9F0F6; --fundo-5:#E1EAF2;
+  --topo-1:#1B5D93; --topo-2:#226EAA; --topo-3:#2C83C4;
+  --vidro:rgba(255,255,255,.72);
+  --sombra-card:0 1px 1px rgba(21,32,43,.04),0 4px 10px rgba(21,32,43,.05),0 14px 30px rgba(21,32,43,.05);
+  --sombra-alta:0 2px 4px rgba(21,32,43,.06),0 12px 26px rgba(21,32,43,.10);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --fundo-1:rgba(25,231,215,.09); --fundo-2:rgba(88,165,220,.11);
+  --fundo-3:#101A22; --fundo-4:#0B131A; --fundo-5:#070D12;
+  --topo-1:#0C2234; --topo-2:#123349; --topo-3:#17425F;
+  --vidro:rgba(21,32,40,.72);
+  --sombra-card:0 1px 1px rgba(0,0,0,.4),0 4px 12px rgba(0,0,0,.32),0 16px 34px rgba(0,0,0,.28);
+  --sombra-alta:0 2px 6px rgba(0,0,0,.5),0 14px 30px rgba(0,0,0,.42);
+}}
+:root[data-theme="dark"]{
+  --fundo-1:rgba(25,231,215,.09); --fundo-2:rgba(88,165,220,.11);
+  --fundo-3:#101A22; --fundo-4:#0B131A; --fundo-5:#070D12;
+  --topo-1:#0C2234; --topo-2:#123349; --topo-3:#17425F;
+  --vidro:rgba(21,32,40,.72);
+  --sombra-card:0 1px 1px rgba(0,0,0,.4),0 4px 12px rgba(0,0,0,.32),0 16px 34px rgba(0,0,0,.28);
+  --sombra-alta:0 2px 6px rgba(0,0,0,.5),0 14px 30px rgba(0,0,0,.42);
+}
+
+body{
+  background:
+    radial-gradient(1180px 620px at 8% -6%, var(--fundo-1), transparent 58%),
+    radial-gradient(980px 700px at 100% -2%, var(--fundo-2), transparent 55%),
+    linear-gradient(180deg, var(--fundo-3) 0%, var(--fundo-4) 58%, var(--fundo-5) 100%);
+  background-attachment:fixed;
+}
+
+/* barra superior com degradê e um fio de luz embaixo */
+.topo{background:linear-gradient(103deg, var(--topo-1) 0%, var(--topo-2) 48%, var(--topo-3) 100%);
+  box-shadow:0 1px 0 rgba(255,255,255,.08) inset, 0 6px 22px rgba(10,30,48,.18)}
+.abas{background:transparent;backdrop-filter:saturate(1.1)}
+.aba{border-radius:9px 9px 0 0;transition:background .15s ease,color .15s ease}
+.aba:hover{background:rgba(255,255,255,.09)}
+.aba[aria-selected="true"]{background:rgba(255,255,255,.13)}
+
+/* superfícies com leve profundidade */
+.bloco{background:linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+  border-radius:14px;box-shadow:var(--sombra-card)}
+.tile{background:linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+  border-radius:14px;box-shadow:var(--sombra-card);
+  transition:transform .14s ease, box-shadow .14s ease}
+.tile:hover{transform:translateY(-2px);box-shadow:var(--sombra-alta)}
+.tile.destaque{border-color:color-mix(in srgb, var(--azul) 45%, var(--line))}
+.dia-cartao,.rel-escolha{border-radius:13px;box-shadow:var(--sombra-card);
+  background:linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%)}
+.dia-cartao.eu{background:linear-gradient(180deg,
+  color-mix(in srgb, var(--azul-fundo) 86%, var(--surface)) 0%, var(--azul-fundo) 100%)}
+.cartao-login{border-radius:20px}
+
+/* botões com volume */
+.btn-primario{background:linear-gradient(180deg,
+    color-mix(in srgb, var(--azul) 86%, #fff) 0%, var(--azul) 100%);
+  box-shadow:0 1px 1px rgba(255,255,255,.3) inset, 0 2px 8px rgba(34,110,170,.30);
+  transition:transform .12s ease, box-shadow .12s ease, filter .12s ease}
+.btn-primario:hover{filter:brightness(1.05);box-shadow:0 1px 1px rgba(255,255,255,.3) inset,
+  0 4px 14px rgba(34,110,170,.38)}
+.btn-primario:active{transform:translateY(1px)}
+.btn{transition:border-color .12s ease, background .12s ease}
+
+/* cabeçalho de tabela com um fundo discreto, para a leitura descansar */
+thead th{background:color-mix(in srgb, var(--surface-2) 70%, var(--azul-fundo));
+  position:sticky;top:0;z-index:1}
+tbody tr{transition:background .12s ease}
+tbody tr:hover td{background:color-mix(in srgb, var(--azul-fundo) 55%, transparent)}
+
+/* o relatório é documento impresso: fundo branco sempre, sem degradê */
+#relSaida{box-shadow:var(--sombra-card)}
+@media print{
+  body{background:#fff!important;background-image:none!important}
+  #relSaida{box-shadow:none!important}
+}
