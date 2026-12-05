@@ -7,14 +7,24 @@
       "**/.git/**",
       "**/node_modules/**",
       "regras-firestore.txt",
-      "README.md"
+      "README.md",
+      "**/*.bat",
+      "**/*.cmd",
+      "**/*.exe",
+      "**/*.ps1",
+      "**/*.sh",
+      "**/*.xlsx",
+      "**/*.zip"
     ],
     "cleanUrls": true,
     "headers": [
       {
         "source": "/@(index.html|app.js|styles.css)",
         "headers": [
-          { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, must-revalidate"
+          }
         ]
       }
     ]
