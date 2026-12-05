@@ -76,7 +76,6 @@
     <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção de dentistas</button>
     <button class="aba" role="tab" id="t-contratos" aria-selected="false">Contratos</button>
     <button class="aba" role="tab" id="t-precos" aria-selected="false">Tabela valores Radiologia Odontológica</button>
-    <button class="aba" role="tab" id="t-importar" aria-selected="false" hidden>Importar</button>
     <button class="aba" role="tab" id="t-config" aria-selected="false" hidden>Configurações</button>
   </div></nav>
 
@@ -523,6 +522,7 @@
         <button class="subaba" role="tab" id="s-equipe" aria-selected="false" hidden>Equipe</button>
         <button class="subaba" role="tab" id="s-fin" aria-selected="false" hidden>Financeiro</button>
         <button class="subaba" role="tab" id="s-rel" aria-selected="false" hidden>Relatórios</button>
+        <button class="subaba" role="tab" id="s-imp" aria-selected="false" hidden>Importar dados</button>
       </div>
       <section id="v-auditoria" hidden>
         <div class="secao-tit">
@@ -633,117 +633,176 @@
       <section id="v-rel" hidden>
         <div class="secao-tit">
           <h2>Relatórios</h2>
-          <p>Espaço reservado para os relatórios de gestão. Ainda sem conteúdo definido.</p>
+          <p>Fechamento mensal com a identidade da clínica, pronto para salvar em PDF. Escolha o mês, marque só o que precisa sair e gere.</p>
         </div>
+
         <div class="bloco">
+          <div class="bloco-topo"><h3>Monte o relatório</h3><span class="sub" id="relSub"></span></div>
           <div class="bloco-corpo">
-            <div class="vazio"><strong>Em construção</strong>Os relatórios serão montados aqui.</div>
+            <div class="linha-form">
+              <div class="campo"><label for="relMes">Mês de referência</label>
+                <select id="relMes"></select></div>
+              <div class="campo"><label for="relAno">Ano</label><select id="relAno"></select></div>
+              <div class="campo"><label for="relQuem">Assinado por</label>
+                <input id="relQuem" list="listaEquipe" placeholder="quem fechou o mês"></div>
+            </div>
+
+            <h4 class="rel-h4">O que entra no relatório</h4>
+            <div class="rel-escolhas" id="relEscolhas"></div>
+
+            <div class="linha-form" style="margin-top:14px">
+              <div class="campo" style="min-width:320px"><label for="relNota">Observação do mês, opcional</label>
+                <input id="relNota" placeholder="aparece abaixo do cabeçalho, em uma linha"></div>
+              <div class="campo" style="align-self:end">
+                <button class="btn-primario" id="relGerar">Gerar relatório</button></div>
+              <div class="campo" style="align-self:end">
+                <button class="btn" id="relPdf" disabled>Salvar em PDF</button></div>
+            </div>
+            <p class="pe" id="relDica" style="margin-top:10px">No Salvar em PDF, escolha Destino igual a Salvar como PDF na janela de impressão do navegador.</p>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Identidade da marca no relatório</h3>
+            <span class="sub">Preenchido uma vez, vale para todos os relatórios</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo" style="min-width:230px"><label for="mcNome">Nome no cabeçalho</label>
+                <input id="mcNome" placeholder="Altamed Odontologia"></div>
+              <div class="campo" style="min-width:230px"><label for="mcLinha">Linha de apoio</label>
+                <input id="mcLinha" placeholder="Radiologia Odontológica · Hospital Dia"></div>
+              <div class="campo"><label for="mcCor">Cor principal</label>
+                <input type="color" id="mcCor" value="#226EAA"></div>
+              <div class="campo"><label for="mcCor2">Cor de apoio</label>
+                <input type="color" id="mcCor2" value="#19E7D7"></div>
+              <div class="campo"><label for="mcFonte">Tipografia</label>
+                <select id="mcFonte">
+                  <option value="system">Padrão do sistema</option>
+                  <option value="serif">Serifada, mais formal</option>
+                  <option value="mono">Monoespaçada</option>
+                </select></div>
+            </div>
+            <div class="linha-form">
+              <div class="campo" style="min-width:260px"><label for="mcUnidade">Unidades e endereço</label>
+                <input id="mcUnidade" placeholder="São Joaquim da Barra · Guará"></div>
+              <div class="campo" style="min-width:230px"><label for="mcRt">Responsável técnico</label>
+                <input id="mcRt" placeholder="nome do responsável técnico"></div>
+              <div class="campo"><label for="mcCro">CRO</label>
+                <input id="mcCro" placeholder="CRO SP 000.000"></div>
+              <div class="campo" style="min-width:240px"><label for="mcLogo">Logo, arquivo PNG ou JPG</label>
+                <input type="file" id="mcLogo" accept="image/png,image/jpeg,image/svg+xml"></div>
+              <div class="campo" style="align-self:end"><button class="btn" id="mcSalvar">Salvar identidade</button></div>
+            </div>
+            <div id="mcPreview" class="rel-logo-preview"></div>
+            <p class="aviso-login" id="mcAviso" hidden>Só quem tem senha de gestão altera a identidade. Você pode gerar relatórios normalmente.</p>
+          </div>
+        </div>
+
+        <div id="relSaida" hidden></div>
+      </section>
+      <section id="v-importar" hidden>
+        <div class="secao-tit">
+          <h2>Importar dados</h2>
+          <p>Escolha o arquivo, confira o que foi lido e confirme. Nada é gravado antes da sua confirmação.</p>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Controlador de Agendamentos</h3>
+            <span class="sub">Uma aba por mês, com agendamentos e faltas de cada profissional</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impAgArq">Arquivo .xlsx</label>
+                <input type="file" id="impAgArq" accept=".xlsx,.xlsm,.xls"></div>
+              <div class="campo"><label for="impAgAno">Ano da planilha</label>
+                <input type="number" id="impAgAno" min="2020" max="2100" value="2026"></div>
+            </div>
+            <div id="impAgPreview"></div>
+            <div style="margin-top:12px"><button class="btn zerar" id="zerAg" data-rotulo="os agendamentos e as faltas lançadas" hidden>Selecionar todos e apagar</button></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Limpezas V+B</h3>
+            <span class="sub">Planilha com a aba Limpezas por família, gerada do cruzamento com o prontuário. Alimenta a aba Limpezas V+B</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impLiArq">Arquivo .xlsx</label>
+                <input type="file" id="impLiArq" accept=".xlsx,.xlsm,.xls"></div>
+              <div class="campo"><label for="impLiAno">Ano do direito</label>
+                <input type="number" id="impLiAno" min="2020" max="2100" value="2026"></div>
+            </div>
+            <div id="impLiPreview"></div>
+            <p class="pe" style="margin-top:14px" id="avisoLimZerar" hidden>Reimportar substitui os contratos pelo nome do titular e preserva as limpezas já marcadas. Para começar do zero, apague antes.</p>
+            <div style="margin-top:8px"><button class="btn zerar" id="limZerar" hidden>Selecionar todos e apagar</button></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Tabela de preços do NexUP</h3>
+            <span class="sub">Colunas PROD_CODIGO, PROD_DESCRICAO, GP_DESCRICAO, CO_DESCRICAO e PRODC_VALOR</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impPrArq">Arquivo .xlsx</label>
+                <input type="file" id="impPrArq" accept=".xlsx,.xlsm,.xls"></div>
+            </div>
+            <div id="impPrPreview"></div>
+            <div style="margin-top:12px"><button class="btn zerar" id="zerPr" data-rotulo="a tabela de preços" hidden>Selecionar todos e apagar</button></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Faltas, cancelamentos e abandono</h3>
+            <span class="sub">A planilha com as abas Para contatar e Faltas e cancelamentos. Alimenta a subaba Prospecção de perdidos, dentro de Pacientes.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impRcArq">Arquivo .xlsx</label>
+                <input type="file" id="impRcArq" accept=".xlsx,.xlsm,.xls"></div>
+              <div class="campo"><label for="impRcLimite">Trazer até quantos dias sem voltar</label>
+                <input type="number" id="impRcLimite" min="30" max="3650" value="180"></div>
+            </div>
+            <div id="impRcPreview"></div>
+            <div style="margin-top:12px"><button class="btn zerar" id="zerRc" data-rotulo="a fila de recuperação de perdidos" hidden>Selecionar todos e apagar</button></div>
+          </div>
+        </div>
+
+        <div class="bloco" id="blocoImpFin" hidden>
+          <div class="bloco-topo">
+            <h3>Contas a receber de pacientes</h3>
+            <span class="sub">A planilha com a aba Valores em aberto. Alimenta a aba Financeiro. Só quem tem acesso ao financeiro consegue importar.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impFiArq">Arquivo .xlsx</label>
+                <input type="file" id="impFiArq" accept=".xlsx,.xlsm,.xls"></div>
+            </div>
+            <div id="impFiPreview"></div>
+            <div style="margin-top:12px"><button class="btn zerar" id="zerFi" data-rotulo="as contas a receber" hidden>Selecionar todos e apagar</button></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Diretório ou prospecção de dentistas</h3>
+            <span class="sub">Vira a base da aba Prospecção de dentistas. Reconhece os dois formatos de planilha.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impLeArq">Arquivo .xlsx</label>
+                <input type="file" id="impLeArq" accept=".xlsx,.xlsm,.xls"></div>
+            </div>
+            <div id="impLePreview"></div>
+            <div style="margin-top:12px"><button class="btn zerar" id="zerLe" data-rotulo="os dentistas da prospecção" hidden>Selecionar todos e apagar</button></div>
           </div>
         </div>
       </section>
-    </section>
-    <section id="v-importar" hidden>
-      <div class="secao-tit">
-        <h2>Importar planilhas</h2>
-        <p>Escolha o arquivo, confira o que foi lido e confirme. Nada é gravado antes da sua confirmação.</p>
-      </div>
-
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Controlador de Agendamentos</h3>
-          <span class="sub">Uma aba por mês, com agendamentos e faltas de cada profissional</span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="impAgArq">Arquivo .xlsx</label>
-              <input type="file" id="impAgArq" accept=".xlsx,.xlsm,.xls"></div>
-            <div class="campo"><label for="impAgAno">Ano da planilha</label>
-              <input type="number" id="impAgAno" min="2020" max="2100" value="2026"></div>
-          </div>
-          <div id="impAgPreview"></div>
-          <div style="margin-top:12px"><button class="btn zerar" id="zerAg" data-rotulo="os agendamentos e as faltas lançadas" hidden>Selecionar todos e apagar</button></div>
-        </div>
-      </div>
-
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Limpezas V+B</h3>
-          <span class="sub">Planilha com a aba Limpezas por família, gerada do cruzamento com o prontuário. Alimenta a aba Limpezas V+B</span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="impLiArq">Arquivo .xlsx</label>
-              <input type="file" id="impLiArq" accept=".xlsx,.xlsm,.xls"></div>
-            <div class="campo"><label for="impLiAno">Ano do direito</label>
-              <input type="number" id="impLiAno" min="2020" max="2100" value="2026"></div>
-          </div>
-          <div id="impLiPreview"></div>
-          <p class="pe" style="margin-top:14px" id="avisoLimZerar" hidden>Reimportar substitui os contratos pelo nome do titular e preserva as limpezas já marcadas. Para começar do zero, apague antes.</p>
-          <div style="margin-top:8px"><button class="btn zerar" id="limZerar" hidden>Selecionar todos e apagar</button></div>
-        </div>
-      </div>
-
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Tabela de preços do NexUP</h3>
-          <span class="sub">Colunas PROD_CODIGO, PROD_DESCRICAO, GP_DESCRICAO, CO_DESCRICAO e PRODC_VALOR</span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="impPrArq">Arquivo .xlsx</label>
-              <input type="file" id="impPrArq" accept=".xlsx,.xlsm,.xls"></div>
-          </div>
-          <div id="impPrPreview"></div>
-          <div style="margin-top:12px"><button class="btn zerar" id="zerPr" data-rotulo="a tabela de preços" hidden>Selecionar todos e apagar</button></div>
-        </div>
-      </div>
-
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Faltas, cancelamentos e abandono</h3>
-          <span class="sub">A planilha com as abas Para contatar e Faltas e cancelamentos. Alimenta a subaba Prospecção de perdidos, dentro de Pacientes.</span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="impRcArq">Arquivo .xlsx</label>
-              <input type="file" id="impRcArq" accept=".xlsx,.xlsm,.xls"></div>
-            <div class="campo"><label for="impRcLimite">Trazer até quantos dias sem voltar</label>
-              <input type="number" id="impRcLimite" min="30" max="3650" value="180"></div>
-          </div>
-          <div id="impRcPreview"></div>
-          <div style="margin-top:12px"><button class="btn zerar" id="zerRc" data-rotulo="a fila de recuperação de perdidos" hidden>Selecionar todos e apagar</button></div>
-        </div>
-      </div>
-
-      <div class="bloco" id="blocoImpFin" hidden>
-        <div class="bloco-topo">
-          <h3>Contas a receber de pacientes</h3>
-          <span class="sub">A planilha com a aba Valores em aberto. Alimenta a aba Financeiro. Só quem tem acesso ao financeiro consegue importar.</span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="impFiArq">Arquivo .xlsx</label>
-              <input type="file" id="impFiArq" accept=".xlsx,.xlsm,.xls"></div>
-          </div>
-          <div id="impFiPreview"></div>
-          <div style="margin-top:12px"><button class="btn zerar" id="zerFi" data-rotulo="as contas a receber" hidden>Selecionar todos e apagar</button></div>
-        </div>
-      </div>
-
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Diretório ou prospecção de dentistas</h3>
-          <span class="sub">Vira a base da aba Prospecção de dentistas. Reconhece os dois formatos de planilha.</span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="impLeArq">Arquivo .xlsx</label>
-              <input type="file" id="impLeArq" accept=".xlsx,.xlsm,.xls"></div>
-          </div>
-          <div id="impLePreview"></div>
-          <div style="margin-top:12px"><button class="btn zerar" id="zerLe" data-rotulo="os dentistas da prospecção" hidden>Selecionar todos e apagar</button></div>
-        </div>
-      </div>
     </section>
   </main>
   <footer class="rodape">Altamed Odontologia · São Joaquim da Barra e Guará</footer>

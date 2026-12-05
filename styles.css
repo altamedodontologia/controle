@@ -350,3 +350,66 @@ td{font-size:14.5px}
 .subaba[aria-selected="true"]{color:var(--azul);border-bottom-color:var(--azul);font-weight:600}
 #v-config > section > .secao-tit h2{font-size:17px}
 #v-config > .secao-tit{margin-bottom:14px}
+
+/* ===== tela de relatórios ===== */
+.rel-h4{margin:18px 0 10px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.rel-escolhas{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px}
+.rel-escolha{display:flex;gap:10px;align-items:flex-start;padding:11px 13px;cursor:pointer;
+  border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.rel-escolha:hover{border-color:var(--azul)}
+.rel-escolha input{margin-top:2px;width:17px;height:17px;flex:none;accent-color:var(--azul)}
+.rel-escolha span{display:flex;flex-direction:column;gap:2px}
+.rel-escolha strong{font-size:13.5px;font-weight:600}
+.rel-escolha em{font-style:normal;font-size:11.5px;color:var(--muted);line-height:1.35}
+.rel-logo-preview{display:flex;align-items:center;gap:12px;margin-top:10px}
+.rel-logo-preview img{max-height:46px;max-width:190px;object-fit:contain}
+
+/* ===== o documento do relatório ===== */
+#relSaida{--r-cor:#226EAA;--r-cor2:#19E7D7;--r-fonte:system-ui,sans-serif;
+  background:#fff;color:#15202B;font-family:var(--r-fonte);
+  margin-top:20px;padding:26px 28px;border:1px solid var(--line);border-radius:14px}
+.r-cabeca{display:flex;align-items:center;gap:16px;padding-bottom:14px;
+  border-bottom:3px solid var(--r-cor)}
+.r-logo{max-height:52px;max-width:160px;object-fit:contain}
+.r-ident{display:flex;flex-direction:column;gap:1px}
+.r-ident strong{font-size:19px;color:var(--r-cor);letter-spacing:-.01em}
+.r-ident span{font-size:11.5px;color:#5A6B7A}
+.r-ref{margin-left:auto;text-align:right;display:flex;flex-direction:column}
+.r-ref span{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#5A6B7A}
+.r-ref strong{font-size:16px;color:#15202B}
+.r-obs{margin:14px 0 0;padding:10px 13px;border-left:3px solid var(--r-cor2);
+  background:#F4F6F8;font-size:12.5px;color:#36454F}
+.r-sec{margin-top:24px;break-inside:avoid}
+.r-sec h2{font-size:14px;letter-spacing:.05em;text-transform:uppercase;color:var(--r-cor);
+  margin:0 0 12px;padding-bottom:6px;border-bottom:1px solid #D8DEE4}
+.r-h3{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#5A6B7A;margin:16px 0 8px}
+.r-kpis{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.r-kpi{flex:1 1 150px;min-width:140px;border:1px solid #E1E7ED;border-left:3px solid var(--r-cor2);
+  border-radius:8px;padding:9px 12px;display:flex;flex-direction:column;gap:1px;background:#FBFCFD}
+.r-kpi-n{font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.r-kpi-r{font-size:11px;color:#5A6B7A}
+.r-kpi-p{font-size:10.5px;color:#8A99A6}
+.r-tab{width:100%;border-collapse:collapse;font-size:12px}
+.r-tab th{background:var(--r-cor);color:#fff;text-align:left;padding:6px 9px;font-size:10.5px;
+  letter-spacing:.04em;text-transform:uppercase;font-weight:600}
+.r-tab td{padding:6px 9px;border-bottom:1px solid #E8EDF1}
+.r-tab tbody tr:nth-child(even) td{background:#F7F9FB}
+.r-tab .r-n{text-align:right;white-space:nowrap}
+.r-vazio{font-size:12px;color:#8A99A6;font-style:italic;margin:4px 0}
+.r-nota{font-size:10.5px;color:#8A99A6;margin:6px 0 0}
+.r-rodape{margin-top:28px;padding-top:12px;border-top:1px solid #D8DEE4;
+  font-size:10.5px;color:#5A6B7A;display:flex;flex-direction:column;gap:2px}
+
+/* ===== impressão: só o relatório sai no papel ===== */
+@media print{
+  @page{size:A4;margin:12mm 11mm}
+  body *{visibility:hidden!important}
+  #relSaida,#relSaida *{visibility:visible!important}
+  #relSaida{position:absolute;left:0;top:0;width:100%;margin:0;padding:0;
+    border:0;border-radius:0;background:#fff}
+  .r-sec{break-inside:avoid;page-break-inside:avoid}
+  .r-tab{break-inside:auto}
+  .r-tab tr{break-inside:avoid;page-break-inside:avoid}
+  .r-tab thead{display:table-header-group}
+  .r-cabeca{position:running(topo)}
+}

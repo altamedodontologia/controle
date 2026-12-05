@@ -47,7 +47,8 @@ const estado = {
   lim: [], limCarregado: false,
   aud: [], audCarregado: false, equipeAdmin: false, gerencia: false,
   compromissos: [], agCarregado: false,
-  contatos: [], contatosCarregado: false
+  contatos: [], contatosCarregado: false,
+  marca: null, marcaCarregada: false
 };
 
 const $ = id => document.getElementById(id);
@@ -187,12 +188,11 @@ onAuthStateChanged(auth, async user => {
   }
   $("telaLogin").hidden = true; $("telaBloqueio").hidden = true; $("app").hidden = false;
   $("quem").textContent = (estado.nome || "").split(" ")[0];
-  $("t-importar").hidden = !(estado.admin || estado.financeiro);
   $("blocoNovoContrato").hidden = !estado.admin;
   estado.dono = estado.email === DONO;
   estado.equipeAdmin = podeEquipe();
   ligaPonte();
-  if (estado.dono) { estado.admin = true; estado.financeiro = true; $("t-importar").hidden = false; }
+  if (estado.dono) { estado.admin = true; estado.financeiro = true; }
   /* A aba Equipe aparece só para quem tem gestão, nunca para o nível de
      lançamento. Mas ver não é alterar: criar, mudar e remover usuários
      fica restrito às contas em GESTORES_EQUIPE, e para os demais a aba
@@ -201,8 +201,9 @@ onAuthStateChanged(auth, async user => {
   $("s-fin").hidden = !estado.financeiro;
   $("s-rel").hidden = !(estado.admin || estado.financeiro);
   $("s-aud").hidden = !estado.dono;
+  $("s-imp").hidden = !estado.dono;
   $("t-config").hidden = $("s-equipe").hidden && $("s-fin").hidden
-    && $("s-rel").hidden && $("s-aud").hidden;
+    && $("s-rel").hidden && $("s-aud").hidden && $("s-imp").hidden;
   if ($("blocoNovoUsuario")) $("blocoNovoUsuario").hidden = !estado.equipeAdmin;
   if ($("avisoEquipeLeitura")) $("avisoEquipeLeitura").hidden = estado.equipeAdmin;
 
@@ -231,7 +232,7 @@ function montaSeletores() {
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-pac","v-pac"],
   ["t-agenda","v-agenda"],["t-listas","v-listas"],
   ["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
-  ["t-importar","v-importar"],["t-config","v-config"]];
+  ["t-config","v-config"]];
 
 /* Duas abas guardam várias telas dentro de si. Pacientes junta tudo que é
    da pessoa e Configurações junta o que é de gestão. São subabas da mesma
@@ -240,8 +241,8 @@ const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-pac","v-pac"],
 const GRUPOS = {
   "v-pac": [["s-ficha", "v-ficha"], ["s-perdidos", "v-recup"],
             ["s-novos", "v-pacientes"], ["s-limp", "v-limpezas"]],
-  "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"],
-               ["s-fin", "v-fin"], ["s-rel", "v-rel"]],
+  "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
+               ["s-rel", "v-rel"], ["s-imp", "v-importar"]],
 };
 const grupoDoBotao = b => Object.keys(GRUPOS).find(g => GRUPOS[g].some(([x]) => x === b));
 function abreSub(b) {
@@ -648,6 +649,7 @@ function render() {
   if (emConfig && !$("v-equipe").hidden) renderEquipe();
   if (emConfig && !$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
   if (emConfig && !$("v-auditoria").hidden && estado.dono) { carregaAuditoria(); renderAuditoria(); }
+  if (emConfig && !$("v-rel").hidden) { carregaMarca(); montaSeletoresRel(); montaRelEscolhas(); }
 }
 
 /* ===================== início ===================== */
@@ -3374,6 +3376,330 @@ async function gravaFin(lista) {
     toast(e.code === "permission-denied" ? "Sem permissão para gravar no financeiro" : "Falhou ao gravar");
   }
 }
+
+/* ===================== relatórios =====================
+   O fechamento mensal sai daqui em PDF, pela impressão do próprio
+   navegador: é o caminho que não precisa de servidor, não depende de
+   biblioteca externa e respeita a identidade da clínica na hora de
+   imprimir. A identidade não vem escrita no código, vem de um registro
+   que a gestão preenche uma vez, para o relatório sair com o nome, as
+   cores, a tipografia e o responsável técnico oficiais. */
+const BLOCOS = [
+  ["atend",   "Atendimentos e faltas por profissional", "Do Resumo atendimentos mensal, com total do mês e comparação com o mês anterior.", () => true],
+  ["limp",    "Limpezas Vida Mais Benefícios",          "Quantos associados usaram o direito do ano, quem veio e não usou e quem nunca veio.", () => true],
+  ["perd",    "Prospecção de perdidos",                 "Fila de recuperação, o que já foi contatado e o que virou agendamento.", () => true],
+  ["novos",   "Prospecção de novos pacientes",          "Campanha em andamento, contatos feitos e retorno.", () => true],
+  ["dent",    "Prospecção de dentistas",                "Clínicas por cidade, último contato e quem está com retorno vencido.", () => true],
+  ["funil",   "Funil de pacientes",                     "Fichas por etapa, responsável e próximos passos vencidos.", () => true],
+  ["agenda",  "Agenda da equipe",                       "Compromissos, reuniões, folgas e férias lançados no mês.", () => true],
+  ["fin",     "Contas a receber",                       "Total em aberto, maiores débitos e procedimentos. Só sai para quem tem acesso ao financeiro.", () => estado.financeiro],
+];
+const FONTES = {
+  system: "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
+  serif:  "Georgia, 'Times New Roman', serif",
+  mono:   "ui-monospace, 'Cascadia Mono', Consolas, monospace",
+};
+const MARCA_PADRAO = { nome: "Altamed Odontologia", linha: "", cor: "#226EAA", cor2: "#19E7D7",
+  fonte: "system", unidade: "", rt: "", cro: "", logo: "" };
+
+async function carregaMarca() {
+  if (estado.marcaCarregada) return;
+  estado.marcaCarregada = true;
+  onSnapshot(doc(db, "config", "relatorio"), d => {
+    estado.marca = { ...MARCA_PADRAO, ...(d.exists() ? d.data() : {}) };
+    preencheMarca();
+  }, () => { estado.marca = { ...MARCA_PADRAO }; preencheMarca(); });
+}
+function preencheMarca() {
+  const m = estado.marca || MARCA_PADRAO;
+  const pares = [["mcNome","nome"],["mcLinha","linha"],["mcCor","cor"],["mcCor2","cor2"],
+    ["mcFonte","fonte"],["mcUnidade","unidade"],["mcRt","rt"],["mcCro","cro"]];
+  pares.forEach(([id, k]) => { const el = $(id); if (el && document.activeElement !== el) el.value = m[k] || MARCA_PADRAO[k] || ""; });
+  const pv = $("mcPreview");
+  if (pv) pv.innerHTML = m.logo
+    ? `<img src="${esc(m.logo)}" alt="Logo da clínica"><span class="pe">Logo salva. Escolher outro arquivo substitui.</span>`
+    : `<span class="pe">Sem logo. O cabeçalho sai só com o nome.</span>`;
+  const trava = !(estado.admin || estado.dono);
+  pares.forEach(([id]) => { const el = $(id); if (el) el.disabled = trava; });
+  if ($("mcLogo")) $("mcLogo").disabled = trava;
+  if ($("mcSalvar")) $("mcSalvar").hidden = trava;
+  if ($("mcAviso")) $("mcAviso").hidden = !trava;
+}
+function montaRelEscolhas() {
+  const cx = $("relEscolhas");
+  if (!cx || cx.dataset.pronto) { if (cx) atualizaEscolhas(); return; }
+  cx.dataset.pronto = "1";
+  cx.innerHTML = BLOCOS.map(([id, tit, pe]) =>
+    `<label class="rel-escolha" data-bloco="${id}"><input type="checkbox" id="rb-${id}" checked>` +
+    `<span><strong>${esc(tit)}</strong><em>${esc(pe)}</em></span></label>`).join("");
+  cx.querySelectorAll("input").forEach(i => i.onchange = contaEscolhas);
+  atualizaEscolhas();
+}
+function atualizaEscolhas() {
+  BLOCOS.forEach(([id, , , pode]) => {
+    const l = document.querySelector(`.rel-escolha[data-bloco="${id}"]`);
+    if (!l) return;
+    const ok = pode();
+    l.hidden = !ok;
+    if (!ok) $("rb-" + id).checked = false;
+  });
+  contaEscolhas();
+}
+function contaEscolhas() {
+  const n = BLOCOS.filter(([id, , , pode]) => pode() && $("rb-" + id)?.checked).length;
+  if ($("relSub")) $("relSub").textContent = n ? `${n} ${n === 1 ? "bloco marcado" : "blocos marcados"}` : "nenhum bloco marcado";
+  if ($("relGerar")) $("relGerar").disabled = !n;
+}
+function montaSeletoresRel() {
+  const sm = $("relMes"), sa = $("relAno");
+  if (!sm || sm.dataset.pronto) return;
+  sm.dataset.pronto = "1";
+  const ref = new Date(); ref.setDate(1); ref.setMonth(ref.getMonth() - 1);
+  MESES.forEach((m, i) => sm.add(new Option(m, i + 1)));
+  const an = new Date().getFullYear();
+  for (let a = an - 3; a <= an + 1; a++) sa.add(new Option(a, a));
+  sm.value = ref.getMonth() + 1; sa.value = ref.getFullYear();
+  if ($("relQuem") && !$("relQuem").value) $("relQuem").value = estado.nome || "";
+}
+function carregaTudoDoRelatorio() {
+  carregaLimpezas(); carregaRecup(); carregaPacientes(); carregaLeads();
+  carregaContatos(); carregaAgenda();
+  if (estado.financeiro) carregaFin();
+}
+
+/* ---- montagem do documento ---- */
+const n0 = n => (n || 0).toLocaleString("pt-BR");
+const relPct = (a, b) => b ? Math.round(100 * a / b) + "%" : "—";
+function relKpis(lista) {
+  return `<div class="r-kpis">` + lista.map(([rot, val, pe]) =>
+    `<div class="r-kpi"><span class="r-kpi-n">${esc(String(val))}</span>` +
+    `<span class="r-kpi-r">${esc(rot)}</span>` +
+    (pe ? `<span class="r-kpi-p">${esc(pe)}</span>` : "") + `</div>`).join("") + `</div>`;
+}
+function relTabela(cols, linhas, nota) {
+  if (!linhas.length) return `<p class="r-vazio">Sem registros no período.</p>`;
+  return `<table class="r-tab"><thead><tr>` +
+    cols.map((c, i) => `<th${i ? ' class="r-n"' : ""}>${esc(c)}</th>`).join("") +
+    `</tr></thead><tbody>` +
+    linhas.map(l => `<tr>` + l.map((v, i) =>
+      `<td${i ? ' class="r-n"' : ""}>${esc(String(v))}</td>`).join("") + `</tr>`).join("") +
+    `</tbody></table>` + (nota ? `<p class="r-nota">${esc(nota)}</p>` : "");
+}
+function secao(tit, corpo) { return `<section class="r-sec"><h2>${esc(tit)}</h2>${corpo}</section>`; }
+
+function blocoAtend(ano, mes) {
+  const t = totalMes(ano, mes);
+  const pm = mes === 1 ? { a: ano - 1, m: 12 } : { a: ano, m: mes - 1 };
+  const ant = totalMes(pm.a, pm.m);
+  const dm = dadosDoMes(ano, mes);
+  const linhas = estado.profs.filter(p => !ehOculto(p.nome)).map(p => {
+    let a = 0, f = 0;
+    Object.values(dm[p.id] || {}).forEach(v => { a += +v.a || 0; f += +v.f || 0; });
+    return [p.nome, n0(a), n0(f), relPct(f, a + f)];
+  }).filter(l => l[1] !== "0" || l[2] !== "0")
+    .sort((x, y) => (+String(y[1]).replace(/\D/g, "")) - (+String(x[1]).replace(/\D/g, "")));
+  const dif = t.a - ant.a;
+  return secao("Atendimentos e faltas por profissional",
+    relKpis([
+      ["Atendimentos", n0(t.a), (dif >= 0 ? "+" : "") + n0(dif) + " sobre o mês anterior"],
+      ["Faltas", n0(t.f), relPct(t.f, t.a + t.f) + " do total agendado"],
+      ["Profissionais com movimento", n0(linhas.length)],
+    ]) +
+    relTabela(["Profissional", "Atendimentos", "Faltas", "Taxa de falta"], linhas));
+}
+function blocoLimp(ano) {
+  let vidas = 0, fez = 0, veioNaoFez = 0, naoVeio = 0;
+  const porPlano = {};
+  (estado.lim || []).forEach(c => (c.membros || []).forEach(m => {
+    vidas++;
+    const temp = !!(m.limpezas || {})[ano];
+    if (temp) fez++; else if (m.veio) veioNaoFez++; else naoVeio++;
+    const k = c.plano || "sem plano";
+    const g = porPlano[k] || (porPlano[k] = { v: 0, f: 0 });
+    g.v++; if (temp) g.f++;
+  }));
+  const linhas = Object.entries(porPlano).sort((a, b) => b[1].v - a[1].v)
+    .map(([k, g]) => [k, n0(g.v), n0(g.f), relPct(g.f, g.v)]);
+  return secao(`Limpezas Vida Mais Benefícios, direito de ${ano}`,
+    relKpis([
+      ["Vidas ativas", n0(vidas)],
+      ["Usaram a limpeza", n0(fez), relPct(fez, vidas) + " das vidas"],
+      ["Vieram e não usaram", n0(veioNaoFez), "prioridade de contato"],
+      ["Nunca vieram", n0(naoVeio)],
+    ]) +
+    relTabela(["Plano", "Vidas", "Fizeram", "Aproveitamento"], linhas));
+}
+function blocoPerd() {
+  const r = estado.recup || [];
+  const fila = r.filter(x => !RESOLVIDO.has(x.status || "pendente"));
+  const trabalhados = r.filter(x => (x.status || "pendente") !== "pendente");
+  const agendados = r.filter(x => x.status === "agendado");
+  const porStatus = {};
+  r.forEach(x => { const k = (x.status || "pendente"); porStatus[k] = (porStatus[k] || 0) + 1; });
+  const linhas = Object.entries(porStatus).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => [(SITR[k]?.[0] || k), n0(v), relPct(v, r.length)]);
+  return secao("Prospecção de perdidos",
+    relKpis([
+      ["Na fila", n0(fila.length)],
+      ["Já contatados", n0(trabalhados.length)],
+      ["Voltaram a agendar", n0(agendados.length)],
+      ["Taxa de recuperação", relPct(agendados.length, trabalhados.length)],
+    ]) +
+    relTabela(["Situação", "Pessoas", "Do total"], linhas));
+}
+function blocoNovos(mesIso) {
+  const l = estado.pacientes || [];
+  const noMes = l.filter(x => String(x.criadoEm || "").slice(0, 7) === mesIso);
+  const fechou = l.filter(x => x.situacao === "fechou").length;
+  const desfecho = l.filter(x => ["fechou", "naoquis", "semretorno"].includes(x.situacao)).length;
+  const porOrigem = {};
+  l.forEach(x => { const k = x.origem || "sem origem"; porOrigem[k] = (porOrigem[k] || 0) + 1; });
+  const linhas = Object.entries(porOrigem).sort((a, b) => b[1] - a[1]).slice(0, 12)
+    .map(([k, v]) => [k, n0(v), relPct(v, l.length)]);
+  return secao("Prospecção de novos pacientes",
+    relKpis([
+      ["Leads no mês", n0(noMes.length)],
+      ["Base total", n0(l.length)],
+      ["Viraram pacientes", n0(fechou)],
+      ["Taxa de conversão", relPct(fechou, desfecho)],
+    ]) +
+    relTabela(["Como chegou", "Leads", "Do total"], linhas));
+}
+function blocoDent() {
+  const l = (estado.leads || []).filter(x => (x.situacao || "novo") !== "nao");
+  const hoje = new Date().toISOString().slice(0, 10);
+  const vencidos = l.filter(x => { const p = proximoContato(x); return p && p < hoje; });
+  const semContato = l.filter(x => !ultimoContato(x));
+  const porCidade = {};
+  l.forEach(x => { const k = x.cidade || "sem cidade"; const g = porCidade[k] || (porCidade[k] = { n: 0, c: 0 });
+    g.n++; if (ultimoContato(x)) g.c++; });
+  const linhas = Object.entries(porCidade)
+    .sort((a, b) => posCidade(a[0]) - posCidade(b[0]) || b[1].n - a[1].n)
+    .map(([k, g]) => [k, n0(g.n), n0(g.c), relPct(g.c, g.n)]);
+  return secao("Prospecção de dentistas",
+    relKpis([
+      ["Clínicas na base", n0(l.length)],
+      ["Nunca contatadas", n0(semContato.length)],
+      ["Retorno vencido", n0(vencidos.length), "fora do prazo da rotina"],
+    ]) +
+    relTabela(["Cidade", "Clínicas", "Já contatadas", "Cobertura"], linhas));
+}
+function blocoFunil() {
+  const f = estado.contatos || [];
+  const hoje = new Date().toISOString().slice(0, 10);
+  const vencidos = f.filter(x => x.passoData && x.passoData < hoje &&
+    !["perdido", "concluido"].includes(x.etapa));
+  const linhas = ETAPAS.map(([k, rot]) => {
+    const n = f.filter(x => (x.etapa || "novo") === k).length;
+    return n ? [rot, n0(n), relPct(n, f.length)] : null;
+  }).filter(Boolean);
+  const porResp = {};
+  f.forEach(x => { const k = x.responsavel || "sem responsável"; porResp[k] = (porResp[k] || 0) + 1; });
+  const resp = Object.entries(porResp).sort((a, b) => b[1] - a[1]).slice(0, 10)
+    .map(([k, v]) => [k, n0(v)]);
+  return secao("Funil de pacientes",
+    relKpis([
+      ["Fichas abertas", n0(f.length)],
+      ["Em tratamento ou concluído", n0(f.filter(x => ["fechado", "concluido"].includes(x.etapa)).length)],
+      ["Próximo passo vencido", n0(vencidos.length)],
+    ]) +
+    relTabela(["Etapa", "Fichas", "Do total"], linhas) +
+    `<h3 class="r-h3">Por responsável</h3>` + relTabela(["Responsável", "Fichas"], resp));
+}
+function blocoAgenda(mesIso) {
+  const itens = (estado.compromissos || []).filter(c => String(c.data).slice(0, 7) === mesIso);
+  const porTipo = {};
+  itens.forEach(c => { const k = TIPOAG[c.tipo]?.[0] || "Outro"; porTipo[k] = (porTipo[k] || 0) + 1; });
+  const linhas = itens.sort((a, b) => String(a.data).localeCompare(String(b.data)))
+    .slice(0, 30).map(c => [dataBr(c.data), c.titulo, TIPOAG[c.tipo]?.[0] || "Outro", c.quem || "Equipe toda"]);
+  return secao("Agenda da equipe",
+    relKpis(Object.entries(porTipo).map(([k, v]) => [k, n0(v)]).slice(0, 5)) +
+    relTabela(["Data", "Compromisso", "Tipo", "De quem"], linhas,
+      itens.length > 30 ? `Mostrando os 30 primeiros de ${itens.length}.` : ""));
+}
+function blocoFin() {
+  const f = (estado.fin || []).filter(x => !ehOculto(x.prof || ""));
+  const total = f.reduce((s, x) => s + (+x.valor || 0), 0);
+  const maiores = f.slice().sort((a, b) => (+b.valor || 0) - (+a.valor || 0)).slice(0, 12)
+    .map(x => [x.nome, brl2(+x.valor || 0), String(x.procedimentos || "").slice(0, 70)]);
+  return secao("Contas a receber",
+    relKpis([
+      ["Pacientes com débito", n0(f.length)],
+      ["Total em aberto", brl2(total)],
+      ["Débito médio", f.length ? brl2(total / f.length) : "—"],
+    ]) +
+    `<h3 class="r-h3">Maiores débitos</h3>` +
+    relTabela(["Paciente", "Em aberto", "Procedimentos"], maiores,
+      f.length > 12 ? `Mostrando os 12 maiores de ${f.length} pacientes.` : ""));
+}
+
+function geraRelatorio() {
+  const ano = +$("relAno").value, mes = +$("relMes").value;
+  const mesIso = `${ano}-${String(mes).padStart(2, "0")}`;
+  const m = estado.marca || MARCA_PADRAO;
+  const marcados = BLOCOS.filter(([id, , , pode]) => pode() && $("rb-" + id)?.checked).map(([id]) => id);
+  const feito = {
+    atend: () => blocoAtend(ano, mes), limp: () => blocoLimp(ano), perd: blocoPerd,
+    novos: () => blocoNovos(mesIso), dent: blocoDent, funil: blocoFunil,
+    agenda: () => blocoAgenda(mesIso), fin: blocoFin,
+  };
+  let corpo = "";
+  marcados.forEach(id => { try { corpo += feito[id](); } catch (e) {
+    corpo += secao(BLOCOS.find(b => b[0] === id)[1], `<p class="r-vazio">Não consegui montar este bloco.</p>`); } });
+
+  const emissao = new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  const saida = $("relSaida");
+  saida.hidden = false;
+  saida.style.setProperty("--r-cor", m.cor || MARCA_PADRAO.cor);
+  saida.style.setProperty("--r-cor2", m.cor2 || MARCA_PADRAO.cor2);
+  saida.style.setProperty("--r-fonte", FONTES[m.fonte] || FONTES.system);
+  saida.innerHTML =
+    `<header class="r-cabeca">` +
+      (m.logo ? `<img class="r-logo" src="${esc(m.logo)}" alt="">` : "") +
+      `<div class="r-ident"><strong>${esc(m.nome || MARCA_PADRAO.nome)}</strong>` +
+      (m.linha ? `<span>${esc(m.linha)}</span>` : "") +
+      (m.unidade ? `<span>${esc(m.unidade)}</span>` : "") + `</div>` +
+      `<div class="r-ref"><span>Fechamento mensal</span><strong>${MESES[mes - 1]} de ${ano}</strong></div>` +
+    `</header>` +
+    ($("relNota").value.trim() ? `<p class="r-obs">${esc($("relNota").value.trim())}</p>` : "") +
+    corpo +
+    `<footer class="r-rodape">` +
+      `<div>Documento interno de gestão, emitido em ${esc(emissao)}` +
+      ($("relQuem").value.trim() ? ` por ${esc($("relQuem").value.trim())}` : "") + `.</div>` +
+      (m.rt || m.cro ? `<div>Responsável técnico: ${esc(m.rt)}${m.cro ? " · " + esc(m.cro) : ""}</div>` : "") +
+      `<div>Contém dados de pacientes. Circulação restrita à equipe da clínica.</div>` +
+    `</footer>`;
+  $("relPdf").disabled = false;
+  saida.scrollIntoView({ behavior: "smooth", block: "start" });
+  toast(`Relatório de ${MESES[mes - 1].toLowerCase()} montado`);
+}
+
+$("relGerar") && ($("relGerar").onclick = () => { carregaTudoDoRelatorio(); geraRelatorio(); });
+$("relPdf") && ($("relPdf").onclick = () => window.print());
+["relMes", "relAno"].forEach(id => { const el = $(id); if (el) el.onchange = () => {
+  $("relPdf").disabled = true; $("relSaida").hidden = true; }; });
+
+$("mcLogo") && ($("mcLogo").onchange = () => {
+  const f = $("mcLogo").files?.[0];
+  if (!f) return;
+  if (f.size > 180 * 1024) { toast("A logo precisa ter menos de 180 KB"); $("mcLogo").value = ""; return; }
+  const fr = new FileReader();
+  fr.onload = () => { estado.marca = { ...(estado.marca || MARCA_PADRAO), logo: fr.result }; preencheMarca();
+    toast("Logo carregada. Clique em Salvar identidade"); };
+  fr.readAsDataURL(f);
+});
+$("mcSalvar") && ($("mcSalvar").onclick = async () => {
+  if (!(estado.admin || estado.dono)) { toast("Sem permissão"); return; }
+  const dados = { nome: $("mcNome").value.trim() || MARCA_PADRAO.nome, linha: $("mcLinha").value.trim(),
+    cor: $("mcCor").value, cor2: $("mcCor2").value, fonte: $("mcFonte").value,
+    unidade: $("mcUnidade").value.trim(), rt: $("mcRt").value.trim(), cro: $("mcCro").value.trim(),
+    logo: (estado.marca || {}).logo || "", por: estado.email, em: new Date().toISOString() };
+  try {
+    await setDoc(doc(db, "config", "relatorio"), dados);
+    registra("Alterou a identidade dos relatórios", dados.nome, "");
+    toast("Identidade salva");
+  } catch (e) { toast("Não consegui salvar"); }
+});
 
 /* ===================== ponte de sincronização =====================
    O sistema roda inteiro no navegador e por isso não consegue falar
