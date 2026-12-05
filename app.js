@@ -440,7 +440,9 @@ function renderListas() {
         `<td><select data-sid="${esc(x.id)}" aria-label="Situação">` +
         Object.keys(SIT).map(k => `<option value="${k}"${k === x.status ? " selected" : ""}>${SIT[k][0]}</option>`).join("") +
         `</select></td><td style="white-space:normal;max-width:300px">${esc(x.obs || "")}</td>` +
-        `<td>${esc((x.porNome || x.por || "—").split(" ")[0])}<br><span class="pill neutro">${esc(dataCurta(x.em))}</span></td>` +
+        `<td style="white-space:normal;max-width:200px"><div class="nome-prof" style="font-size:12.5px">` +
+        `${esc(x.porNome || x.por || "—")}</div>` +
+        `<span class="pill neutro">${esc(dataCurta(x.em))}</span></td>` +
         `<td>${estado.admin ? `<button class="btn-icone" data-del="${esc(x.id)}">Remover</button>` : ""}</td></tr>`;
     }).join("") + `</tbody>`;
 }
