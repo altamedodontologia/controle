@@ -3408,23 +3408,16 @@ function renderDiaDeHoje() {
   const cx = $("diaGrade");
   if (!cx) return;
   const hoje = new Date().toISOString().slice(0, 10);
-  const doDia = (estado.compromissos || []).filter(c =>
-    c.data === hoje || (c.ate && c.data <= hoje && c.ate >= hoje));
+  const noDia = c => c.data === hoje || (c.ate && c.data <= hoje && c.ate >= hoje);
 
-  /* uma coluna por pessoa da equipe, começando por quem está logado,
-     mais uma coluna para o que é da equipe toda */
-  const pessoas = [...new Set([
-    ...(estado.acesso || []).map(a => a.nome).filter(Boolean),
-    ...doDia.map(c => c.quem).filter(Boolean),
-  ])].sort((a, b) => {
-    const eu = normaliza(estado.nome);
-    if (normaliza(a) === eu) return -1;
-    if (normaliza(b) === eu) return 1;
-    return a.localeCompare(b, "pt-BR");
-  });
-  const geral = doDia.filter(c => !String(c.quem || "").trim());
+  /* Compromisso de pessoa é da pessoa. No painel cada um vê só o que é
+     dele, qualquer que seja o nível de senha, mais o que foi lançado
+     para a equipe toda, que é de todos por definição. */
+  const souEu = c => normaliza(c.quem) === normaliza(estado.nome);
+  const meus = (estado.compromissos || []).filter(c => noDia(c) && souEu(c));
+  const geral = (estado.compromissos || []).filter(c => noDia(c) && !String(c.quem || "").trim());
 
-  const cartao = (titulo, itens, destaque, pe) =>
+  const cartao = (titulo, itens, destaque, pe, vazio) =>
     `<div class="dia-cartao${destaque ? " eu" : ""}">` +
     `<div class="dia-nome">${esc(titulo)}${pe ? `<span>${esc(pe)}</span>` : ""}</div>` +
     (itens.length
@@ -3435,20 +3428,17 @@ function renderDiaDeHoje() {
           `<span>${esc(c.titulo)}` +
           (c.ate && c.ate !== c.data ? ` <i>até ${esc(dataBr(c.ate))}</i>` : "") +
           `</span></li>`).join("") + `</ul>`
-      : `<p class="dia-livre">Sem compromisso lançado para hoje.</p>`) +
+      : `<p class="dia-livre">${esc(vazio)}</p>`) +
     `</div>`;
 
-  let html = "";
-  if (geral.length) html += cartao("Equipe toda", geral, false, "compromisso de todos");
-  pessoas.forEach(n => {
-    const meus = doDia.filter(c => c.quem === n);
-    const sou = normaliza(n) === normaliza(estado.nome);
-    html += cartao(n, meus, sou, sou ? "você" : "");
-  });
-  cx.innerHTML = html || `<p class="dia-livre">Ninguém cadastrado na equipe ainda.</p>`;
+  cx.innerHTML =
+    cartao(estado.nome || "Você", meus, true, "seus compromissos",
+      "Você não tem compromisso lançado para hoje.") +
+    cartao("Equipe toda", geral, false, "vale para todos",
+      "Nenhum compromisso da equipe para hoje.");
 
   const vencidos = itensDoSistema().filter(i => i.atraso > 0).length;
-  const n = doDia.length;
+  const n = meus.length + geral.length;
   $("diaSub").innerHTML = (n ? `${n} ${n === 1 ? "compromisso hoje" : "compromissos hoje"}` : "nenhum compromisso hoje") +
     (vencidos ? ` · <span class="pill crit">${vencidos} ${vencidos === 1 ? "retorno de prospecção vencido" : "retornos de prospecção vencidos"}</span>` : "");
 }
