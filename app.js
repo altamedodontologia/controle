@@ -68,6 +68,10 @@ function provedorGoogle() {
 }
 
 const CHAVE_RED = "altamed:voltando-do-google";
+/* A persistência é definida na carga da página, nunca dentro do clique.
+   Qualquer await antes de abrir a janela do Google encerra o gesto do toque,
+   e o Safari do iPhone bloqueia a janela. Foi o que derrubou o login no celular. */
+setPersistence(auth, browserLocalPersistence).catch(() => {});
 
 $("btnEntrar").onclick = async () => {
   $("avisoLogin").hidden = true;
@@ -79,14 +83,14 @@ $("btnEntrar").onclick = async () => {
     return;
   }
   const btn = $("btnEntrar");
+  /* A janela do Google precisa abrir no mesmo instante do toque. Nada de await
+     antes desta linha. O redirect fica como último recurso: no Safari do iPhone
+     e no Chrome do Android com cookies de terceiros bloqueados ele volta para cá
+     sem sessão, porque o endereço do sistema e o authDomain são domínios diferentes. */
+  const indo = signInWithPopup(auth, provedorGoogle());
   btn.disabled = true;
-  try { await setPersistence(auth, browserLocalPersistence); } catch (e) {}
-  /* A janela do Google funciona no celular e no computador. O redirect só entra
-     como último recurso: no Safari do iPhone e no Chrome do Android com cookies
-     de terceiros bloqueados ele volta para cá sem sessão, porque o endereço do
-     sistema e o authDomain do Firebase são domínios diferentes. */
   try {
-    await signInWithPopup(auth, provedorGoogle());
+    await indo;
     return;
   } catch (e) {
     const cod = e && e.code || "";
@@ -112,10 +116,11 @@ getRedirectResult(auth).then(res => {
   try { voltando = sessionStorage.getItem(CHAVE_RED); sessionStorage.removeItem(CHAVE_RED); } catch (e) {}
   if (res && res.user) return;
   if (!voltando) return;
-  $("avisoLogin").innerHTML = "Você entrou no Google, mas este navegador não guardou a sessão " +
-    "e o sistema voltou para a tela de login. Toque em <strong>Entrar com o Google</strong> " +
-    "mais uma vez: agora ele abre em uma aba do Google e volta logado. " +
-    "Se insistir em voltar para cá, libere os cookies para google.com nas configurações do navegador.";
+  $("avisoLogin").innerHTML = "O login precisa abrir em uma janela do Google, e este navegador " +
+    "bloqueou a janela. No iPhone, abra <strong>Ajustes</strong>, depois <strong>Safari</strong>, " +
+    "e desligue <strong>Bloquear Pop-ups</strong>. No Android, abra o menu do Chrome, " +
+    "<strong>Configurações do site</strong>, e libere <strong>Pop-ups e redirecionamentos</strong>. " +
+    "Depois volte aqui e toque em Entrar com a conta Google.";
   $("avisoLogin").hidden = false;
   $("btnEntrar").disabled = false;
 }).catch(e => {
