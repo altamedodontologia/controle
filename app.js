@@ -1355,6 +1355,43 @@ const SITUACOES = {
 };
 const ORDEM_SIT = ["novo", "contatado", "sim", "parceiro", "nao"];
 
+/* ---- prospecção: ordem das cidades e cadência de contato ----
+   A gestão trabalha Guará primeiro, depois Orlândia, depois São Joaquim
+   da Barra. O resto vem no fim, em ordem alfabética. */
+const ORDEM_CIDADE = ["GUARA", "ORLANDIA", "SAO JOAQUIM DA BARRA"];
+const posCidade = c => {
+  const i = ORDEM_CIDADE.indexOf(normaliza(c).trim());
+  return i < 0 ? ORDEM_CIDADE.length : i;
+};
+/* o contato se repete a cada 7 ou 15 dias, conforme o cadastro */
+const CADENCIA = { 7: "Semanal", 15: "Quinzenal", 30: "Mensal", 0: "Sem rotina" };
+const cadenciaDe = l => (l.cadencia === 0 || l.cadencia) ? +l.cadencia : 15;
+function ultimoContato(l) {
+  const h = l.historico || [];
+  if (!h.length) return null;
+  /* a data é a que a funcionária digitou, não a do clique */
+  return h.reduce((a, b) => (String(b.data || b.em) > String(a.data || a.em) ? b : a));
+}
+function diasDoUltimo(l) {
+  const u = ultimoContato(l);
+  if (!u) return null;
+  const d = new Date(String(u.data || u.em).slice(0, 10) + "T12:00:00");
+  return Math.floor((Date.now() - d.getTime()) / 86400000);
+}
+function proximoContato(l) {
+  const cad = cadenciaDe(l);
+  const u = ultimoContato(l);
+  if (!cad || !u) return null;
+  const d = new Date(String(u.data || u.em).slice(0, 10) + "T12:00:00");
+  d.setDate(d.getDate() + cad);
+  return d.toISOString().slice(0, 10);
+}
+function atrasoContato(l) {
+  const p = proximoContato(l);
+  if (!p) return cadenciaDe(l) && !(l.historico || []).length ? 9999 : null;
+  return Math.floor((Date.now() - new Date(p + "T12:00:00").getTime()) / 86400000);
+}
+
 async function carregaLeads() {
   if (estado.leadsCarregado) return;
   estado.leadsCarregado = true;
@@ -1381,10 +1418,18 @@ function renderCrmTiles() {
   estado.leads.forEach(l => { cont[l.situacao || "novo"] = (cont[l.situacao || "novo"] || 0) + 1; });
   const trabalhados = estado.leads.length - cont.novo;
   const conv = trabalhados > 0 ? (100 * (cont.sim + cont.parceiro) / trabalhados) : 0;
+  const ativos = estado.leads.filter(l => (l.situacao || "novo") !== "nao");
+  const vencidos = ativos.filter(l => { const a = atrasoContato(l); return a !== null && a > 0; }).length;
+  const hoje = new Date().toISOString().slice(0, 10);
+  const semana = ativos.filter(l => {
+    const u = ultimoContato(l);
+    return u && (Date.now() - new Date(String(u.data || u.em).slice(0, 10) + "T12:00:00")) / 86400000 <= 7;
+  }).length;
   $("crmTiles").innerHTML =
     tile("Na base", estado.leads.length || "—", "", "destaque") +
-    tile("A contatar", cont.novo || "—", "ainda sem nenhum contato") +
-    tile("Contatados", trabalhados || "—", "já receberam abordagem") +
+    tile("Contato vencido", vencidos || "—", "passou da data de retornar", "", vencidos ? "crit" : "ok") +
+    tile("Contatados na semana", semana || "—", "nos últimos 7 dias", "", semana ? "ok" : "") +
+    tile("A contatar", cont.novo || "—", "nunca receberam abordagem") +
     tile("Responderam sim", (cont.sim + cont.parceiro) || "—",
          trabalhados ? conv.toFixed(0) + "% de conversão" : "", "", conv >= 20 ? "ok" : "") +
     tile("Parceiros ativos", cont.parceiro || "—", "enviando pacientes");
@@ -1405,31 +1450,59 @@ function renderCrm() {
   if (q) itens = itens.filter(l =>
     normaliza(l.clinica).includes(q) || normaliza(l.dentista).includes(q) ||
     String(l.telefone || "").replace(/\D/g, "").includes(q.replace(/\D/g, "")) && q.replace(/\D/g, ""));
+  /* cidade na ordem de trabalho da gestão; dentro da cidade, quem está
+     com o contato mais vencido aparece primeiro */
   itens.sort((a, b) =>
-    ORDEM_SIT.indexOf(a.situacao || "novo") - ORDEM_SIT.indexOf(b.situacao || "novo") ||
+    posCidade(a.cidade) - posCidade(b.cidade) ||
+    String(a.cidade || "").localeCompare(String(b.cidade || ""), "pt-BR") ||
+    (atrasoContato(b) ?? -1e9) - (atrasoContato(a) ?? -1e9) ||
     String(a.clinica || a.dentista).localeCompare(String(b.clinica || b.dentista), "pt-BR"));
   if (!itens.length) {
     t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada encontrado</strong>` +
       `Ajuste a busca ou limpe os filtros.</div></td></tr></tbody>`;
     return;
   }
+  let cidAnt = null;
   t.innerHTML = `<thead><tr><th>Clínica e dentista</th><th>Cidade</th><th>Telefone</th><th>Situação</th>` +
-    `<th>Último contato</th><th>Registrar</th></tr></thead><tbody>` +
+    `<th>Rotina</th><th>Último contato</th><th>Próximo contato</th>` +
+    `<th class="n">Contatos</th><th></th></tr></thead><tbody>` +
     itens.slice(0, 400).map(l => {
       const h = (l.historico || []);
-      const ult = h.length ? h[h.length - 1] : null;
+      const ult = ultimoContato(l);
       const sit = l.situacao || "novo";
-      return `<tr><td style="white-space:normal;max-width:300px">` +
+      const cad = cadenciaDe(l);
+      const prox = proximoContato(l);
+      const atr = atrasoContato(l);
+      const vencido = atr !== null && atr > 0;
+      const dias = diasDoUltimo(l);
+      const novaCid = normaliza(l.cidade) !== cidAnt; cidAnt = normaliza(l.cidade);
+      const zap = linkZap(l.telefone);
+      return `<tr>${novaCid ? ' ' : ''}<td style="white-space:normal;max-width:250px">` +
         `<div class="nome-prof">${esc(l.clinica || l.dentista || "—")}</div>` +
         (l.clinica && l.dentista ? `<div class="pe" style="color:var(--muted);font-size:12px">${esc(l.dentista)}</div>` : "") +
-        `</td><td>${esc(l.cidade || "—")}</td><td>${esc(l.telefone || "—")}</td>` +
+        `</td><td>${esc(l.cidade || "—")}</td>` +
+        `<td>${esc(l.telefone || "—")}` +
+        (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a></div>` : "") + `</td>` +
         `<td><select data-lsit="${esc(l.id)}" aria-label="Situação">` +
         ORDEM_SIT.map(k => `<option value="${k}"${k === sit ? " selected" : ""}>${SITUACOES[k][0]}</option>`).join("") +
         `</select></td>` +
-        `<td>${ult ? `<span class="pill neutro">${esc(dataCurta(ult.em))}</span> ${esc((ult.porNome || "").split(" ")[0])}` +
-          (ult.nota ? `<div class="pe" style="font-size:12px;max-width:220px;white-space:normal">${esc(ult.nota)}</div>` : "")
-          : '<span class="pill neutro">nunca</span>'}</td>` +
-        `<td><button class="btn-icone" data-lcont="${esc(l.id)}">Anotar contato</button></td></tr>`;
+        `<td><select data-lcad="${esc(l.id)}" aria-label="Rotina de contato">` +
+        Object.keys(CADENCIA).map(k => `<option value="${k}"${+k === cad ? " selected" : ""}>${CADENCIA[k]}</option>`).join("") +
+        `</select></td>` +
+        `<td>${ult
+            ? `<span class="pill neutro">${esc(dataBr(String(ult.data || ult.em).slice(0, 10)))}</span>` +
+              `<div class="pe" style="font-size:11.5px;color:var(--muted)">` +
+              `${esc((ult.porNome || ult.por || "—").split(" ")[0])}${dias !== null ? ` · há ${dias} d` : ""}</div>` +
+              (ult.nota ? `<div class="pe" style="font-size:12px;max-width:210px;white-space:normal">${esc(ult.nota)}</div>` : "")
+            : '<span class="pill crit">nunca</span>'}</td>` +
+        `<td>${!cad ? '<span style="color:var(--muted)">sem rotina</span>'
+            : (prox ? `<span class="pill ${vencido ? "crit" : "ok"}">${esc(dataBr(prox))}</span>` +
+                      (vencido ? `<div class="pe" style="font-size:11.5px;color:var(--crit)">${atr} d em atraso</div>` : "")
+                    : '<span class="pill crit">a fazer</span>')}</td>` +
+        `<td class="n">${h.length || "—"}</td>` +
+        `<td><button class="btn-icone" data-lcont="${esc(l.id)}">Anotar contato</button>` +
+        (h.length ? ` <button class="btn-icone" data-lhist="${esc(l.id)}">Histórico</button>` : "") +
+        `</td></tr>`;
     }).join("") + `</tbody>`;
 }
 ["cqBusca", "cqCidade", "cqSit"].forEach(id => {
@@ -1472,26 +1545,38 @@ document.addEventListener("click", async e => {
   if (linha.nextElementSibling?.dataset?.form === l.id) { linha.nextElementSibling.remove(); return; }
   const tr = document.createElement("tr");
   tr.dataset.form = l.id;
-  tr.innerHTML = `<td colspan="6" style="background:var(--surface-2);white-space:normal">
+  /* A data vem preenchida com hoje mas é editável, porque o contato
+     costuma ser anotado depois. Quem registrou é sempre a conta logada,
+     o sistema não pergunta e não deixa escolher. */
+  const hojeIso = new Date().toISOString().slice(0, 10);
+  tr.innerHTML = `<td colspan="9" style="background:var(--surface-2);white-space:normal">
     <div class="linha-form" style="padding:4px 0">
+      <div class="campo"><label>Data do contato</label>
+        <input type="date" class="cData" value="${hojeIso}" max="${hojeIso}"></div>
       <div class="campo"><label>Como foi o contato</label>
         <input class="cNota" placeholder="o que foi conversado, o que ficou combinado" autocomplete="off"></div>
       <div class="campo"><label>Nova situação</label><select class="cNovaSit">` +
       ORDEM_SIT.map(k => `<option value="${k}"${k === (l.situacao || "novo") ? " selected" : ""}>${SITUACOES[k][0]}</option>`).join("") +
       `</select></div>
+      <div class="campo"><label>Rotina de contato</label><select class="cCad">` +
+      Object.keys(CADENCIA).map(k => `<option value="${k}"${+k === cadenciaDe(l) ? " selected" : ""}>${CADENCIA[k]}</option>`).join("") +
+      `</select></div>
       <div class="campo"><label>&nbsp;</label><button class="btn-primario cSalvar">Salvar contato</button></div>
-    </div></td>`;
+    </div>
+    <p class="pe" style="margin:2px 0 0">Vai ficar registrado no seu nome: ${esc(estado.nome || estado.email)}</p></td>`;
   linha.after(tr);
   const inp = tr.querySelector(".cNota");
   inp.focus();
   const salvar = async () => {
+    const data = tr.querySelector(".cData").value || hojeIso;
     const hist = (l.historico || []).concat([{
-      em: new Date().toISOString(), por: estado.email, porNome: estado.nome,
+      data, em: new Date().toISOString(), por: estado.email, porNome: estado.nome,
       nota: inp.value.trim()
     }]);
     try {
       await updateDoc(doc(db, "leads", l.id), {
         historico: hist, situacao: tr.querySelector(".cNovaSit").value,
+        cadencia: +tr.querySelector(".cCad").value,
         atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
       });
       tr.remove(); toast("Contato registrado");
@@ -1499,6 +1584,39 @@ document.addEventListener("click", async e => {
   };
   tr.querySelector(".cSalvar").onclick = salvar;
   inp.onkeydown = ev => { if (ev.key === "Enter") salvar(); };
+});
+
+/* rotina de contato, alterada direto na linha */
+document.addEventListener("change", async e => {
+  const s = e.target;
+  if (!s.dataset?.lcad) return;
+  try {
+    await updateDoc(doc(db, "leads", s.dataset.lcad), {
+      cadencia: +s.value, atualizadoPor: estado.email, atualizadoEm: new Date().toISOString()
+    });
+    toast("Rotina de contato atualizada");
+  } catch (err) { toast("Não consegui atualizar"); }
+});
+
+/* histórico completo, para a supervisão conferir a frequência */
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-lhist]");
+  if (!b) return;
+  const l = estado.leads.find(x => x.id === b.getAttribute("data-lhist"));
+  if (!l) return;
+  const linha = b.closest("tr");
+  if (linha.nextElementSibling?.dataset?.hist === l.id) { linha.nextElementSibling.remove(); return; }
+  const h = [...(l.historico || [])].sort((a, b2) =>
+    String(b2.data || b2.em).localeCompare(String(a.data || a.em)));
+  const tr = document.createElement("tr");
+  tr.className = "detalhe"; tr.dataset.hist = l.id;
+  tr.innerHTML = `<td colspan="9"><b>Contatos com ${esc(l.clinica || l.dentista)}</b>` +
+    `<table class="hist"><thead><tr><th>Data</th><th>Quem registrou</th><th>O que foi conversado</th></tr></thead><tbody>` +
+    h.map(x => `<tr><td>${esc(dataBr(String(x.data || x.em).slice(0, 10)))}</td>` +
+      `<td>${esc(x.porNome || x.por || "—")}</td>` +
+      `<td style="white-space:normal">${esc(x.nota || "—")}</td></tr>`).join("") +
+    `</tbody></table></td>`;
+  linha.after(tr);
 });
 
 /* --- importação da base de dentistas --- */
