@@ -48,7 +48,8 @@ const estado = {
   aud: [], audCarregado: false, equipeAdmin: false, gerencia: false,
   compromissos: [], agCarregado: false,
   contatos: [], contatosCarregado: false,
-  marca: null, marcaCarregada: false
+  marca: null, marcaCarregada: false,
+  exames: [], examesCarregado: false
 };
 
 const $ = id => document.getElementById(id);
@@ -231,7 +232,7 @@ function montaSeletores() {
 
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-pac","v-pac"],
   ["t-agenda","v-agenda"],["t-listas","v-listas"],
-  ["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
+  ["t-crm","v-dent"],["t-contratos","v-contratos"],["t-precos","v-precos"],
   ["t-config","v-config"]];
 
 /* Duas abas guardam várias telas dentro de si. Pacientes junta tudo que é
@@ -241,6 +242,7 @@ const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-pac","v-pac"],
 const GRUPOS = {
   "v-pac": [["s-ficha", "v-ficha"], ["s-perdidos", "v-recup"],
             ["s-novos", "v-pacientes"], ["s-limp", "v-limpezas"]],
+  "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
                ["s-rel", "v-rel"], ["s-imp", "v-importar"]],
 };
@@ -636,7 +638,9 @@ function render() {
   if (!$("v-lanc").hidden) renderGrade();
   if (!$("v-listas").hidden) renderListas();
   if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
-  if (!$("v-crm").hidden) { carregaLeads(); renderCrm(); }
+  const emDent = !$("v-dent").hidden;
+  if (emDent && !$("v-crm").hidden) { carregaLeads(); renderCrm(); }
+  if (emDent && !$("v-exames").hidden) { carregaExames(); renderExames(); }
   const emPac = !$("v-pac").hidden;
   if (emPac && !$("v-recup").hidden) { carregaRecup(); renderRecup(); }
   if (emPac && !$("v-limpezas").hidden) { carregaLimpezas(); renderLimpezas(); }
@@ -649,7 +653,7 @@ function render() {
   if (emConfig && !$("v-equipe").hidden) renderEquipe();
   if (emConfig && !$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
   if (emConfig && !$("v-auditoria").hidden && estado.dono) { carregaAuditoria(); renderAuditoria(); }
-  if (emConfig && !$("v-rel").hidden) { carregaMarca(); montaSeletoresRel(); montaRelEscolhas(); }
+  if (emConfig && !$("v-rel").hidden) { carregaMarca(); carregaExames(); montaSeletoresRel(); montaRelEscolhas(); }
 }
 
 /* ===================== início ===================== */
@@ -3381,6 +3385,180 @@ async function gravaFin(lista) {
   }
 }
 
+/* ===================== exames solicitados por dentista =====================
+   Quem encaminha exame para a radiologia é parceiro, não paciente. O
+   lançamento guarda os dados do profissional junto com cada pedido, em
+   vez de ligar a um cadastro à parte: assim o histórico continua
+   correto mesmo que o dentista mude de clínica, de telefone ou de
+   endereço no meio do ano, e o ranking nunca depende de alguém ter
+   escolhido o cadastro certo na hora da pressa. */
+async function carregaExames() {
+  if (estado.examesCarregado) return;
+  estado.examesCarregado = true;
+  if ($("exData") && !$("exData").value) $("exData").value = new Date().toISOString().slice(0, 10);
+  onSnapshot(collection(db, "exames"), snap => {
+    estado.exames = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-exames").hidden) renderExames();
+  }, () => toast("Não consegui ler os exames solicitados"));
+}
+const chaveDent = (nome, cro) => soDigitos(cro) ? "c:" + soDigitos(cro) : "n:" + slug(nome || "");
+/* a ficha mais recente de cada dentista, para autocompletar e para o ranking */
+function dentistasConhecidos() {
+  const m = new Map();
+  [...(estado.exames || [])].sort((a, b) => String(a.data).localeCompare(String(b.data)))
+    .forEach(e => {
+      const k = chaveDent(e.dentista, e.cro);
+      const d = m.get(k) || { chave: k, nome: e.dentista, cro: "", telefone: "", endereco: "", pedidos: [] };
+      d.nome = e.dentista || d.nome;
+      if (e.cro) d.cro = e.cro;
+      if (e.telefone) d.telefone = e.telefone;
+      if (e.endereco) d.endereco = e.endereco;
+      d.pedidos.push(e);
+      m.set(k, d);
+    });
+  return m;
+}
+function preencheFiltrosEx() {
+  const dl = $("listaDentistas");
+  if (dl) dl.innerHTML = [...dentistasConhecidos().values()]
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+    .map(d => `<option value="${esc(d.nome)}">`).join("");
+  const sa = $("exqAno");
+  if (sa) {
+    const anos = [...new Set((estado.exames || []).map(e => String(e.data).slice(0, 4)).filter(Boolean))];
+    const atual = String(new Date().getFullYear());
+    if (!anos.includes(atual)) anos.push(atual);
+    anos.sort().reverse();
+    const v = sa.value || atual;
+    sa.innerHTML = anos.map(a => `<option value="${a}">${a}</option>`).join("");
+    sa.value = anos.includes(v) ? v : anos[0];
+  }
+  const st = $("exqTipo");
+  if (st) {
+    const tipos = [...new Set((estado.exames || []).map(e => e.exame).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const v = st.value;
+    st.innerHTML = '<option value="">Todos os exames</option>' +
+      tipos.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+    st.value = v;
+  }
+}
+function renderExames() {
+  preencheFiltrosEx();
+  const ano = $("exqAno").value || String(new Date().getFullYear());
+  const q = normaliza($("exqBusca").value || "").trim();
+  const ft = $("exqTipo").value;
+  const noAno = (estado.exames || []).filter(e => String(e.data).slice(0, 4) === ano);
+
+  /* tiles */
+  const dentes = new Set(noAno.map(e => chaveDent(e.dentista, e.cro)));
+  const porTipo = {};
+  noAno.forEach(e => { porTipo[e.exame || "sem tipo"] = (porTipo[e.exame || "sem tipo"] || 0) + 1; });
+  const maisPedido = Object.entries(porTipo).sort((a, b) => b[1] - a[1])[0];
+  const rankTodos = [...dentistasConhecidos().values()]
+    .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === ano).length }))
+    .filter(d => d.n > 0).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR"));
+  const topo = rankTodos[0];
+  $("exTiles").innerHTML =
+    tile("Exames solicitados", noAno.length || "—", "em " + ano) +
+    tile("Dentistas que encaminharam", dentes.size || "—") +
+    tile("Exame mais pedido", maisPedido ? maisPedido[0] : "—", maisPedido ? maisPedido[1] + " pedidos" : "") +
+    tile("Quem mais encaminhou", topo ? topo.nome : "—", topo ? topo.n + " exames" : "", "destaque", topo ? "ok" : "");
+
+  /* ranking */
+  let rank = rankTodos;
+  if (ft) rank = [...dentistasConhecidos().values()]
+    .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === ano && p.exame === ft).length }))
+    .filter(d => d.n > 0).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR"));
+  if (q) rank = rank.filter(d => normaliza(d.nome).includes(q) || normaliza(d.cro).includes(q));
+  $("exSub").textContent = rank.length
+    ? `${rank.length} ${rank.length === 1 ? "dentista" : "dentistas"} em ${ano}` : "nada em " + ano;
+  const t = $("tabExRank");
+  if (!rank.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhum exame lançado em ${esc(ano)}</strong>` +
+      `Lance a primeira solicitação no bloco acima.</div></td></tr></tbody>`;
+  } else {
+    const maior = rank[0].n;
+    t.innerHTML = `<thead><tr><th>#</th><th>Dentista</th><th>CRO</th><th>Contato</th>` +
+      `<th>Exames em ${esc(ano)}</th><th>Participação</th><th>Último pedido</th></tr></thead><tbody>` +
+      rank.map((d, i) => {
+        const ult = d.pedidos.filter(p => String(p.data).slice(0, 4) === ano)
+          .map(p => p.data).sort().slice(-1)[0];
+        const soma = rank.reduce((s, x) => s + x.n, 0);
+        return `<tr><td style="width:1%"><span class="pill ${i < 3 ? "ok" : "neutro"}">${i + 1}</span></td>` +
+          `<td style="white-space:normal;max-width:220px"><div class="nome-prof">${esc(d.nome)}</div>` +
+          (d.endereco ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(d.endereco)}</div>` : "") + `</td>` +
+          `<td style="white-space:nowrap">${esc(d.cro || "—")}</td>` +
+          `<td style="white-space:nowrap">${esc(d.telefone || "—")}</td>` +
+          `<td><strong>${d.n}</strong></td>` +
+          `<td style="min-width:120px"><div class="barra"><span style="width:${Math.round(100 * d.n / maior)}%"></span></div>` +
+          `<div class="pe" style="font-size:11.5px">${soma ? Math.round(100 * d.n / soma) : 0}% do total</div></td>` +
+          `<td style="white-space:nowrap">${esc(ult ? dataBr(ult) : "—")}</td></tr>`;
+      }).join("") + `</tbody>`;
+  }
+
+  /* lista crua */
+  let lista = noAno.slice();
+  if (ft) lista = lista.filter(e => e.exame === ft);
+  if (q) lista = lista.filter(e => normaliza(e.dentista).includes(q) || normaliza(e.cro).includes(q));
+  lista.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  $("exSub2").textContent = `${lista.length} ${lista.length === 1 ? "solicitação" : "solicitações"}`;
+  const t2 = $("tabExames");
+  t2.innerHTML = !lista.length
+    ? `<tbody><tr><td><div class="vazio"><strong>Nada lançado</strong>Troque o ano ou limpe os filtros.</div></td></tr></tbody>`
+    : `<thead><tr><th>Data</th><th>Dentista</th><th>CRO</th><th>Exame</th><th>Observação</th>` +
+      `<th>Lançado por</th><th></th></tr></thead><tbody>` +
+      lista.slice(0, 400).map(e =>
+        `<tr><td style="white-space:nowrap">${esc(dataBr(e.data))}</td>` +
+        `<td style="white-space:normal;max-width:200px">${esc(e.dentista)}</td>` +
+        `<td style="white-space:nowrap">${esc(e.cro || "—")}</td>` +
+        `<td style="white-space:normal;max-width:210px">${esc(e.exame || "—")}</td>` +
+        `<td style="white-space:normal;max-width:220px">${esc(e.obs || "—")}</td>` +
+        `<td style="white-space:normal;max-width:150px"><div class="pe" style="font-size:12px">${esc(e.porNome || e.por || "—")}</div></td>` +
+        `<td>${estado.admin || e.por === estado.email
+          ? `<button class="btn-icone" data-exdel="${esc(e.id)}">Remover</button>` : ""}</td></tr>`).join("") +
+      `</tbody>` + (lista.length > 400 ? `<tfoot><tr><td colspan="7" class="pe">Mostrando as 400 mais recentes.</td></tr></tfoot>` : "");
+}
+/* escolher um dentista já lançado preenche o resto */
+$("exDent") && ($("exDent").oninput = () => {
+  const d = [...dentistasConhecidos().values()].find(x => normaliza(x.nome) === normaliza($("exDent").value));
+  if (!d) return;
+  if (!$("exCro").value) $("exCro").value = d.cro || "";
+  if (!$("exTel").value) $("exTel").value = d.telefone || "";
+  if (!$("exEnd").value) $("exEnd").value = d.endereco || "";
+});
+["exqAno", "exqTipo", "exqBusca"].forEach(id => {
+  const el = $(id); if (el) el.oninput = el.onchange = renderExames;
+});
+$("exAdd") && ($("exAdd").onclick = async () => {
+  const dentista = $("exDent").value.trim(), exame = $("exTipo").value.trim(), data = $("exData").value;
+  if (!dentista) { toast("Escreva o nome do dentista"); $("exDent").focus(); return; }
+  if (!exame) { toast("Escreva qual exame foi solicitado"); $("exTipo").focus(); return; }
+  if (!data) { toast("Escolha a data"); $("exData").focus(); return; }
+  const id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+  try {
+    await setDoc(doc(db, "exames", id), { id, dentista, exame, data,
+      cro: $("exCro").value.trim(), telefone: $("exTel").value.trim(),
+      endereco: $("exEnd").value.trim(), obs: $("exObs").value.trim(),
+      por: estado.email, porNome: estado.nome, em: new Date().toISOString() });
+    $("exTipo").value = ""; $("exObs").value = "";
+    if ($("exqAno")) $("exqAno").value = data.slice(0, 4);
+    toast("Solicitação lançada");
+  } catch (e) { toast("Não consegui lançar"); }
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest?.("[data-exdel]");
+  if (!b) return;
+  const id = b.getAttribute("data-exdel");
+  if (b.dataset.confirma === "1") {
+    try { await deleteDoc(doc(db, "exames", id)); registra("Removeu solicitação de exame", id, ""); }
+    catch (err) { toast("Não consegui remover"); }
+    return;
+  }
+  b.dataset.confirma = "1"; b.textContent = "Confirmar";
+  setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover"; } }, 4000);
+});
+
 /* ===================== saudação e o dia de hoje =====================
    O painel abre pelo que a pessoa precisa saber agora: como está o dia
    dela e o da equipe. Os compromissos vêm da Agenda da equipe e os
@@ -3458,6 +3636,7 @@ const BLOCOS = [
   ["dent",    "Prospecção de dentistas",                "Clínicas por cidade, último contato e quem está com retorno vencido.", () => true],
   ["funil",   "Funil de pacientes",                     "Fichas por etapa, responsável e próximos passos vencidos.", () => true],
   ["agenda",  "Agenda da equipe",                       "Compromissos, reuniões, folgas e férias lançados no mês.", () => true],
+  ["exames",  "Exames por dentista solicitante",        "Ranking anual de quem encaminha exames para a radiologia, com contato e participação.", () => true],
   ["fin",     "Contas a receber",                       "Total em aberto, maiores débitos e procedimentos. Só sai para quem tem acesso ao financeiro.", () => estado.financeiro],
 ];
 const FONTES = {
@@ -3531,6 +3710,7 @@ function carregaTudoDoRelatorio() {
   carregaLimpezas(); carregaRecup(); carregaPacientes(); carregaLeads();
   carregaContatos(); carregaAgenda();
   if (estado.financeiro) carregaFin();
+  carregaExames();
 }
 
 /* ---- montagem do documento ---- */
@@ -3683,6 +3863,30 @@ function blocoAgenda(mesIso) {
     relTabela(["Data", "Compromisso", "Tipo", "De quem"], linhas,
       itens.length > 30 ? `Mostrando os 30 primeiros de ${itens.length}.` : ""));
 }
+function blocoExames(ano) {
+  const noAno = (estado.exames || []).filter(e => String(e.data).slice(0, 4) === String(ano));
+  const rank = [...dentistasConhecidos().values()]
+    .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === String(ano)).length }))
+    .filter(d => d.n > 0).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR"));
+  const soma = rank.reduce((s, d) => s + d.n, 0);
+  const porTipo = {};
+  noAno.forEach(e => { porTipo[e.exame || "sem tipo"] = (porTipo[e.exame || "sem tipo"] || 0) + 1; });
+  const linhas = rank.slice(0, 20).map((d, i) => [
+    i + 1, d.nome, d.cro || "—", d.telefone || "—", n0(d.n), relPct(d.n, soma)]);
+  const tipos = Object.entries(porTipo).sort((a, b) => b[1] - a[1]).slice(0, 10)
+    .map(([k, v]) => [k, n0(v), relPct(v, noAno.length)]);
+  return secao(`Exames por dentista solicitante, ${ano}`,
+    relKpis([
+      ["Exames encaminhados", n0(noAno.length)],
+      ["Dentistas encaminhando", n0(rank.length)],
+      ["Quem mais encaminhou", rank[0] ? rank[0].nome : "—", rank[0] ? rank[0].n + " exames" : ""],
+      ["Peso do primeiro", rank[0] ? relPct(rank[0].n, soma) : "—", "do total do ano"],
+    ]) +
+    relTabela(["#", "Dentista", "CRO", "Telefone", "Exames", "Participação"], linhas,
+      rank.length > 20 ? `Mostrando os 20 primeiros de ${rank.length} dentistas.` : "") +
+    `<h3 class="r-h3">Por tipo de exame</h3>` +
+    relTabela(["Exame", "Pedidos", "Do total"], tipos));
+}
 function blocoFin() {
   const f = (estado.fin || []).filter(x => !ehOculto(x.prof || ""));
   const total = f.reduce((s, x) => s + (+x.valor || 0), 0);
@@ -3707,7 +3911,7 @@ function geraRelatorio() {
   const feito = {
     atend: () => blocoAtend(ano, mes), limp: () => blocoLimp(ano), perd: blocoPerd,
     novos: () => blocoNovos(mesIso), dent: blocoDent, funil: blocoFunil,
-    agenda: () => blocoAgenda(mesIso), fin: blocoFin,
+    agenda: () => blocoAgenda(mesIso), exames: () => blocoExames(ano), fin: blocoFin,
   };
   let corpo = "";
   marcados.forEach(id => { try { corpo += feito[id](); } catch (e) {

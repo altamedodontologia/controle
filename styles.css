@@ -541,3 +541,9 @@ tbody tr:hover td{background:color-mix(in srgb, var(--azul-fundo) 55%, transpare
   body{background:#fff!important;background-image:none!important}
   #relSaida{box-shadow:none!important}
 }
+
+/* barra de proporção do ranking de exames */
+.barra{height:7px;border-radius:999px;background:var(--surface-2);
+  border:1px solid var(--line);overflow:hidden}
+.barra span{display:block;height:100%;border-radius:999px;
+  background:linear-gradient(90deg, var(--azul), color-mix(in srgb, var(--ciano) 55%, var(--azul)))}

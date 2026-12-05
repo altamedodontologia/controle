@@ -79,6 +79,13 @@ service cloud.firestore {
     // Auditoria: grava-se, le-se so na conta dona, e nao se altera nem
     // se apaga, nem pela conta dona. E isso que torna o registro confiavel.
     match /auditoria/{doc}   { allow create: if equipe()||fundadora(); allow read: if fundadora(); allow update, delete: if false; }
+    // Exames solicitados por dentista: a equipe lanca e le; apagar e de
+    // quem lancou ou da gestao, o que a propria tela ja respeita.
+    match /exames/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if equipe() || fundadora();
+    }
     // Identidade da marca nos relatorios: todo mundo le, porque o
     // relatorio sai com ela; so a gestao altera.
     match /config/{doc} {

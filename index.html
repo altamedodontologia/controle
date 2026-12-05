@@ -403,41 +403,116 @@
       </section>
     </section>
 
-    <section id="v-crm" hidden>
+    <section id="v-dent" hidden>
       <div class="secao-tit">
         <h2>Prospecção de dentistas</h2>
-        <p>Base única de clínicas e profissionais, com a situação e o histórico de cada contato.</p>
+        <p>A base de clínicas que a equipe trabalha e o controle de quem encaminha exames para a radiologia.</p>
       </div>
+      <div class="subabas" role="tablist" aria-label="Seções de dentistas">
+        <button class="subaba" role="tab" id="s-prosp" aria-selected="false">Clínicas e contatos</button>
+        <button class="subaba" role="tab" id="s-exames" aria-selected="false">Exames solicitados</button>
+      </div>
+      <section id="v-crm" hidden>
+        <div class="secao-tit">
+          <h2>Prospecção de dentistas</h2>
+          <p>Base única de clínicas e profissionais, com a situação e o histórico de cada contato.</p>
+        </div>
 
-      <div class="tiles" id="crmTiles"></div>
+        <div class="tiles" id="crmTiles"></div>
 
-      <div class="bloco">
-        <div class="bloco-topo"><h3>Novo contato na base</h3>
-          <span class="sub">Para incluir uma clínica que ainda não está na lista</span></div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="cClinica">Clínica</label><input id="cClinica" placeholder="Bianchini Odontologia" autocomplete="off"></div>
-            <div class="campo"><label for="cDentista">Dentista</label><input id="cDentista" placeholder="nome do profissional" autocomplete="off"></div>
-            <div class="campo"><label for="cCidade">Cidade</label><input id="cCidade" list="listaCidades" placeholder="São Joaquim da Barra" autocomplete="off">
-              <datalist id="listaCidades"></datalist></div>
-            <div class="campo"><label for="cTelefone">Telefone</label><input id="cTelefone" placeholder="(16) 90000-0000" autocomplete="off"></div>
-            <div class="campo"><label for="cAdd">&nbsp;</label><button class="btn-primario" id="cAdd">Incluir</button></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Novo contato na base</h3>
+            <span class="sub">Para incluir uma clínica que ainda não está na lista</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="cClinica">Clínica</label><input id="cClinica" placeholder="Bianchini Odontologia" autocomplete="off"></div>
+              <div class="campo"><label for="cDentista">Dentista</label><input id="cDentista" placeholder="nome do profissional" autocomplete="off"></div>
+              <div class="campo"><label for="cCidade">Cidade</label><input id="cCidade" list="listaCidades" placeholder="São Joaquim da Barra" autocomplete="off">
+                <datalist id="listaCidades"></datalist></div>
+              <div class="campo"><label for="cTelefone">Telefone</label><input id="cTelefone" placeholder="(16) 90000-0000" autocomplete="off"></div>
+              <div class="campo"><label for="cAdd">&nbsp;</label><button class="btn-primario" id="cAdd">Incluir</button></div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Base</h3>
-          <div class="ctrl">
-            <input id="cqBusca" placeholder="buscar clínica, dentista ou telefone" autocomplete="off"
-              style="background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:7px 11px;min-width:220px">
-            <select id="cqCidade" aria-label="Cidade"></select>
-            <select id="cqSit" aria-label="Situação"></select>
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Base</h3>
+            <div class="ctrl">
+              <input id="cqBusca" placeholder="buscar clínica, dentista ou telefone" autocomplete="off"
+                style="background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:7px 11px;min-width:220px">
+              <select id="cqCidade" aria-label="Cidade"></select>
+              <select id="cqSit" aria-label="Situação"></select>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabLeads"></table></div>
+        </div>
+      </section>
+      <section id="v-exames" hidden>
+        <div class="secao-tit">
+          <h2>Exames solicitados por dentista</h2>
+          <p>Controle anual de quem encaminha exames para a Altamed. Serve para saber quem sustenta o movimento da radiologia e decidir quem reconhecer no fim do ano.</p>
+        </div>
+
+        <div class="tiles" id="exTiles"></div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Lançar solicitação</h3>
+            <span class="sub">Escolher um dentista já cadastrado preenche CRO, telefone e endereço sozinho</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo" style="min-width:240px"><label for="exDent">Dentista solicitante</label>
+                <input id="exDent" list="listaDentistas" placeholder="nome do profissional" autocomplete="off"></div>
+              <div class="campo"><label for="exCro">CRO</label>
+                <input id="exCro" placeholder="CRO SP 000.000"></div>
+              <div class="campo"><label for="exTel">Telefone</label>
+                <input id="exTel" placeholder="(16) 90000-0000"></div>
+              <div class="campo" style="min-width:260px"><label for="exEnd">Endereço</label>
+                <input id="exEnd" placeholder="rua, número, bairro, cidade"></div>
+            </div>
+            <div class="linha-form">
+              <div class="campo" style="min-width:240px"><label for="exTipo">Exame solicitado</label>
+                <input id="exTipo" list="listaExames" placeholder="panorâmica, tomografia, documentação..."></div>
+              <div class="campo"><label for="exData">Data da solicitação</label>
+                <input type="date" id="exData"></div>
+              <div class="campo" style="min-width:220px"><label for="exObs">Observação, opcional</label>
+                <input id="exObs" placeholder="paciente, convênio, detalhe do pedido"></div>
+              <div class="campo" style="align-self:end">
+                <button class="btn-primario" id="exAdd">Lançar</button></div>
+            </div>
+            <datalist id="listaDentistas"></datalist>
+            <datalist id="listaExames">
+              <option value="Radiografia panorâmica"><option value="Panorâmica + telerradiografia">
+              <option value="Telerradiografia lateral"><option value="Telerradiografia frontal">
+              <option value="Radiografia periapical"><option value="Radiografia interproximal">
+              <option value="Radiografia oclusal"><option value="Tomografia de arcada">
+              <option value="Tomografia de região"><option value="Documentação ortodôntica completa">
+              <option value="Documentação simplificada"><option value="Escaneamento intraoral">
+              <option value="Radiografia de ATM"><option value="Radiografia de mão e punho">
+            </datalist>
           </div>
         </div>
-        <div class="rolagem"><table id="tabLeads"></table></div>
-      </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Ranking do ano</h3><span class="sub" id="exSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="exqAno">Ano</label><select id="exqAno"></select></div>
+              <div class="campo" style="min-width:220px"><label for="exqBusca">Procurar dentista</label>
+                <input id="exqBusca" placeholder="nome ou CRO" autocomplete="off"></div>
+              <div class="campo"><label for="exqTipo">Tipo de exame</label><select id="exqTipo"></select></div>
+            </div>
+            <div class="rolagem"><table id="tabExRank"></table></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Solicitações lançadas</h3><span class="sub" id="exSub2"></span></div>
+          <div class="bloco-corpo">
+            <div class="rolagem"><table id="tabExames"></table></div>
+          </div>
+        </div>
+      </section>
     </section>
 
     <section id="v-precos" hidden>
