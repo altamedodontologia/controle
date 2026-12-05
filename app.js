@@ -228,33 +228,42 @@ function montaSeletores() {
   sa.onchange = () => { estado.ano = +sa.value; render(); };
 }
 
-const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-recup","v-recup"],["t-limpezas","v-limpezas"],
-  ["t-ficha","v-ficha"],["t-agenda","v-agenda"],["t-listas","v-listas"],
-  ["t-pacientes","v-pacientes"],["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
+const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-pac","v-pac"],
+  ["t-agenda","v-agenda"],["t-listas","v-listas"],
+  ["t-crm","v-crm"],["t-contratos","v-contratos"],["t-precos","v-precos"],
   ["t-importar","v-importar"],["t-config","v-config"]];
 
-/* Configurações junta num só lugar o que é de gestão: auditoria, equipe,
-   financeiro e relatórios. São subabas dentro da mesma tela, cada uma
-   aparecendo conforme a permissão da conta, e não abas soltas na barra
-   de cima, que é por onde a equipe trabalha o dia todo. */
-const SUBS = [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"],
-              ["s-fin", "v-fin"], ["s-rel", "v-rel"]];
-function abreSub(id) {
-  SUBS.forEach(([b, v]) => {
-    const sel = b === id;
-    $(b).setAttribute("aria-selected", sel ? "true" : "false");
+/* Duas abas guardam várias telas dentro de si. Pacientes junta tudo que é
+   da pessoa e Configurações junta o que é de gestão. São subabas da mesma
+   tela, não abas soltas na barra de cima, que é por onde a equipe
+   trabalha o dia todo e por isso precisa ficar curta. */
+const GRUPOS = {
+  "v-pac": [["s-ficha", "v-ficha"], ["s-perdidos", "v-recup"],
+            ["s-novos", "v-pacientes"], ["s-limp", "v-limpezas"]],
+  "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"],
+               ["s-fin", "v-fin"], ["s-rel", "v-rel"]],
+};
+const grupoDoBotao = b => Object.keys(GRUPOS).find(g => GRUPOS[g].some(([x]) => x === b));
+function abreSub(b) {
+  const g = grupoDoBotao(b);
+  if (!g) return;
+  GRUPOS[g].forEach(([bt, v]) => {
+    const sel = bt === b;
+    $(bt).setAttribute("aria-selected", sel ? "true" : "false");
     $(v).hidden = !sel;
   });
-  try { localStorage.setItem("altamed.subaba", id); } catch (e) {}
+  try { localStorage.setItem("altamed.sub." + g, b); } catch (e) {}
   render();
 }
-function primeiraSub() {
-  const salva = (() => { try { return localStorage.getItem("altamed.subaba"); } catch (e) { return null; } })();
-  if (salva && SUBS.some(([b]) => b === salva) && !$(salva).hidden) return salva;
-  const livre = SUBS.find(([b]) => !$(b).hidden);
+/* qual subaba abrir: a última usada, se a conta ainda tem acesso a ela,
+   senão a primeira liberada do grupo */
+function primeiraSub(g) {
+  const salva = (() => { try { return localStorage.getItem("altamed.sub." + g); } catch (e) { return null; } })();
+  if (salva && GRUPOS[g].some(([b]) => b === salva) && !$(salva).hidden) return salva;
+  const livre = GRUPOS[g].find(([b]) => !$(b).hidden);
   return livre ? livre[0] : null;
 }
-SUBS.forEach(([b]) => { $(b) && ($(b).onclick = () => abreSub(b)); });
+Object.values(GRUPOS).flat().forEach(([b]) => { $(b) && ($(b).onclick = () => abreSub(b)); });
 function abre(id) {
   VIEWS.forEach(([t, v]) => {
     const sel = t === id;
@@ -262,8 +271,9 @@ function abre(id) {
     $(v).hidden = !sel;
   });
   try { localStorage.setItem("altamed.aba", id); } catch (e) {}
-  if (id === "t-config") {
-    const sub = primeiraSub();
+  const grupo = VIEWS.find(([t]) => t === id)?.[1];
+  if (grupo && GRUPOS[grupo]) {
+    const sub = primeiraSub(grupo);
     if (sub) { abreSub(sub); return; }
   }
   render();
@@ -383,7 +393,7 @@ function cel(pid, d, tipo, v) {
 }
 function renderGrade() {
   const tb = $("grade"), nd = diasNoMes(estado.ano, estado.mes);
-  $("lancTit").textContent = `Lançamento · ${MESES[estado.mes - 1]} de ${estado.ano}`;
+  $("lancTit").textContent = `Resumo atendimentos mensal · ${MESES[estado.mes - 1]} de ${estado.ano}`;
   if (!estado.profs.length) {
     tb.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhum profissional cadastrado</strong>` +
       `A gestão precisa incluir a equipe na aba Equipe.</div></td></tr></tbody>`;
@@ -626,12 +636,13 @@ function render() {
   if (!$("v-listas").hidden) renderListas();
   if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
   if (!$("v-crm").hidden) { carregaLeads(); renderCrm(); }
-  if (!$("v-recup").hidden) { carregaRecup(); renderRecup(); }
-  if (!$("v-limpezas").hidden) { carregaLimpezas(); renderLimpezas(); }
+  const emPac = !$("v-pac").hidden;
+  if (emPac && !$("v-recup").hidden) { carregaRecup(); renderRecup(); }
+  if (emPac && !$("v-limpezas").hidden) { carregaLimpezas(); renderLimpezas(); }
   if (!$("v-agenda").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
-  if (!$("v-ficha").hidden) { carregaLimpezas(); carregaRecup(); carregaContatos();
+  if (emPac && !$("v-ficha").hidden) { carregaLimpezas(); carregaRecup(); carregaContatos();
     if (estado.financeiro) carregaFin(); renderFicha(); }
-  if (!$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
+  if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
   const emConfig = !$("v-config").hidden;
   if (emConfig && !$("v-equipe").hidden) renderEquipe();
@@ -1737,7 +1748,7 @@ const ZERAR = {
   zerAg:    { col: "agenda",      rot: "agendamentos e faltas",     ids: () => Object.keys(estado.agenda) },
   /* precos guarda um documento por grupo, com os itens dentro */
   zerPr:    { col: "precos",      rot: "tabela de preços",          ids: () => [...new Set(estado.precos.map(x => slug(x.grupo)))] },
-  zerRc:    { col: "recuperacao", rot: "recuperação de perdidos",   ids: () => estado.recup.map(x => String(x.id)) },
+  zerRc:    { col: "recuperacao", rot: "prospecção de perdidos",   ids: () => estado.recup.map(x => String(x.id)) },
   zerFi:    { col: "financeiro",  rot: "contas a receber",          ids: () => estado.fin.map(x => String(x.id)) },
   zerLe:    { col: "leads",       rot: "dentistas da prospecção",   ids: () => estado.leads.map(x => String(x.id)) },
 };

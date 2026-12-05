@@ -69,13 +69,10 @@
 
   <nav class="abas"><div class="abas-in" role="tablist">
     <button class="aba" role="tab" id="t-painel" aria-selected="true">Painel</button>
-    <button class="aba" role="tab" id="t-lanc" aria-selected="false">Lançamento</button>
-    <button class="aba" role="tab" id="t-ficha" aria-selected="false">Ficha do paciente</button>
-    <button class="aba" role="tab" id="t-recup" aria-selected="false">Recuperação de perdidos</button>
-    <button class="aba" role="tab" id="t-limpezas" aria-selected="false">Limpezas V+B</button>
+    <button class="aba" role="tab" id="t-lanc" aria-selected="false">Resumo atendimentos mensal</button>
+    <button class="aba" role="tab" id="t-pac" aria-selected="false">Pacientes</button>
     <button class="aba" role="tab" id="t-agenda" aria-selected="false">Agenda da equipe</button>
     <button class="aba" role="tab" id="t-listas" aria-selected="false" hidden>Listas de trabalho</button>
-    <button class="aba" role="tab" id="t-pacientes" aria-selected="false">Prospecção de novos pacientes</button>
     <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção de dentistas</button>
     <button class="aba" role="tab" id="t-contratos" aria-selected="false">Contratos</button>
     <button class="aba" role="tab" id="t-precos" aria-selected="false">Tabela valores Radiologia Odontológica</button>
@@ -106,8 +103,8 @@
 
     <section id="v-lanc" hidden>
       <div class="secao-tit">
-        <h2 id="lancTit">Lançamento</h2>
-        <p>Clique na célula e digite. Salva sozinho ao sair do campo.</p>
+        <h2 id="lancTit">Resumo atendimentos mensal</h2>
+        <p>Atendimentos e faltas por profissional, dia a dia. Clique na célula e digite. Salva sozinho ao sair do campo.</p>
       </div>
       <div class="bloco">
         <div class="bloco-topo"><h3>Agendamentos e faltas por dia</h3><span class="sub" id="lancSub"></span></div>
@@ -229,55 +226,172 @@
 
 
 
-    <section id="v-pacientes" hidden>
+
+    <section id="v-pac" hidden>
       <div class="secao-tit">
-        <h2>Prospecção de novos pacientes</h2>
-        <p>Quem procurou a clínica e ainda não virou paciente. Cada lead registrado aqui tem origem, interesse e histórico de contato.</p>
+        <h2>Pacientes</h2>
+        <p>Tudo que é da pessoa num só lugar: a ficha individual, quem parou de voltar, quem ainda não é paciente e as limpezas do Vida Mais.</p>
       </div>
-
-      <div class="tiles" id="pacTiles"></div>
-
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Novo lead</h3>
-          <span class="sub">Registre assim que a pessoa chamar, antes de esquecer de onde ela veio.</span>
+      <div class="subabas" role="tablist" aria-label="Seções de pacientes">
+        <button class="subaba" role="tab" id="s-ficha" aria-selected="false">Ficha do paciente</button>
+        <button class="subaba" role="tab" id="s-perdidos" aria-selected="false">Prospecção de perdidos</button>
+        <button class="subaba" role="tab" id="s-novos" aria-selected="false">Prospecção novos pacientes</button>
+        <button class="subaba" role="tab" id="s-limp" aria-selected="false">Limpezas V+B</button>
+      </div>
+      <section id="v-ficha" hidden>
+        <div class="secao-tit">
+          <h2>Ficha do paciente</h2>
+          <p>Uma ficha por pessoa, reunindo o que o sistema já sabe dela: plano Vida Mais, limpeza do ano, débito em aberto, faltas e cada contato que a equipe registrou. É daqui que se trabalha o funil.</p>
         </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="pcNome">Nome</label>
-              <input id="pcNome" placeholder="como a pessoa se apresentou" autocomplete="off"></div>
-            <div class="campo"><label for="pcTel">Telefone</label>
-              <input id="pcTel" placeholder="(16) 99999-9999" autocomplete="off" inputmode="tel"></div>
-            <div class="campo"><label for="pcOrigem">Veio de onde</label><select id="pcOrigem"></select></div>
-            <div class="campo"><label for="pcInteresse">O que procura</label>
-              <input id="pcInteresse" placeholder="limpeza, implante, aparelho, avaliação..." autocomplete="off"></div>
-            <div class="campo"><label for="pcUnidade">Unidade</label>
-              <select id="pcUnidade">
-                <option>São Joaquim da Barra</option>
-                <option>Guará</option>
-                <option value="">Ainda não sabe</option>
-              </select></div>
-            <div class="campo"><label for="pcAdd">&nbsp;</label><button class="btn-primario" id="pcAdd">Adicionar</button></div>
+        <div class="tiles" id="fiTiles"></div>
+        <datalist id="listaOrigens">
+          <option value="Instagram"><option value="Indicação de paciente"><option value="Vida Mais Benefícios">
+          <option value="Convênio"><option value="Passou na porta"><option value="Google"><option value="WhatsApp">
+          <option value="Campanha de limpeza"><option value="Retorno de tratamento">
+        </datalist>
+
+        <div class="bloco" id="fiAberta" hidden></div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Procurar pessoa</h3>
+            <span class="sub" id="fiSub"></span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo" style="min-width:260px"><label for="fqBusca">Nome, CPF ou telefone</label>
+                <input id="fqBusca" placeholder="digite ao menos 3 letras" autocomplete="off"></div>
+              <div class="campo"><label for="fqEtapa">Etapa do funil</label><select id="fqEtapa"></select></div>
+              <div class="campo"><label for="fqResp">Responsável</label><select id="fqResp"></select></div>
+              <div class="campo"><label for="fqPasso">Próximo passo</label>
+                <select id="fqPasso">
+                  <option value="">Tanto faz</option>
+                  <option value="vencido">Vencidos</option>
+                  <option value="hoje">Para hoje ou antes</option>
+                  <option value="sem">Sem próximo passo</option>
+                </select></div>
+            </div>
+            <div class="rolagem"><table id="tabFicha"></table></div>
           </div>
         </div>
-      </div>
-
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Leads</h3>
-          <span class="sub" id="pacSub"></span>
+      </section>
+      <section id="v-recup" hidden>
+        <div class="secao-tit">
+          <h2>Prospecção de perdidos</h2>
+          <p>Pacientes que faltaram ou cancelaram e não voltaram. A fila encurta conforme você marca o resultado de cada ligação.</p>
         </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="pqBusca">Buscar</label>
-              <input id="pqBusca" placeholder="nome, telefone ou interesse" autocomplete="off"></div>
-            <div class="campo"><label for="pqOrigem">Origem</label><select id="pqOrigem"></select></div>
-            <div class="campo"><label for="pqSit">Situação</label><select id="pqSit"></select></div>
-            <div class="campo"><label for="pqUni">Unidade</label><select id="pqUni"></select></div>
+        <div class="tiles" id="recTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Fila de contato</h3>
+            <span class="sub" id="recSub"></span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="rqBusca">Buscar</label>
+                <input id="rqBusca" placeholder="nome ou telefone" autocomplete="off"></div>
+              <div class="campo"><label for="rqPrio">Prioridade</label>
+                <select id="rqPrio">
+                  <option value="">Todas</option>
+                  <option value="1">Urgente, até 30 dias</option>
+                  <option value="2">Alta, 31 a 90 dias</option>
+                  <option value="3">Média, 91 a 180 dias</option>
+                  <option value="4">Baixa, mais de 180 dias</option>
+                </select></div>
+              <div class="campo"><label for="rqProf">Profissional</label><select id="rqProf"></select></div>
+              <div class="campo"><label for="rqUni">Unidade</label><select id="rqUni"></select></div>
+              <div class="campo"><label for="rqSit">Situação</label><select id="rqSit"></select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabRecup"></table></div>
+        </div>
+      </section>
+      <section id="v-pacientes" hidden>
+        <div class="secao-tit">
+          <h2>Prospecção de novos pacientes</h2>
+          <p>Quem procurou a clínica e ainda não virou paciente. Cada lead registrado aqui tem origem, interesse e histórico de contato.</p>
+        </div>
+
+        <div class="tiles" id="pacTiles"></div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Novo lead</h3>
+            <span class="sub">Registre assim que a pessoa chamar, antes de esquecer de onde ela veio.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="pcNome">Nome</label>
+                <input id="pcNome" placeholder="como a pessoa se apresentou" autocomplete="off"></div>
+              <div class="campo"><label for="pcTel">Telefone</label>
+                <input id="pcTel" placeholder="(16) 99999-9999" autocomplete="off" inputmode="tel"></div>
+              <div class="campo"><label for="pcOrigem">Veio de onde</label><select id="pcOrigem"></select></div>
+              <div class="campo"><label for="pcInteresse">O que procura</label>
+                <input id="pcInteresse" placeholder="limpeza, implante, aparelho, avaliação..." autocomplete="off"></div>
+              <div class="campo"><label for="pcUnidade">Unidade</label>
+                <select id="pcUnidade">
+                  <option>São Joaquim da Barra</option>
+                  <option>Guará</option>
+                  <option value="">Ainda não sabe</option>
+                </select></div>
+              <div class="campo"><label for="pcAdd">&nbsp;</label><button class="btn-primario" id="pcAdd">Adicionar</button></div>
+            </div>
           </div>
         </div>
-        <div class="rolagem"><table id="tabPacientes"></table></div>
-      </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Leads</h3>
+            <span class="sub" id="pacSub"></span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="pqBusca">Buscar</label>
+                <input id="pqBusca" placeholder="nome, telefone ou interesse" autocomplete="off"></div>
+              <div class="campo"><label for="pqOrigem">Origem</label><select id="pqOrigem"></select></div>
+              <div class="campo"><label for="pqSit">Situação</label><select id="pqSit"></select></div>
+              <div class="campo"><label for="pqUni">Unidade</label><select id="pqUni"></select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabPacientes"></table></div>
+        </div>
+      </section>
+      <section id="v-limpezas" hidden>
+        <div class="secao-tit">
+          <h2>Limpezas V+B</h2>
+          <p>Cada associado do Vida Mais tem direito a uma limpeza por ano, renovada em 1º de janeiro. Aqui você vê quem usou, quem não usou e quem já esteve na clínica sem usar.</p>
+        </div>
+        <div class="tiles" id="limTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Associados</h3>
+            <span class="sub" id="limSub"></span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="lqBusca">Buscar</label>
+                <input id="lqBusca" placeholder="nome, CPF ou telefone" autocomplete="off"></div>
+              <div class="campo"><label for="lqSit">Situação</label>
+                <select id="lqSit">
+                  <option value="veio">Veio e não fez, prioridade</option>
+                  <option value="naofez">Todos que não fizeram</option>
+                  <option value="naoveio">Não veio à clínica</option>
+                  <option value="fez">Já fez a limpeza</option>
+                  <option value="">Todos</option>
+                </select></div>
+              <div class="campo"><label for="lqPlano">Plano</label><select id="lqPlano"></select></div>
+              <div class="campo"><label for="lqTipo">Titular ou dependente</label>
+                <select id="lqTipo">
+                  <option value="">Todos</option>
+                  <option value="Titular">Só titulares</option>
+                  <option value="Dependente">Só dependentes</option>
+                </select></div>
+              <div class="campo"><label for="lqAno">Ano do direito</label><select id="lqAno"></select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabLimpezas"></table></div>
+        </div>
+      </section>
     </section>
 
     <section id="v-crm" hidden>
@@ -342,112 +456,8 @@
       </div>
     </section>
 
-    <section id="v-recup" hidden>
-      <div class="secao-tit">
-        <h2>Recuperação de perdidos</h2>
-        <p>Pacientes que faltaram ou cancelaram e não voltaram. A fila encurta conforme você marca o resultado de cada ligação.</p>
-      </div>
-      <div class="tiles" id="recTiles"></div>
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Fila de contato</h3>
-          <span class="sub" id="recSub"></span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="rqBusca">Buscar</label>
-              <input id="rqBusca" placeholder="nome ou telefone" autocomplete="off"></div>
-            <div class="campo"><label for="rqPrio">Prioridade</label>
-              <select id="rqPrio">
-                <option value="">Todas</option>
-                <option value="1">Urgente, até 30 dias</option>
-                <option value="2">Alta, 31 a 90 dias</option>
-                <option value="3">Média, 91 a 180 dias</option>
-                <option value="4">Baixa, mais de 180 dias</option>
-              </select></div>
-            <div class="campo"><label for="rqProf">Profissional</label><select id="rqProf"></select></div>
-            <div class="campo"><label for="rqUni">Unidade</label><select id="rqUni"></select></div>
-            <div class="campo"><label for="rqSit">Situação</label><select id="rqSit"></select></div>
-          </div>
-        </div>
-        <div class="rolagem"><table id="tabRecup"></table></div>
-      </div>
-    </section>
 
-    <section id="v-ficha" hidden>
-      <div class="secao-tit">
-        <h2>Ficha do paciente</h2>
-        <p>Uma ficha por pessoa, reunindo o que o sistema já sabe dela: plano Vida Mais, limpeza do ano, débito em aberto, faltas e cada contato que a equipe registrou. É daqui que se trabalha o funil.</p>
-      </div>
-      <div class="tiles" id="fiTiles"></div>
-      <datalist id="listaOrigens">
-        <option value="Instagram"><option value="Indicação de paciente"><option value="Vida Mais Benefícios">
-        <option value="Convênio"><option value="Passou na porta"><option value="Google"><option value="WhatsApp">
-        <option value="Campanha de limpeza"><option value="Retorno de tratamento">
-      </datalist>
 
-      <div class="bloco" id="fiAberta" hidden></div>
-
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Procurar pessoa</h3>
-          <span class="sub" id="fiSub"></span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo" style="min-width:260px"><label for="fqBusca">Nome, CPF ou telefone</label>
-              <input id="fqBusca" placeholder="digite ao menos 3 letras" autocomplete="off"></div>
-            <div class="campo"><label for="fqEtapa">Etapa do funil</label><select id="fqEtapa"></select></div>
-            <div class="campo"><label for="fqResp">Responsável</label><select id="fqResp"></select></div>
-            <div class="campo"><label for="fqPasso">Próximo passo</label>
-              <select id="fqPasso">
-                <option value="">Tanto faz</option>
-                <option value="vencido">Vencidos</option>
-                <option value="hoje">Para hoje ou antes</option>
-                <option value="sem">Sem próximo passo</option>
-              </select></div>
-          </div>
-          <div class="rolagem"><table id="tabFicha"></table></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="v-limpezas" hidden>
-      <div class="secao-tit">
-        <h2>Limpezas V+B</h2>
-        <p>Cada associado do Vida Mais tem direito a uma limpeza por ano, renovada em 1º de janeiro. Aqui você vê quem usou, quem não usou e quem já esteve na clínica sem usar.</p>
-      </div>
-      <div class="tiles" id="limTiles"></div>
-      <div class="bloco">
-        <div class="bloco-topo">
-          <h3>Associados</h3>
-          <span class="sub" id="limSub"></span>
-        </div>
-        <div class="bloco-corpo">
-          <div class="linha-form">
-            <div class="campo"><label for="lqBusca">Buscar</label>
-              <input id="lqBusca" placeholder="nome, CPF ou telefone" autocomplete="off"></div>
-            <div class="campo"><label for="lqSit">Situação</label>
-              <select id="lqSit">
-                <option value="veio">Veio e não fez, prioridade</option>
-                <option value="naofez">Todos que não fizeram</option>
-                <option value="naoveio">Não veio à clínica</option>
-                <option value="fez">Já fez a limpeza</option>
-                <option value="">Todos</option>
-              </select></div>
-            <div class="campo"><label for="lqPlano">Plano</label><select id="lqPlano"></select></div>
-            <div class="campo"><label for="lqTipo">Titular ou dependente</label>
-              <select id="lqTipo">
-                <option value="">Todos</option>
-                <option value="Titular">Só titulares</option>
-                <option value="Dependente">Só dependentes</option>
-              </select></div>
-            <div class="campo"><label for="lqAno">Ano do direito</label><select id="lqAno"></select></div>
-          </div>
-        </div>
-        <div class="rolagem"><table id="tabLimpezas"></table></div>
-      </div>
-    </section>
 
     <section id="v-contratos" hidden>
       <div class="secao-tit">
@@ -691,7 +701,7 @@
       <div class="bloco">
         <div class="bloco-topo">
           <h3>Faltas, cancelamentos e abandono</h3>
-          <span class="sub">A planilha com as abas Para contatar e Faltas e cancelamentos. Alimenta a aba Recuperação de perdidos.</span>
+          <span class="sub">A planilha com as abas Para contatar e Faltas e cancelamentos. Alimenta a subaba Prospecção de perdidos, dentro de Pacientes.</span>
         </div>
         <div class="bloco-corpo">
           <div class="linha-form">
