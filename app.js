@@ -3443,6 +3443,47 @@ function preencheFiltrosEx() {
     st.value = v;
   }
 }
+/* Medalhas de pódio desenhadas em SVG, não em imagem: ficam nítidas em
+   qualquer tela, acompanham o tema e saem limpas na impressão do
+   relatório. Da quarta posição em diante volta a ser só o número, senão
+   o pódio perde o sentido. */
+const CORES_MEDALHA = {
+  1: ["#F7D154", "#D9A41C", "#7A5405", "ouro"],
+  2: ["#E3E9EE", "#AEB8C2", "#5F6B76", "prata"],
+  3: ["#EDB184", "#C47B42", "#6F3F17", "bronze"],
+};
+function medalha(pos) {
+  const c = CORES_MEDALHA[pos];
+  if (!c) return `<span class="pos-num">${pos}</span>`;
+  const [claro, medio, escuro, nome] = c;
+  return `<svg class="medalha" viewBox="0 0 26 33" width="24" height="30" role="img" ` +
+    `aria-label="${pos}º lugar, medalha de ${nome}">` +
+    `<path d="M6.5 1 L11.5 14 L5 16.5 Z" fill="${medio}"/>` +
+    `<path d="M19.5 1 L14.5 14 L21 16.5 Z" fill="${escuro}"/>` +
+    `<circle cx="13" cy="22" r="10.2" fill="${escuro}" opacity=".45"/>` +
+    `<circle cx="13" cy="21.5" r="10" fill="${medio}"/>` +
+    `<circle cx="13" cy="21.5" r="7.6" fill="${claro}"/>` +
+    `<text x="13" y="22" text-anchor="middle" dominant-baseline="central" ` +
+    `font-family="system-ui,sans-serif" font-size="9.5" font-weight="700" fill="${escuro}">${pos}</text>` +
+    `</svg>`;
+}
+function renderPodio(rank, ano) {
+  const cx = $("exPodio");
+  if (!cx) return;
+  if (rank.length < 2) { cx.innerHTML = ""; cx.hidden = true; return; }
+  cx.hidden = false;
+  const tres = rank.slice(0, 3);
+  const ordem = tres.length === 3 ? [tres[1], tres[0], tres[2]] : [tres[1], tres[0]];
+  cx.innerHTML = ordem.map(d => {
+    const pos = rank.indexOf(d) + 1;
+    return `<div class="podio-lugar p${pos}">` +
+      medalha(pos) +
+      `<div class="podio-nome">${esc(d.nome)}</div>` +
+      `<div class="podio-n">${d.n} ${d.n === 1 ? "exame" : "exames"}</div>` +
+      (d.cro ? `<div class="podio-pe">${esc(d.cro)}</div>` : "") +
+      `<div class="podio-base"><span>${pos}º</span></div></div>`;
+  }).join("");
+}
 function renderExames() {
   preencheFiltrosEx();
   const ano = $("exqAno").value || String(new Date().getFullYear());
@@ -3471,6 +3512,7 @@ function renderExames() {
     .map(d => ({ ...d, n: d.pedidos.filter(p => String(p.data).slice(0, 4) === ano && p.exame === ft).length }))
     .filter(d => d.n > 0).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR"));
   if (q) rank = rank.filter(d => normaliza(d.nome).includes(q) || normaliza(d.cro).includes(q));
+  renderPodio(rank, ano);
   $("exSub").textContent = rank.length
     ? `${rank.length} ${rank.length === 1 ? "dentista" : "dentistas"} em ${ano}` : "nada em " + ano;
   const t = $("tabExRank");
@@ -3485,7 +3527,7 @@ function renderExames() {
         const ult = d.pedidos.filter(p => String(p.data).slice(0, 4) === ano)
           .map(p => p.data).sort().slice(-1)[0];
         const soma = rank.reduce((s, x) => s + x.n, 0);
-        return `<tr><td style="width:1%"><span class="pill ${i < 3 ? "ok" : "neutro"}">${i + 1}</span></td>` +
+        return `<tr><td style="width:1%" class="col-pos">${medalha(i + 1)}</td>` +
           `<td style="white-space:normal;max-width:220px"><div class="nome-prof">${esc(d.nome)}</div>` +
           (d.endereco ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(d.endereco)}</div>` : "") + `</td>` +
           `<td style="white-space:nowrap">${esc(d.cro || "—")}</td>` +
@@ -3872,7 +3914,7 @@ function blocoExames(ano) {
   const porTipo = {};
   noAno.forEach(e => { porTipo[e.exame || "sem tipo"] = (porTipo[e.exame || "sem tipo"] || 0) + 1; });
   const linhas = rank.slice(0, 20).map((d, i) => [
-    i + 1, d.nome, d.cro || "—", d.telefone || "—", n0(d.n), relPct(d.n, soma)]);
+    (i + 1) + "º", d.nome, d.cro || "—", d.telefone || "—", n0(d.n), relPct(d.n, soma)]);
   const tipos = Object.entries(porTipo).sort((a, b) => b[1] - a[1]).slice(0, 10)
     .map(([k, v]) => [k, n0(v), relPct(v, noAno.length)]);
   return secao(`Exames por dentista solicitante, ${ano}`,
