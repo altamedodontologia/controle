@@ -533,7 +533,7 @@ function iniciar() {
   render();
 
   onSnapshot(collection(db, "profissionais"), snap => {
-    estado.profs = snap.docs.map(d => d.data())
+    estado.profs = snap.docs.map(d => d.data()).filter(p => !ehOculto(p.nome))
       .sort((a, b) => (a.ordem || 99) - (b.ordem || 99) || String(a.nome).localeCompare(String(b.nome)));
     preencheSelProf(); render();
   }, () => toast("Não consegui ler a equipe"));
@@ -650,6 +650,17 @@ function canonProf(nome) {
   if (t.startsWith("ANA PAULA") && t !== "ANA PAULA BRANCO" && t !== "ANA PAULA LIMA") t = "ANA PAULA LIMA";
   return t;
 }
+
+/* Dentistas que nao aparecem em nenhuma aba do sistema.
+   Pedido da gestao: nomes antigos e unidades que nao fazem parte da operacao atual.
+   Os trechos abaixo sao comparados sem acento e em maiusculo. */
+const DENTISTAS_OCULTOS = ["ANDRE VITOR", "FILIPI", "LUAN FERREIRA", "ADILSON",
+  "ELEONICE", "IPUA", "LUCAS FERREIRA DA SILVA"];
+function ehOculto(nome) {
+  const t = canonProf(nome);
+  if (!t) return false;
+  return DENTISTAS_OCULTOS.some(x => t.includes(x));
+}
 function celXL(ws, lin, col) {
   const c = ws[XLSX.utils.encode_cell({ r: lin, c: col })];
   return c ? c.v : null;
@@ -676,6 +687,7 @@ function extraiAgenda(wb, ano) {
         const rotulo = String(celXL(ws, r + 2, colNome) || "");
         if (!normaliza(rotulo).includes("AGEND")) break;
         const pid = canonProf(v);
+        if (ehOculto(pid)) break;
         const alvo = achado[mi] || (achado[mi] = {});
         const reg = alvo[pid] || (alvo[pid] = { nome: pid, dias: {} });
         for (const c in dias) {
@@ -1531,6 +1543,7 @@ function extraiRecup(wb) {
     const num = pega(iNum).replace(/\D/g, "");
     const nome = pega(iNome);
     if (!num || !nome) continue;
+    if (ehOculto(pega(iProf))) continue;
     fila[num] = {
       id: num, nome, telefone: pega(iTel) === "não cadastrado" ? "" : pega(iTel),
       ultima: isoDe(L[iUlt]), situacaoUlt: pega(iSit),
@@ -2104,6 +2117,7 @@ function extraiFin(wb) {
     const g = j => (j >= 0 && L[j] != null) ? String(L[j]).trim() : "";
     const nome = g(iNome);
     if (!nome) continue;
+    if (ehOculto(g(iProf))) continue;
     const id = g(iId).replace(/\D/g, "") || slug(nome + "-" + g(iCpf)).slice(0, 180);
     if (!id) continue;
     out.push({
