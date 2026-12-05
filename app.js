@@ -653,6 +653,7 @@ function render() {
   if (emConfig && !$("v-equipe").hidden) renderEquipe();
   if (emConfig && !$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
   if (emConfig && !$("v-auditoria").hidden && estado.dono) { carregaAuditoria(); renderAuditoria(); }
+  if (emConfig && !$("v-importar").hidden) carregaExames();
   if (emConfig && !$("v-rel").hidden) { carregaMarca(); carregaExames(); montaSeletoresRel(); montaRelEscolhas(); }
 }
 
@@ -1761,6 +1762,7 @@ const ZERAR = {
   zerRc:    { col: "recuperacao", rot: "prospecção de perdidos",   ids: () => estado.recup.map(x => String(x.id)) },
   zerFi:    { col: "financeiro",  rot: "contas a receber",          ids: () => estado.fin.map(x => String(x.id)) },
   zerEx:    { col: "exames",      rot: "exames por dentista",      ids: () => estado.exames.map(x => String(x.id)) },
+  zerEx2:   { col: "exames",      rot: "exames por dentista",      ids: () => estado.exames.map(x => String(x.id)) },
   zerLe:    { col: "leads",       rot: "dentistas da prospecção",   ids: () => estado.leads.map(x => String(x.id)) },
 };
 async function apagaTudo(b) {
@@ -2177,6 +2179,106 @@ document.addEventListener("click", e => {
     `</tbody></table></td>`;
   linha.after(tr);
 });
+
+/* --- importação dos exames solicitados por dentista ---
+   Aceita a planilha consolidada, uma linha por dentista e período, com a
+   quantidade de solicitações. É assim que o histórico do iDoc entra sem
+   virar milhares de documentos. O identificador vem do nome mais o
+   período, então reimportar corrige em vez de duplicar. */
+function extraiExames(wb) {
+  const achados = {};
+  wb.SheetNames.forEach(nome => {
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, defval: null, blankrows: false });
+    let hi = -1;
+    for (let i = 0; i < Math.min(linhas.length, 20); i++) {
+      const txt = normaliza((linhas[i] || []).join("|"));
+      if (txt.includes("DENTISTA") && (txt.includes("QUANTIDADE") || txt.includes("EXAMES") ||
+          txt.includes("ANO") || txt.includes("DATA"))) { hi = i; break; }
+    }
+    if (hi < 0) return;
+    const cab = (linhas[hi] || []).map(x => normaliza(x));
+    const ix = a => cab.findIndex(c => c && c.includes(a));
+    const iDen = ix("DENTISTA"), iQtd = ix("QUANTIDADE") >= 0 ? ix("QUANTIDADE") : ix("EXAMES"),
+      iAno = ix("ANO"), iData = ix("DATA"), iTipo = ix("EXAME SOLICITADO") >= 0 ? ix("EXAME SOLICITADO") : ix("TIPO"),
+      iCro = ix("CRO"), iTel = ix("TELEFONE"), iEnd = ix("ENDERECO"), iObs = ix("OBSERVAC");
+    if (iDen < 0) return;
+    for (let i = hi + 1; i < linhas.length; i++) {
+      const L = linhas[i] || [];
+      const pega = j => (j >= 0 && L[j] != null) ? String(L[j]).trim() : "";
+      const dentista = pega(iDen);
+      if (!dentista || normaliza(dentista) === "TOTAL") continue;
+      const qtd = Math.max(1, parseInt(String(pega(iQtd)).replace(/\D/g, ""), 10) || 1);
+      let data = "";
+      if (iData >= 0 && L[iData] != null) {
+        const v = L[iData];
+        if (typeof v === "number") {
+          const d = new Date(Date.UTC(1899, 11, 30) - 0 + v * 86400000);
+          data = d.toISOString().slice(0, 10);
+        } else {
+          const m = String(v).match(/(\d{2})\/(\d{2})\/(\d{4})/);
+          if (m) data = `${m[3]}-${m[2]}-${m[1]}`;
+          else if (/^\d{4}-\d{2}-\d{2}$/.test(String(v).trim())) data = String(v).trim();
+        }
+      }
+      if (!data) {
+        const ano = String(pega(iAno)).match(/\d{4}/);
+        if (!ano) continue;
+        data = ano[0] + "-12-31";
+      }
+      const id = ("imp-" + slug(dentista) + "-" + data.replace(/-/g, "")).slice(0, 180);
+      const ja = achados[id];
+      if (ja) { ja.quantidade += qtd; continue; }
+      achados[id] = { id, dentista, data, quantidade: qtd,
+        exame: pega(iTipo) || "Documentação", cro: pega(iCro), telefone: pega(iTel),
+        endereco: pega(iEnd), obs: pega(iObs) || "importado de planilha" };
+    }
+  });
+  return achados;
+}
+$("impExArq") && ($("impExArq").onchange = async () => {
+  const alvo = $("impExPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impExArq"));
+    const lista = Object.values(extraiExames(wb));
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava uma coluna DENTISTA junto de QUANTIDADE, e mais ANO ou DATA.</p>`;
+      return;
+    }
+    const total = lista.reduce((s, x) => s + x.quantidade, 0);
+    const porAno = {};
+    lista.forEach(l => { const a = l.data.slice(0, 4); porAno[a] = (porAno[a] || 0) + l.quantidade; });
+    const nomes = new Set(lista.map(l => normaliza(l.dentista))).size;
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Ano</th><th class="n">Exames</th></tr></thead><tbody>` +
+      Object.keys(porAno).sort().map(a => `<tr><td class="nome-prof">${esc(a)}</td><td class="n">${porAno[a]}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${total}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">${lista.length} lançamentos, ${nomes} dentistas, ${total} exames no total. ` +
+      `Reimportar o mesmo arquivo corrige os valores em vez de somar de novo.</p>` +
+      `<button class="btn-primario" id="impExOk">Gravar ${lista.length} lançamentos</button>`;
+    $("impExOk").onclick = () => gravaExames(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+async function gravaExames(lista) {
+  const btn = $("impExOk");
+  btn.disabled = true;
+  try {
+    let lote = writeBatch(db), n = 0, feitos = 0;
+    for (const l of lista) {
+      lote.set(doc(db, "exames", l.id), { ...l,
+        por: estado.email, porNome: estado.nome, em: new Date().toISOString() });
+      feitos++;
+      if (++n >= 400) { await lote.commit(); lote = writeBatch(db); n = 0; btn.textContent = `Gravando ${feitos}...`; }
+    }
+    if (n) await lote.commit();
+    btn.textContent = "Importado";
+    registra("Importou exames por dentista", String(feitos) + " lançamentos", "");
+    toast(`${feitos} lançamentos gravados`);
+  } catch (e) { btn.disabled = false; toast("Não consegui gravar"); }
+}
 
 /* --- importação da base de dentistas --- */
 function extraiLeads(wb) {
