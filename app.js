@@ -879,7 +879,7 @@ async function gravaPrecos(porGrupo, grupos) {
   }
 }
 
-/* ===================== limpezas do plano Vida Mais ===================== */
+/* ===================== limpezas V+B (Vida Mais Benefícios) ===================== */
 /* Um documento por contrato, com os membros dentro. São 1.940 contratos para
    7.126 vidas: guardar vida por vida estouraria a cota gratuita de leitura do
    Firestore toda vez que alguém abrisse a aba. */
@@ -892,7 +892,7 @@ async function carregaLimpezas() {
     estado.lim = snap.docs.map(d => d.data()).filter(Boolean);
     preencheFiltrosLim();
     if (!$("v-limpezas").hidden) renderLimpezas();
-  }, () => toast("Não consegui ler as limpezas do plano"));
+  }, () => toast("Não consegui ler as limpezas V+B"));
 }
 
 /* achata contratos em pessoas, que é como a recepção trabalha */
@@ -949,7 +949,7 @@ function renderLimpezas() {
   const t = $("tabLimpezas");
   if (!estado.lim.length) {
     t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhum associado importado</strong>` +
-      `Suba a planilha de limpezas do Vida Mais pela aba Importar.</div></td></tr></tbody>`;
+      `Suba a planilha de limpezas V+B pela aba Importar.</div></td></tr></tbody>`;
     $("limSub").textContent = ""; $("limTiles").innerHTML = ""; return;
   }
   const ano = ANO_DIREITO();
