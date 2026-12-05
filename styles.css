@@ -413,3 +413,28 @@ td{font-size:14.5px}
   .r-tab thead{display:table-header-group}
   .r-cabeca{position:running(topo)}
 }
+
+/* ===== saudação e o dia de hoje no painel ===== */
+.saudacao{margin:0 0 18px}
+.saudacao h1{margin:0;font-size:26px;letter-spacing:-.02em;font-weight:700}
+.saudacao p{margin:3px 0 0;font-size:13.5px;color:var(--muted)}
+.dia-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(248px,1fr));gap:10px}
+.dia-cartao{border:1px solid var(--line);border-radius:11px;padding:12px 13px;background:var(--surface)}
+.dia-cartao.eu{border-color:var(--azul);background:var(--azul-fundo)}
+.dia-nome{display:flex;align-items:baseline;gap:7px;font-weight:600;font-size:14px;
+  margin-bottom:8px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+.dia-nome span{font-size:10.5px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.dia-itens{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.dia-item{display:flex;gap:8px;align-items:baseline;font-size:12.5px;line-height:1.35;
+  padding-left:8px;border-left:2px solid var(--line-forte)}
+.dia-item.reuniao{border-left-color:var(--azul)}
+.dia-item.folga,.dia-item.ferias{border-left-color:#B9770E}
+.dia-item.tarefa{border-left-color:var(--ciano-texto)}
+.dia-item b{font-variant-numeric:tabular-nums;font-size:12px;flex:none}
+.dia-item b.semhora{font-weight:500;color:var(--muted);font-size:11px}
+.dia-item i{font-style:normal;color:var(--muted);font-size:11.5px}
+.dia-livre{margin:0;font-size:12.5px;color:var(--muted)}
+@media (max-width:560px){
+  .saudacao h1{font-size:22px}
+  .dia-grade{grid-template-columns:1fr}
+}

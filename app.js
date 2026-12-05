@@ -632,7 +632,7 @@ function preencheSelProf() {
   s.value = v;
 }
 function render() {
-  if (!$("v-painel").hidden) renderPainel();
+  if (!$("v-painel").hidden) { carregaAgenda(); carregaLeads(); renderDiaDeHoje(); renderPainel(); }
   if (!$("v-lanc").hidden) renderGrade();
   if (!$("v-listas").hidden) renderListas();
   if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
@@ -682,12 +682,15 @@ function iniciar() {
     estado.listas = snap.docs.map(d => d.data()); render();
   }, () => {});
 
-  if (estado.admin) {
-    onSnapshot(collection(db, "equipe"), snap => {
-      estado.acesso = snap.docs.map(d => d.data());
-      if (!$("v-equipe").hidden) renderEquipe();
-    }, () => {});
-  }
+  /* a lista da equipe serve para todo mundo: é dela que saem os nomes da
+     agenda, do responsável da ficha e do resumo do dia no painel. Ver quem
+     é da equipe não é o mesmo que poder alterar, e as regras do Firestore
+     já separam as duas coisas. */
+  onSnapshot(collection(db, "equipe"), snap => {
+    estado.acesso = snap.docs.map(d => d.data());
+    if (!$("v-equipe").hidden) renderEquipe();
+    if (!$("v-painel").hidden) renderDiaDeHoje();
+  }, () => {});
 }
 
 /* ===================== tabela de preços ===================== */
@@ -1324,6 +1327,7 @@ async function carregaAgenda() {
     estado.compromissos = snap.docs.map(d => d.data()).filter(Boolean);
     preencheFiltrosAg();
     if (!$("v-agenda").hidden) renderAgenda();
+    if (!$("v-painel").hidden) renderDiaDeHoje();
   }, () => toast("Não consegui ler a agenda"));
 }
 /* retornos de prospecção vencidos, derivados e não gravados */
@@ -3375,6 +3379,78 @@ async function gravaFin(lista) {
     btn.disabled = false; btn.textContent = "Tentar de novo";
     toast(e.code === "permission-denied" ? "Sem permissão para gravar no financeiro" : "Falhou ao gravar");
   }
+}
+
+/* ===================== saudação e o dia de hoje =====================
+   O painel abre pelo que a pessoa precisa saber agora: como está o dia
+   dela e o da equipe. Os compromissos vêm da Agenda da equipe e os
+   retornos vencidos são calculados na hora pela rotina de contato de
+   cada clínica da prospecção. */
+const DIAS_SEMANA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira",
+                     "quinta-feira", "sexta-feira", "sábado"];
+function saudacaoDaHora(h) {
+  if (h < 12) return "Bom dia";
+  if (h < 18) return "Boa tarde";
+  return "Boa noite";
+}
+function renderSaudacao() {
+  const ag = new Date();
+  const nome = (estado.nome || "").trim().split(/\s+/)[0] || "";
+  $("olaTit").textContent = saudacaoDaHora(ag.getHours()) + (nome ? ", " + nome : "") + "!";
+  $("olaData").textContent = DIAS_SEMANA[ag.getDay()] + ", " + ag.getDate() + " de " +
+    MESES[ag.getMonth()].toLowerCase() + " de " + ag.getFullYear();
+}
+/* a saudação acompanha o relógio sem recarregar a página nem ler o banco:
+   quem deixa o sistema aberto de manhã não vê bom dia à tarde */
+setInterval(() => { if (!$("v-painel")?.hidden && estado.email) renderSaudacao(); }, 60000);
+function renderDiaDeHoje() {
+  renderSaudacao();
+  const cx = $("diaGrade");
+  if (!cx) return;
+  const hoje = new Date().toISOString().slice(0, 10);
+  const doDia = (estado.compromissos || []).filter(c =>
+    c.data === hoje || (c.ate && c.data <= hoje && c.ate >= hoje));
+
+  /* uma coluna por pessoa da equipe, começando por quem está logado,
+     mais uma coluna para o que é da equipe toda */
+  const pessoas = [...new Set([
+    ...(estado.acesso || []).map(a => a.nome).filter(Boolean),
+    ...doDia.map(c => c.quem).filter(Boolean),
+  ])].sort((a, b) => {
+    const eu = normaliza(estado.nome);
+    if (normaliza(a) === eu) return -1;
+    if (normaliza(b) === eu) return 1;
+    return a.localeCompare(b, "pt-BR");
+  });
+  const geral = doDia.filter(c => !String(c.quem || "").trim());
+
+  const cartao = (titulo, itens, destaque, pe) =>
+    `<div class="dia-cartao${destaque ? " eu" : ""}">` +
+    `<div class="dia-nome">${esc(titulo)}${pe ? `<span>${esc(pe)}</span>` : ""}</div>` +
+    (itens.length
+      ? `<ul class="dia-itens">` + itens.sort((a, b) =>
+          String(a.hora || "~").localeCompare(String(b.hora || "~"))).map(c =>
+          `<li class="dia-item ${esc(c.tipo || "outro")}">` +
+          (c.hora ? `<b>${esc(c.hora)}</b>` : `<b class="semhora">dia todo</b>`) +
+          `<span>${esc(c.titulo)}` +
+          (c.ate && c.ate !== c.data ? ` <i>até ${esc(dataBr(c.ate))}</i>` : "") +
+          `</span></li>`).join("") + `</ul>`
+      : `<p class="dia-livre">Sem compromisso lançado para hoje.</p>`) +
+    `</div>`;
+
+  let html = "";
+  if (geral.length) html += cartao("Equipe toda", geral, false, "compromisso de todos");
+  pessoas.forEach(n => {
+    const meus = doDia.filter(c => c.quem === n);
+    const sou = normaliza(n) === normaliza(estado.nome);
+    html += cartao(n, meus, sou, sou ? "você" : "");
+  });
+  cx.innerHTML = html || `<p class="dia-livre">Ninguém cadastrado na equipe ainda.</p>`;
+
+  const vencidos = itensDoSistema().filter(i => i.atraso > 0).length;
+  const n = doDia.length;
+  $("diaSub").innerHTML = (n ? `${n} ${n === 1 ? "compromisso hoje" : "compromissos hoje"}` : "nenhum compromisso hoje") +
+    (vencidos ? ` · <span class="pill crit">${vencidos} ${vencidos === 1 ? "retorno de prospecção vencido" : "retornos de prospecção vencidos"}</span>` : "");
 }
 
 /* ===================== relatórios =====================
