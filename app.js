@@ -1919,6 +1919,7 @@ function renderFin() {
   if (q) itens = itens.filter(f => normaliza(f.nome).includes(q) ||
     (qd && (soDigitos(f.telefone).includes(qd) || soDigitos(f.cpf).includes(qd))));
   itens.sort((a, b) => (+b.valor || 0) - (+a.valor || 0));
+  window.__finFiltrado = itens;
   const soma = itens.reduce((s, f) => s + (+f.valor || 0), 0);
   $("finSub").textContent = `${itens.length} pacientes · ${brl2(soma)}`;
   if (!itens.length) {
@@ -1953,6 +1954,7 @@ function renderFin() {
         `</td>` +
         `<td><button class="btn-icone" data-fcont="${esc(f.id)}">Registrar</button>` +
         ((f.pagamentos || "").trim() ? ` <button class="btn-icone" data-fhist="${esc(f.id)}">Pagamentos</button>` : "") +
+        ((estado.admin || estado.dono) ? ` <button class="btn-icone" data-fdel="${esc(f.id)}">Remover</button>` : "") +
         `</td></tr>`;
     }).join("") + `</tbody>`;
 }
@@ -2031,6 +2033,47 @@ document.addEventListener("click", e => {
   };
   tr.querySelector(".fSalvar").onclick = salvar;
   inp.onkeydown = ev => { if (ev.key === "Enter") salvar(); };
+});
+
+/* remover registro do financeiro, só gestão com acesso ou a conta dona */
+document.addEventListener("click", async e => {
+  const b = e.target.closest?.("[data-fdel]");
+  if (!b) return;
+  if (!(estado.admin || estado.dono)) { toast("Só a gestão remove"); return; }
+  const id = b.getAttribute("data-fdel");
+  if (b.dataset.confirma !== "1") {
+    b.dataset.confirma = "1"; b.textContent = "Confirmar";
+    setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover"; } }, 4000);
+    return;
+  }
+  try { await deleteDoc(doc(db, "financeiro", String(id))); toast("Removido do financeiro"); }
+  catch (err) { toast("Não consegui remover"); }
+});
+
+/* limpeza em lote do que está filtrado na tela */
+$("finLimpar") && ($("finLimpar").onclick = async () => {
+  if (!(estado.admin || estado.dono)) { toast("Só a gestão remove"); return; }
+  const btn = $("finLimpar");
+  const alvo = window.__finFiltrado || [];
+  if (!alvo.length) { toast("Nada na tela para remover"); return; }
+  if (btn.dataset.confirma !== "1") {
+    btn.dataset.confirma = "1";
+    btn.textContent = `Confirmar remoção de ${alvo.length}`;
+    setTimeout(() => { if (btn.isConnected) { btn.dataset.confirma = ""; btn.textContent = "Remover os da tela"; } }, 6000);
+    return;
+  }
+  btn.disabled = true;
+  try {
+    let lote = writeBatch(db), n = 0, feitos = 0;
+    for (const f of alvo) {
+      lote.delete(doc(db, "financeiro", String(f.id)));
+      feitos++;
+      if (++n >= 300) { await lote.commit(); lote = writeBatch(db); n = 0; }
+    }
+    if (n) await lote.commit();
+    toast(`${feitos} registros removidos`);
+  } catch (e) { toast("Falhou ao remover"); }
+  btn.disabled = false; btn.dataset.confirma = ""; btn.textContent = "Remover os da tela";
 });
 
 /* --- importação das contas a receber --- */
