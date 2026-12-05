@@ -481,7 +481,11 @@ body{
 /* barra superior com degradê e um fio de luz embaixo */
 .topo{background:linear-gradient(103deg, var(--topo-1) 0%, var(--topo-2) 48%, var(--topo-3) 100%);
   box-shadow:0 1px 0 rgba(255,255,255,.08) inset, 0 6px 22px rgba(10,30,48,.18)}
-.abas{background:transparent;backdrop-filter:saturate(1.1)}
+/* a barra de abas vira coluna lateral no desktop e faixa no celular:
+   nos dois casos ela é escura, com o texto em branco, então precisa do
+   degradê e não de fundo transparente */
+.abas{background:linear-gradient(165deg, var(--topo-2) 0%, var(--topo-1) 100%);
+  box-shadow:1px 0 0 rgba(255,255,255,.06) inset}
 .aba{border-radius:9px 9px 0 0;transition:background .15s ease,color .15s ease}
 .aba:hover{background:rgba(255,255,255,.09)}
 .aba[aria-selected="true"]{background:rgba(255,255,255,.13)}
