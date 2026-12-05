@@ -901,9 +901,10 @@ function vidasLim(ano) {
   for (const c of estado.lim) {
     for (const m of (c.membros || [])) {
       const feita = (m.limpezas || {})[ano] || "";
+      const origem = (m.origens || {})[ano] || "";
       out.push({
         ...m, contrato: c.id, titular: c.titular, plano: c.plano || "",
-        adesao: c.adesao || "", feita,
+        adesao: c.adesao || "", feita, origem,
         sit: feita ? "fez" : (m.veio ? "veio" : "naoveio")
       });
     }
@@ -997,7 +998,8 @@ function renderLimpezas() {
         `<td>${esc(telBr(v.tel))}` +
         (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">abrir no WhatsApp</a></div>` : "") + `</td>` +
         `<td>${v.feita ? `<span class="pill ok">${esc(dataBr(v.feita))}</span>` : "—"}` +
-        (v.trecho ? `<div class="pe" style="font-size:11px;color:var(--muted);white-space:normal;max-width:200px">${esc(v.trecho)}</div>` : "") + `</td>` +
+        (v.feita && v.origem ? `<div class="pe" style="font-size:11px;color:var(--muted)">${esc(v.origem)}</div>` : "") +
+        (v.feita && v.trecho ? `<div class="pe" style="font-size:11px;color:var(--muted);white-space:normal;max-width:200px">${esc(v.trecho)}</div>` : "") + `</td>` +
         `<td>${v.feita
             ? `<button class="btn-icone" data-ldesf="${esc(v.contrato)}|${esc(v.cpf)}">Desfazer</button>`
             : `<button class="btn-icone" data-lfeita="${esc(v.contrato)}|${esc(v.cpf)}">Marcar feita</button>`}</td>` +
@@ -1017,8 +1019,10 @@ async function gravaLimpeza(contrato, cpf, dataIso) {
   const membros = (c.membros || []).map(m => {
     if (soDigitos(m.cpf) !== soDigitos(cpf)) return m;
     const lz = { ...(m.limpezas || {}) };
-    if (dataIso) lz[ano] = dataIso; else delete lz[ano];
-    return { ...m, limpezas: lz, origem: dataIso ? "marcado na recepção" : "" };
+    const og = { ...(m.origens || {}) };
+    if (dataIso) { lz[ano] = dataIso; og[ano] = "marcado na recepção"; }
+    else { delete lz[ano]; delete og[ano]; }
+    return { ...m, limpezas: lz, origens: og };
   });
   try {
     await updateDoc(doc(db, "limpezas", contrato),
@@ -1073,7 +1077,7 @@ function extraiLimpezas(wb, ano) {
     const d = isoDe(g(iLimp));
     const m = { nome, tipo: g(iTipo) || "Dependente", cpf: soDigitos(g(iCpf)), tel: g(iTel),
       veio: normaliza(g(iVeio)) === "SIM", trecho: g(iTre), limpezas: {} };
-    if (d) { m.limpezas[ano] = d; m.origem = "prontuário do Simples Dental"; }
+    if (d) { m.limpezas[ano] = d; m.origens = { [ano]: "prontuário do Simples Dental" }; }
     ct.membros.push(m);
   }
   return Object.values(contratos);
@@ -1123,8 +1127,12 @@ async function gravaLimpezas(lista, ano) {
           const v = porCpf[soDigitos(m.cpf)];
           if (!v) return m;
           const lz = { ...(v.limpezas || {}), ...m.limpezas };
-          if (!m.limpezas[ano] && (v.limpezas || {})[ano]) lz[ano] = v.limpezas[ano];
-          return { ...m, limpezas: lz };
+          const og = { ...(v.origens || {}), ...(m.origens || {}) };
+          if (!m.limpezas[ano] && (v.limpezas || {})[ano]) {
+            lz[ano] = v.limpezas[ano];
+            og[ano] = (v.origens || {})[ano] || "marcado na recepção";
+          }
+          return { ...m, limpezas: lz, origens: og };
         });
         if (!c.adesao && velho.adesao) c.adesao = velho.adesao;
       }
