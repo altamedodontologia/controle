@@ -3504,7 +3504,20 @@ async function carregaExames() {
     if (!$("v-exames").hidden) renderExames();
   }, () => toast("Não consegui ler os exames solicitados"));
 }
-const chaveDent = (nome, cro) => soDigitos(cro) ? "c:" + soDigitos(cro) : "n:" + slug(nome || "");
+/* Alguns solicitantes chegam do iDoc em sigla ou abreviados, e a gestão
+   já sabe quem são. A tabela abaixo diz o nome por extenso na tela e no
+   relatório, sem mexer no que foi lançado: o histórico continua igual ao
+   que está no iDoc, e grafias diferentes da mesma pessoa passam a contar
+   como uma só no ranking. */
+const APELIDOS = [
+  [/^ceo$/i, "Centro de Odontologia de Guará (CEO)"],
+];
+function nomeDentista(n) {
+  const t = String(n || "").trim();
+  for (const [re, nome] of APELIDOS) if (re.test(t)) return nome;
+  return t;
+}
+const chaveDent = (nome, cro) => soDigitos(cro) ? "c:" + soDigitos(cro) : "n:" + slug(nomeDentista(nome) || "");
 /* Uma linha pode valer por várias solicitações. É o que permite trazer o
    histórico do iDoc sem criar milhares de documentos, e o lançamento do
    dia a dia continua valendo 1 sem ninguém precisar pensar nisso. */
@@ -3515,8 +3528,9 @@ function dentistasConhecidos() {
   [...(estado.exames || [])].sort((a, b) => String(a.data).localeCompare(String(b.data)))
     .forEach(e => {
       const k = chaveDent(e.dentista, e.cro);
-      const d = m.get(k) || { chave: k, nome: e.dentista, cro: "", telefone: "", endereco: "", pedidos: [] };
-      d.nome = e.dentista || d.nome;
+      const nome = nomeDentista(e.dentista);
+      const d = m.get(k) || { chave: k, nome, cro: "", telefone: "", endereco: "", pedidos: [] };
+      d.nome = nome || d.nome;
       if (e.cro) d.cro = e.cro;
       if (e.telefone) d.telefone = e.telefone;
       if (e.endereco) d.endereco = e.endereco;
@@ -3670,7 +3684,7 @@ function renderExames() {
   /* lista crua */
   let lista = noAno.slice();
   if (ft) lista = lista.filter(e => e.exame === ft);
-  if (q) lista = lista.filter(e => normaliza(e.dentista).includes(q) || normaliza(e.cro).includes(q));
+  if (q) lista = lista.filter(e => normaliza(nomeDentista(e.dentista)).includes(q) || normaliza(e.cro).includes(q));
   lista.sort((a, b) => String(b.data).localeCompare(String(a.data)));
   $("exSub2").textContent = `${lista.length} ${lista.length === 1 ? "solicitação" : "solicitações"}`;
   const t2 = $("tabExames");
@@ -3680,7 +3694,7 @@ function renderExames() {
       `<th>Lançado por</th><th></th></tr></thead><tbody>` +
       lista.slice(0, 400).map(e =>
         `<tr><td style="white-space:nowrap">${esc(dataBr(e.data))}</td>` +
-        `<td style="white-space:normal;max-width:200px">${esc(e.dentista)}</td>` +
+        `<td style="white-space:normal;max-width:200px">${esc(nomeDentista(e.dentista))}</td>` +
         `<td style="white-space:nowrap">${esc(e.cro || "—")}</td>` +
         `<td style="white-space:normal;max-width:210px">${esc(e.exame || "—")}` +
         (qtdDe(e) > 1 ? `<div class="pe" style="font-size:11.5px;color:var(--muted)">${qtdDe(e)} solicitações neste lançamento</div>` : "") + `</td>` +
