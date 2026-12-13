@@ -16,6 +16,7 @@ service cloud.firestore {
     }
     function fundadora() {
       return logado() && request.auth.token.email in [
+        'marketing@altamedodontologia.com.br',
         'marketing.altamed@gmail.com'
       ];
     }

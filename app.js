@@ -28,7 +28,15 @@ const db = getFirestore(app);
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const MESC  = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const hoje = new Date();
-const DONO = "marketing.altamed@gmail.com";
+/* Contas donas do sistema. A primeira é a oficial, no domínio da clínica.
+   A segunda fica como reserva de acesso: se o login do domínio falhar, a
+   conta antiga ainda entra e ninguém perde a administração. Para deixar
+   só a oficial, basta apagar a segunda linha. */
+const DONOS = [
+  "marketing@altamedodontologia.com.br",
+  "marketing.altamed@gmail.com",
+];
+const DONO = DONOS[0];
 /* Alterar usuários é uma permissão à parte, gravada na ficha de cada
    pessoa. Ter senha de gestão libera o resto do sistema, não a criação
    e a remoção de usuários. Só a conta dona concede essa permissão. */
@@ -190,7 +198,7 @@ onAuthStateChanged(auth, async user => {
   $("telaLogin").hidden = true; $("telaBloqueio").hidden = true; $("app").hidden = false;
   $("quem").textContent = (estado.nome || "").split(" ")[0];
   $("blocoNovoContrato").hidden = !estado.admin;
-  estado.dono = estado.email === DONO;
+  estado.dono = DONOS.includes(estado.email);
   estado.equipeAdmin = podeEquipe();
   ligaPonte();
   if (estado.dono) { estado.admin = true; estado.financeiro = true; }
