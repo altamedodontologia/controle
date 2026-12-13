@@ -1,0 +1,14 @@
+Options -Indexes
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+
+  # A pagina nunca fica guardada em cache. Assim, quando o sistema e
+  # atualizado, o navegador le o index novo e pega o app.js e o styles.css
+  # com o numero de versao atual, em vez de servir a copia antiga.
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+    Header set Pragma "no-cache"
+  </FilesMatch>
+</IfModule>
