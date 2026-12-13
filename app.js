@@ -182,6 +182,11 @@ onAuthStateChanged(auth, async user => {
   estado.admin = false;
 
   let liberado = false;
+  /* A conta dona nunca pode ficar de fora. Ela entra mesmo sem registro na
+     lista da equipe, senao um cadastro apagado por engano, ou um e-mail novo
+     que ainda nao foi incluido, tranca a dona para fora do proprio sistema.
+     As regras do Firestore ja tratam a fundadora da mesma forma. */
+  const ehDono = DONOS.includes(estado.email);
   try {
     const d = await getDoc(doc(db, "equipe", estado.email));
     liberado = d.exists();
@@ -189,6 +194,7 @@ onAuthStateChanged(auth, async user => {
     estado.financeiro = liberado && d.data().financeiro === true;
     estado.gerencia = liberado && d.data().gerencia === true;
   } catch (e) { liberado = false; }
+  if (ehDono) liberado = true;
 
   if (!liberado) {
     $("emailBloqueado").textContent = estado.email;
