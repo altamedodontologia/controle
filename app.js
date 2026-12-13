@@ -28,13 +28,12 @@ const db = getFirestore(app);
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const MESC  = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const hoje = new Date();
-/* Contas donas do sistema. A primeira é a oficial, no domínio da clínica.
-   A segunda fica como reserva de acesso: se o login do domínio falhar, a
-   conta antiga ainda entra e ninguém perde a administração. Para deixar
-   só a oficial, basta apagar a segunda linha. */
+/* Conta dona do sistema. E o e-mail oficial, no dominio da clinica.
+   Para passar a administracao para outra conta, troque o endereco aqui e
+   tambem na funcao fundadora() das regras do Firestore. Os dois precisam
+   combinar: um manda na tela, o outro manda no banco. */
 const DONOS = [
   "marketing@altamedodontologia.com.br",
-  "marketing.altamed@gmail.com",
 ];
 const DONO = DONOS[0];
 /* Alterar usuários é uma permissão à parte, gravada na ficha de cada
