@@ -173,6 +173,13 @@ service cloud.firestore {
       allow update, delete: if gestao() || fundadora();
     }
 
+    /* planos: as tabelas de valores por convenio. Todo mundo le, porque o
+       orcamento precisa do preco, mas so a gestao muda preco. */
+    match /planos/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update, delete: if gestao() || fundadora();
+    }
+
     match /catalogo/{doc} {
       allow read: if equipe() || fundadora();
       allow create, update, delete: if gestao() || fundadora();

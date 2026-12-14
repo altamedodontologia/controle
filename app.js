@@ -62,6 +62,7 @@ const estado = {
   retRegras: {},
   com: [], comCarregado: false, pctCom: {}, pctCarregado: false,
   cat: [], catCarregado: false,
+  planos: [], planosCarregado: false, plAberto: null, plEsp: "", plPadrao: null,
   consultas: {}, consultasCarregado: false,
   evol: {}, evolCarregado: false,
   procs: [], procsCarregado: false,
@@ -298,6 +299,7 @@ onAuthStateChanged(auth, async user => {
   $("s-fin").hidden = !estado.financeiro;
   $("s-rel").hidden = !(estado.admin || estado.financeiro);
   $("s-aud").hidden = !estado.dono;
+  $("s-planos").hidden = !estado.admin;
   $("s-pct").hidden = !estado.admin;
   $("s-bkp").hidden = !estado.dono;
   $("s-imp").hidden = !estado.dono;
@@ -306,7 +308,7 @@ onAuthStateChanged(auth, async user => {
   $("s-sd").hidden = !estado.admin;
   $("t-config").hidden = $("s-equipe").hidden && $("s-fin").hidden
     && $("s-rel").hidden && $("s-aud").hidden && $("s-imp").hidden && $("s-bkp").hidden
-    && $("s-pct").hidden
+    && $("s-pct").hidden && $("s-planos").hidden
     && $("s-sd").hidden;
   if ($("blocoNovoUsuario")) $("blocoNovoUsuario").hidden = !estado.equipeAdmin;
   if ($("avisoEquipeLeitura")) $("avisoEquipeLeitura").hidden = estado.equipeAdmin;
@@ -352,7 +354,7 @@ const GRUPOS = {
   "v-clinica": [["s-vendas", "v-vendas"], ["s-com", "v-com"], ["s-tab", "v-tab"],
                ["s-orc", "v-orc"], ["s-prot", "v-prot"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
-               ["s-rel", "v-rel"], ["s-pct", "v-pct"], ["s-bkp", "v-bkp"],
+               ["s-rel", "v-rel"], ["s-planos", "v-planos"], ["s-pct", "v-pct"], ["s-bkp", "v-bkp"],
                ["s-imp", "v-importar"], ["s-sd", "v-sd"]],
 };
 const grupoDoBotao = b => Object.keys(GRUPOS).find(g => GRUPOS[g].some(([x]) => x === b));
@@ -768,6 +770,7 @@ function render() {
   if (emClin && !$("v-com").hidden) { carregaCom(); carregaPct(); renderCom(); previaCom(); }
   if (emClin && !$("v-tab").hidden) { carregaCat(); renderCat(); }
   if (!$("v-pct").hidden) { carregaPct(); renderPct(); }
+  if (!$("v-planos").hidden) { carregaPlanos(); renderPlanos(); }
   if (!$("v-bkp").hidden) { carregaBkp(); renderBkp(); }
   if (emClin && !$("v-orc").hidden) { carregaOrc(); renderOrc(); }
   if (emClin && !$("v-prot").hidden) { carregaProt(); renderProt(); }
@@ -789,7 +792,7 @@ function iniciar() {
   montaSeletores();
   ligaClinica();
   ligaVendas();
-  ligaCom(); ligaPct(); ligaCat(); carregaCat(); ligaEstoque();
+  ligaCom(); ligaPct(); ligaCat(); carregaCat(); ligaEstoque(); ligaPlanos();
   if ($("bkpGerar")) $("bkpGerar").onclick = () => geraBackup(false);
   if ($("bkpPlan")) $("bkpPlan").onclick = () => geraBackup(true);
   ligaExtras();
@@ -1928,6 +1931,7 @@ const ZERAR = {
   zerOr:    { col: "orcamentos",  rot: "orçamentos",               ids: () => estado.orc.map(x => String(x.id)) },
   zerTp:    { col: "catalogo",    rot: "a tabela de procedimentos", ids: () => estado.cat.map(x => String(x.id)) },
   zerEs:    { col: "estoque",     rot: "o estoque",                ids: () => estado.est.map(x => String(x.id)) },
+  zerPl:    { col: "planos",      rot: "os planos",                 ids: () => estado.planos.map(x => String(x.id)) },
 };
 async function apagaTudo(b) {
   const cfg = ZERAR[b.id];
@@ -6949,13 +6953,24 @@ async function carregaCat() {
 const achaProc = nome => {
   const n = normaliza(nome || "");
   if (!n) return null;
-  return (estado.cat || []).find(x => normaliza(x.nome) === n) ||
-    (estado.cat || []).find(x => n.length > 5 && normaliza(x.nome).includes(n)) || null;
+  /* primeiro a tabela de procedimentos, que é onde ficam mínimo e máximo;
+     se não achar, o plano padrão, que traz o valor praticado hoje */
+  const noCat = (estado.cat || []).find(x => normaliza(x.nome) === n) ||
+    (estado.cat || []).find(x => n.length > 5 && normaliza(x.nome).includes(n));
+  if (noCat) return noCat;
+  const pp = planoPadrao();
+  const noPlano = pp && (pp.procedimentos || []).find(x => normaliza(x.nome) === n);
+  if (noPlano) return { nome: noPlano.nome, grupo: noPlano.esp, minimo: 0,
+    sugerido: noPlano.valor, maximo: 0, custo: noPlano.custo, vb: 0, _dePlano: pp.nome };
+  return null;
 };
 
 /* alimenta as listas de sugestão dos formulários que pedem procedimento */
 function preencheCat() {
-  const nomes = (estado.cat || []).map(x => x.nome).filter(Boolean).sort();
+  const pp = planoPadrao();
+  const nomes = [...new Set([...(estado.cat || []).map(x => x.nome),
+    ...((pp?.procedimentos || []).filter(x => x.usar !== false).map(x => x.nome))])]
+    .filter(Boolean).sort();
   let dl = $("listaProcedimentos");
   if (!dl) { dl = document.createElement("datalist"); dl.id = "listaProcedimentos"; document.body.appendChild(dl); }
   dl.innerHTML = nomes.map(n => `<option value="${esc(n)}">`).join("");
@@ -7051,7 +7066,8 @@ function conferePiso(idProc, idValor, idAviso) {
   if (!p) { el.textContent = ""; el.classList.remove("piso-furado"); return; }
   const v = valorNum($(idValor)?.value);
   if (!v) {
-    el.textContent = `Tabela: mínimo ${brl(p.minimo)}, sugerido ${brl(p.sugerido)}` +
+    el.textContent = (p._dePlano ? `Plano ${p._dePlano}: ` : "Tabela: ") +
+      (Number(p.minimo) ? `mínimo ${brl(p.minimo)}, ` : "") + `sugerido ${brl(p.sugerido)}` +
       (Number(p.maximo) ? `, máximo ${brl(p.maximo)}` : "");
     el.classList.remove("piso-furado");
     return;
@@ -7218,6 +7234,258 @@ $("impEsArq") && ($("impEsArq").onchange = async () => {
       `em vez de duplicar, mas sobrescreve a quantidade pela da planilha.</p>` +
       `<button class="btn-primario" id="impEsOk">Gravar ${lista.length} produtos</button>`;
     $("impEsOk").onclick = () => gravaEstoque(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+
+/* ===================== planos, as tabelas de valores =====================
+   Mesmo desenho da tela de Ajustes, Planos, do Simples Dental: uma lista de
+   planos, e dentro de cada um as especialidades à esquerda e os procedimentos
+   com valor e custo à direita. Cada plano é um documento só, com os
+   procedimentos dentro, porque são poucos planos e muitos procedimentos: isso
+   deixa a leitura barata e a gravação inteira de uma vez. */
+
+async function carregaPlanos() {
+  if (estado.planosCarregado) return;
+  estado.planosCarregado = true;
+  onSnapshot(collection(db, "planos"), snap => {
+    estado.planos = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-planos").hidden) renderPlanos();
+    preencheCat();
+  }, () => { estado.planos = []; });
+}
+
+const planoPadrao = () => (estado.planos || []).find(p => p.padrao) || (estado.planos || [])[0] || null;
+
+function renderPlanos() {
+  const l = (estado.planos || []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+  $("plBlocoLista").hidden = !!estado.plAberto;
+  $("plEditor").hidden = !estado.plAberto;
+  if (estado.plAberto) { renderEditorPlano(); return; }
+
+  const t = $("tabPlanos");
+  if (!l.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhum plano cadastrado</strong>` +
+      `Suba o relatório de Ajustes, Planos do Simples Dental em Configurações, Importar dados, ` +
+      `ou clique em Novo plano para montar do zero.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Nome</th><th class="n">Procedimentos</th>` +
+    `<th class="n">Especialidades</th><th></th><th></th></tr></thead><tbody>` +
+    l.map(p => {
+      const n = (p.procedimentos || []).length;
+      const esp = new Set((p.procedimentos || []).map(x => x.esp)).size;
+      return `<tr><td><strong>${esc(p.nome)}</strong>` +
+        (p.padrao ? ` <span class="selo ok">padrão</span>` : "") +
+        (p.pagoConvenio ? ` <span class="selo">pago pelo convênio</span>` : "") + `</td>` +
+        `<td class="n">${n}</td><td class="n">${esp}</td>` +
+        `<td class="acoes"><button class="est-link" data-pledit="${esc(p.id)}">Abrir</button></td>` +
+        `<td class="acoes"><button class="btn-icone" data-pldel="${esc(p.id)}">Remover</button></td></tr>`;
+    }).join("") + `</tbody>`;
+}
+
+function renderEditorPlano() {
+  const p = estado.plAberto;
+  if (!p) return;
+  if (document.activeElement !== $("plNome")) $("plNome").value = p.nome || "";
+  $("plConv").checked = !!p.pagoConvenio;
+  $("plPadrao").checked = !!p.padrao;
+
+  const esps = [...new Set((p.procedimentos || []).map(x => x.esp).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  if (!estado.plEsp || !esps.includes(estado.plEsp)) estado.plEsp = esps[0] || "";
+  $("plEspLista").innerHTML = esps.length
+    ? esps.map(e => `<button class="pl-esp-item${e === estado.plEsp ? " on" : ""}" data-plesp="${esc(e)}">` +
+        `${esc(e)}<span>${(p.procedimentos || []).filter(x => x.esp === e).length}</span></button>`).join("")
+    : `<p class="sub" style="padding:10px 13px">Nenhuma especialidade ainda.</p>`;
+  $("plEspAtual").textContent = estado.plEsp || "Procedimentos";
+
+  const q = normaliza($("plBusca").value.trim());
+  let itens = (p.procedimentos || []).map((x, i) => ({ ...x, _i: i }))
+    .filter(x => x.esp === estado.plEsp);
+  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q));
+  itens.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+
+  $("plProcLista").innerHTML = itens.length ? itens.map(x => `<div class="pl-item">` +
+    `<h5>${esc(x.nome)}</h5>` +
+    `<label class="pl-faces"><input type="checkbox" data-plface="${x._i}"${x.faces ? " checked" : ""}>` +
+    `<span>Aceita faces</span></label>` +
+    `<div class="pl-vals">` +
+    `<div class="campo"><label>Valor do tratamento</label>` +
+    `<input inputmode="decimal" data-plvalor="${x._i}" value="${x.valor == null ? "" : brlSimples(x.valor)}"></div>` +
+    `<div class="campo"><label>Custo do tratamento</label>` +
+    `<input inputmode="decimal" data-plcusto="${x._i}" value="${x.custo == null ? "" : brlSimples(x.custo)}"></div>` +
+    `<label class="pl-usar"><input type="checkbox" data-plusar="${x._i}"${x.usar !== false ? " checked" : ""}>` +
+    `<span>Usar</span></label>` +
+    `<button class="btn-icone" data-plrm="${x._i}" aria-label="Remover procedimento">Remover</button>` +
+    `</div></div>`).join("")
+    : `<div class="vazio"><strong>Nada aqui</strong>Escolha outra especialidade ou tire a busca.</div>`;
+}
+
+const brlSimples = v => Number(v || 0).toFixed(2).replace(".", ",");
+
+async function salvaPlano() {
+  const p = estado.plAberto;
+  if (!p) return;
+  const nome = $("plNome").value.trim();
+  if (!nome) { $("plAviso").textContent = "Escreva o nome do plano."; return; }
+  const b = $("plSalvar");
+  b.disabled = true;
+  try {
+    const lote = writeBatch(db);
+    /* plano padrão é um só: marcar um desmarca os outros */
+    if ($("plPadrao").checked) (estado.planos || []).forEach(o => {
+      if (o.id !== p.id && o.padrao) lote.update(doc(db, "planos", o.id), { padrao: false });
+    });
+    lote.set(doc(db, "planos", p.id), { ...p, nome,
+      pagoConvenio: $("plConv").checked, padrao: $("plPadrao").checked, ...assina() });
+    await lote.commit();
+    await registra("Plano salvo", nome, (p.procedimentos || []).length + " procedimentos");
+    $("plAviso").textContent = "Plano salvo.";
+    estado.plAberto = null;
+    renderPlanos();
+  } catch (e) { $("plAviso").textContent = "Não consegui salvar: " + e.message; }
+  b.disabled = false;
+}
+
+function exportaPlano() {
+  const p = estado.plAberto;
+  if (!p || !(p.procedimentos || []).length) { toast("Nada para exportar"); return; }
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(p.procedimentos.map(x => ({
+    "Plano": p.nome, "Especialidade": x.esp, "Tratamento": x.nome,
+    "Valor tratamento": Number(x.valor) || 0, "Custo tratamento": Number(x.custo) || 0,
+  }))), "Procedimentos");
+  XLSX.writeFile(wb, `plano-${slug(p.nome).slice(0, 30)}-${hojeIso()}.xlsx`);
+  toast("Planilha baixada");
+}
+
+function ligaPlanos() {
+  const ed = $("plEditor");
+  if ($("plNovo")) $("plNovo").onclick = () => {
+    estado.plAberto = { id: novoId("pl"), nome: "", padrao: false, pagoConvenio: false, procedimentos: [] };
+    estado.plEsp = ""; renderPlanos(); $("plNome").focus();
+  };
+  if ($("plFechar")) $("plFechar").onclick = () => { estado.plAberto = null; $("plAviso").textContent = ""; renderPlanos(); };
+  if ($("plSalvar")) $("plSalvar").onclick = salvaPlano;
+  if ($("plExportar")) $("plExportar").onclick = exportaPlano;
+  if ($("plBusca")) $("plBusca").oninput = renderEditorPlano;
+  if ($("plAddProc")) $("plAddProc").onclick = () => {
+    const p = estado.plAberto; if (!p) return;
+    const nome = prompt ? null : null;
+    p.procedimentos = [...(p.procedimentos || []),
+      { nome: "Novo procedimento", esp: estado.plEsp || "Outros", valor: 0, custo: 0, faces: false, usar: true }];
+    renderEditorPlano();
+    $("plAviso").textContent = "Procedimento acrescentado. Renomeie no campo e clique em Salvar.";
+  };
+
+  $("v-planos").addEventListener("click", async ev => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    const ab = b.getAttribute("data-pledit");
+    if (ab) { const p = (estado.planos || []).find(x => x.id === ab);
+      if (p) { estado.plAberto = JSON.parse(JSON.stringify(p)); estado.plEsp = ""; renderPlanos(); } return; }
+    const e = b.getAttribute("data-plesp");
+    if (e) { estado.plEsp = e; renderEditorPlano(); return; }
+    const rm = b.getAttribute("data-plrm");
+    if (rm !== null && rm !== undefined && estado.plAberto) {
+      estado.plAberto.procedimentos.splice(+rm, 1); renderEditorPlano();
+      $("plAviso").textContent = "Procedimento retirado. Clique em Salvar para valer."; return; }
+    const dl = b.getAttribute("data-pldel");
+    if (dl) {
+      if (!estado.admin) { toast("Só quem tem senha de gestão remove"); return; }
+      if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Confirmar";
+        setTimeout(() => { b.dataset.ok = ""; b.textContent = "Remover"; }, 6000); return; }
+      await deleteDoc(doc(db, "planos", dl));
+      await registra("Plano removido", dl, "");
+      toast("Plano removido");
+    }
+  });
+
+  ed.addEventListener("input", ev => {
+    const p = estado.plAberto; if (!p) return;
+    const iv = ev.target.getAttribute("data-plvalor");
+    if (iv !== null) { p.procedimentos[+iv].valor = valorNum(ev.target.value); return; }
+    const ic = ev.target.getAttribute("data-plcusto");
+    if (ic !== null) { p.procedimentos[+ic].custo = valorNum(ev.target.value); }
+  });
+  ed.addEventListener("change", ev => {
+    const p = estado.plAberto; if (!p) return;
+    const f = ev.target.getAttribute("data-plface");
+    if (f !== null) { p.procedimentos[+f].faces = ev.target.checked; return; }
+    const u = ev.target.getAttribute("data-plusar");
+    if (u !== null) { p.procedimentos[+u].usar = ev.target.checked; }
+  });
+}
+
+/* importação do relatório de procedimentos por plano */
+function extraiPlanos(wb) {
+  const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+  if (!linhas.length) return [];
+  const a = linhas[0];
+  const col = nomes => Object.keys(a).find(k => nomes.includes(normaliza(k)));
+  const cPl = col(["plano", "tabela"]), cTr = col(["tratamento", "procedimento"]);
+  if (!cPl || !cTr) return [];
+  const cEsp = col(["especialidade", "grupo", "categoria"]);
+  const cVal = col(["valor tratamento", "valor do tratamento", "valor"]);
+  const cCus = col(["custo tratamento", "custo do tratamento", "custo"]);
+  const mapa = {};
+  for (const l of linhas) {
+    const nomePlano = String(l[cPl] || "").trim();
+    const trat = String(l[cTr] || "").trim();
+    if (!nomePlano || !trat) continue;
+    const id = "pl-" + slug(nomePlano).slice(0, 40);
+    mapa[id] = mapa[id] || { id, nome: nomePlano, padrao: false, pagoConvenio: false, procedimentos: [] };
+    mapa[id].procedimentos.push({ nome: trat, esp: cEsp ? String(l[cEsp] || "Outros").trim() : "Outros",
+      valor: cVal ? valorNum(l[cVal]) : 0, custo: cCus ? valorNum(l[cCus]) : 0, faces: false, usar: true });
+  }
+  return Object.values(mapa);
+}
+
+async function gravaPlanos(lista) {
+  const b = $("impPlOk");
+  b.disabled = true;
+  try {
+    const antes = new Map((estado.planos || []).map(p => [p.id, p]));
+    const lote = writeBatch(db);
+    lista.forEach(p => {
+      const a = antes.get(p.id);
+      lote.set(doc(db, "planos", p.id), { ...p,
+        padrao: a ? !!a.padrao : false, pagoConvenio: a ? !!a.pagoConvenio : false, ...assina() });
+    });
+    await lote.commit();
+    await registra("Planos importados", "",
+      lista.length + " planos, " + lista.reduce((s, p) => s + p.procedimentos.length, 0) + " procedimentos");
+    b.textContent = "Pronto, " + lista.length + " planos no sistema";
+    toast("Planos importados");
+  } catch (e) { b.disabled = false; toast("Não consegui gravar: " + e.message); }
+}
+
+$("impPlArq") && ($("impPlArq").onchange = async () => {
+  const alvo = $("impPlPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const lista = extraiPlanos(await lerArquivo($("impPlArq")));
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava as colunas PLANO e TRATAMENTO.</p>`;
+      return;
+    }
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Plano</th><th class="n">Procedimentos</th><th class="n">Especialidades</th>` +
+      `<th class="n">Valor médio</th></tr></thead><tbody>` +
+      lista.map(p => {
+        const com = p.procedimentos.filter(x => x.valor > 0);
+        const med = com.length ? com.reduce((s, x) => s + x.valor, 0) / com.length : 0;
+        return `<tr><td class="nome-prof">${esc(p.nome)}</td><td class="n">${p.procedimentos.length}</td>` +
+          `<td class="n">${new Set(p.procedimentos.map(x => x.esp)).size}</td>` +
+          `<td class="n">${med ? brl(med) : "—"}</td></tr>`;
+      }).join("") + `</tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">Reimportar substitui os procedimentos do mesmo plano, ` +
+      `mas preserva qual é o plano padrão e a marcação de pago pelo convênio.</p>` +
+      `<button class="btn-primario" id="impPlOk">Gravar ${lista.length} planos</button>`;
+    $("impPlOk").onclick = () => gravaPlanos(lista);
   } catch (e) {
     alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
   }

@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261214192438">
+<link rel="stylesheet" href="styles.css?v=20261214193649">
 </head>
 <body>
 
@@ -1148,7 +1148,8 @@
         <button class="subaba" role="tab" id="s-equipe" aria-selected="false" hidden>Equipe</button>
         <button class="subaba" role="tab" id="s-fin" aria-selected="false" hidden>Financeiro</button>
         <button class="subaba" role="tab" id="s-rel" aria-selected="false" hidden>Relatórios</button>
-        <button class="subaba" role="tab" id="s-pct" aria-selected="false" hidden>Percentuais</button>
+        <button class="subaba" role="tab" id="s-planos" aria-selected="false" hidden>Planos</button>
+              <button class="subaba" role="tab" id="s-pct" aria-selected="false" hidden>Percentuais</button>
               <button class="subaba" role="tab" id="s-bkp" aria-selected="false" hidden>Backup</button>
               <button class="subaba" role="tab" id="s-imp" aria-selected="false" hidden>Importar dados</button>
         <button class="subaba" role="tab" id="s-sd" aria-selected="false" hidden>Simples Dental</button>
@@ -1259,6 +1260,56 @@
           <div class="rolagem"><table id="tabFin"></table></div>
         </div>
       </section>
+      <section id="v-planos" hidden>
+        <div class="est-topo">
+          <h2>Planos</h2>
+          <button class="btn-verde" id="plNovo">Novo plano</button>
+        </div>
+        <p class="sub" style="margin:-8px 0 16px">As tabelas de valores da clínica, uma por convênio. É daqui que o orçamento puxa o preço de cada procedimento.</p>
+
+        <div class="bloco" id="plBlocoLista">
+          <div class="rolagem"><table id="tabPlanos" class="est-tab"></table></div>
+        </div>
+
+        <div class="pl-editor" id="plEditor" hidden>
+          <div class="pl-cabe">
+            <h3>Plano</h3>
+            <button class="btn-icone est-exp" id="plExportar">
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 4v11"/><path d="m8 11 4 4 4-4"/><path d="M5 19h14"/></svg>
+              Exportar
+            </button>
+          </div>
+          <div class="pl-topo">
+            <div class="campo"><label for="plNome">Nome do plano</label>
+              <input id="plNome" placeholder="Particular, Convênio..." autocomplete="off"></div>
+            <label class="pl-chave"><input type="checkbox" id="plConv"><span>Pago pelo convênio</span></label>
+            <label class="pl-chave"><input type="checkbox" id="plPadrao"><span>Plano padrão</span></label>
+          </div>
+          <div class="pl-corpo">
+            <aside class="pl-esp">
+              <h4>Especialidades</h4>
+              <div id="plEspLista"></div>
+            </aside>
+            <div class="pl-proc">
+              <div class="pl-proc-topo">
+                <h4 id="plEspAtual">Cirurgia</h4>
+                <button class="btn-icone" id="plAddProc" aria-label="Acrescentar procedimento">+</button>
+                <div class="est-busca pl-busca">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+                  <input id="plBusca" placeholder="Buscar procedimento" autocomplete="off" aria-label="Buscar procedimento">
+                </div>
+              </div>
+              <div id="plProcLista"></div>
+            </div>
+          </div>
+          <div class="pl-rodape">
+            <span class="sub" id="plAviso"></span>
+            <button class="btn-icone" id="plFechar">Fechar</button>
+            <button class="btn-verde" id="plSalvar">Salvar</button>
+          </div>
+        </div>
+      </section>
+
       <section id="v-pct" hidden>
         <div class="secao-tit">
           <h2>Percentuais de comissão</h2>
@@ -1517,6 +1568,21 @@
             </div>
             <div id="impCoPreview"></div>
             <div style="margin-top:12px"><button class="btn zerar" id="zerCo" data-rotulo="o histórico de consultas" hidden>Selecionar todos e apagar</button></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
+            <h3>Procedimentos por plano</h3>
+            <span class="sub">O relatório que sai de Ajustes, Planos, no Simples Dental. Colunas Plano, Especialidade, Tratamento, Valor tratamento e Custo tratamento. Pode subir os planos todos juntos num arquivo só.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impPlArq">Arquivo .xlsx</label>
+                <input type="file" id="impPlArq" accept=".xlsx,.xlsm,.xls,.csv"></div>
+            </div>
+            <div id="impPlPreview"></div>
+            <div style="margin-top:12px"><button class="btn zerar" id="zerPl" data-rotulo="os planos" hidden>Selecionar todos e apagar</button></div>
           </div>
         </div>
 
@@ -1786,6 +1852,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=20261214192438"></script>
+<script type="module" src="app.js?v=20261214193649"></script>
 </body>
 </html>
