@@ -127,6 +127,24 @@ service cloud.firestore {
       allow create, update: if equipe() || fundadora();
       allow delete: if gestao() || fundadora();
     }
+    // Tarefas internas e listas de retorno: trabalho do dia da equipe.
+    match /tarefas/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
+    match /retornos/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
+    // Espelho da agenda do Simples Dental. A equipe so le: quem grava e a
+    // sincronizacao, rodando na conta de quem tem gestao. Assim ninguem
+    // marca horario aqui e cria divergencia com o sistema oficial.
+    match /agendaClinica/{doc} {
+      allow read: if equipe() || fundadora();
+      allow write: if gestao() || fundadora();
+    }
     match /indicadores/{doc} {
       allow read: if equipe() || fundadora();
       allow write: if gestao() || fundadora();

@@ -55,6 +55,7 @@ const estado = {
   aud: [], audCarregado: false, equipeAdmin: false, gerencia: false,
   sd: null, sdCarregado: false,
   orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false,
+  tar: [], tarCarregado: false, agd: [], agdCarregado: false, ret: [], retCarregado: false,
   compromissos: [], agCarregado: false,
   contatos: [], contatosCarregado: false,
   marca: null, marcaCarregada: false,
@@ -260,7 +261,8 @@ const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-pac","v-pac"],
    trabalha o dia todo e por isso precisa ficar curta. */
 const GRUPOS = {
   "v-pac": [["s-ficha", "v-ficha"], ["s-perdidos", "v-recup"],
-            ["s-novos", "v-pacientes"], ["s-limp", "v-limpezas"]],
+            ["s-novos", "v-pacientes"], ["s-limp", "v-limpezas"], ["s-ret", "v-ret"]],
+  "v-agenda": [["s-agEq", "v-agd-eq"], ["s-agDent", "v-agd-dent"], ["s-agTar", "v-agd-tar"]],
   "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
   "v-clinica": [["s-orc", "v-orc"], ["s-prot", "v-prot"], ["s-est", "v-est"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
@@ -665,7 +667,11 @@ function render() {
   const emPac = !$("v-pac").hidden;
   if (emPac && !$("v-recup").hidden) { carregaRecup(); renderRecup(); }
   if (emPac && !$("v-limpezas").hidden) { carregaLimpezas(); renderLimpezas(); }
-  if (!$("v-agenda").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
+  if (emPac && !$("v-ret").hidden) { carregaRet(); renderRet(); }
+  const emAg = !$("v-agenda").hidden;
+  if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
+  if (emAg && !$("v-agd-dent").hidden) { carregaAgd(); renderAgd(); }
+  if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
   if (emPac && !$("v-ficha").hidden) { carregaLimpezas(); carregaRecup(); carregaContatos();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
@@ -689,6 +695,7 @@ function iniciar() {
   iniciado = true;
   montaSeletores();
   ligaClinica();
+  ligaExtras();
   try {
     const salva = localStorage.getItem("altamed.aba");
     if (salva && VIEWS.some(([t]) => t === salva) && !$(salva).hidden) {
@@ -4313,6 +4320,52 @@ function ligaPonte() {
       return { ok: true };
     },
 
+    /* espelho da agenda de atendimento. Recebe o dia inteiro de uma vez e
+       substitui o que havia daquele dia, para nao sobrar horario cancelado. */
+    async gravaAgendaDia(data, lista) {
+      const dia = String(data || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return { ok: false, motivo: "data inválida" };
+      let lote = writeBatch(db), n = 0, gravados = 0;
+      for (const x of (lista || [])) {
+        const id = "ag-" + dia.replace(/-/g, "") + "-" + slug(String(x.hora || "") + "-" + String(x.nome || "")).slice(0, 60);
+        lote.set(doc(db, "agendaClinica", id), {
+          id, data: dia, hora: String(x.hora || ""), nome: String(x.nome || ""),
+          prof: String(x.prof || ""), cadeira: String(x.cadeira || ""),
+          proc: String(x.proc || ""), situacao: String(x.situacao || "agendado"),
+          em: new Date().toISOString(), por: estado.email
+        });
+        n++; gravados++;
+        if (n >= 400) { await lote.commit(); lote = writeBatch(db); n = 0; }
+      }
+      if (n) await lote.commit();
+      return { ok: true, gravados };
+    },
+
+    /* listas de retorno. tipo: aniversario, orto ou aberto. */
+    async gravaRetornos(tipo, lista) {
+      if (!TIPO_RET[tipo]) return { ok: false, motivo: "tipo desconhecido" };
+      const jaFeito = new Map((estado.ret || []).map(x => [x.id, x]));
+      let lote = writeBatch(db), n = 0, novos = 0;
+      for (const x of (lista || [])) {
+        const id = "ret-" + tipo + "-" + (soDigitos(x.cpf) || slug(String(x.nome || "")).slice(0, 40));
+        /* quem ja foi contatado continua contatado: a lista nova nao apaga
+           o trabalho que a equipe ja fez */
+        const antes = jaFeito.get(id);
+        lote.set(doc(db, "retornos", id), {
+          id, tipo, nome: String(x.nome || ""), cpf: soDigitos(x.cpf),
+          telefone: String(x.telefone || ""), referencia: String(x.referencia || ""),
+          situacao: antes ? (antes.situacao || "pendente") : "pendente",
+          contatoEm: antes ? (antes.contatoEm || "") : "",
+          contatoPor: antes ? (antes.contatoPor || "") : "",
+          em: new Date().toISOString()
+        });
+        n++; if (!antes) novos++;
+        if (n >= 400) { await lote.commit(); lote = writeBatch(db); n = 0; }
+      }
+      if (n) await lote.commit();
+      return { ok: true, novos, total: (lista || []).length };
+    },
+
     async fecha(resumo) { await registra("Sincronização do Simples Dental", "", String(resumo || "")); }
   };
 }
@@ -4734,5 +4787,243 @@ function ligaClinica() {
     await deleteDoc(doc(db, col, id));
     await registra(rot + " removido", id, "");
     toast(rot + " removido");
+  });
+}
+
+/* ===================== Tarefas, agenda espelho e listas de retorno ===================== */
+
+/* ---------- tarefas ---------- */
+const PRIO_TAR = { alta: ["Alta", "crit"], normal: ["Normal", ""], baixa: ["Baixa", ""] };
+
+async function carregaTarefas() {
+  if (estado.tarCarregado) return;
+  estado.tarCarregado = true;
+  onSnapshot(collection(db, "tarefas"), snap => {
+    estado.tar = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheQuemTarefa();
+    if (!$("v-agd-tar").hidden) renderTarefas();
+    if (!$("v-painel").hidden) renderDiaDeHoje();
+  }, () => toast("Não consegui ler as tarefas"));
+}
+
+function preencheQuemTarefa() {
+  const nomes = [...new Set((estado.tar || []).map(x => x.quem).filter(Boolean))]
+    .sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
+  const sel = $("tqQuem");
+  if (!sel) return;
+  const atual = sel.value;
+  sel.innerHTML = `<option value="">Todos</option><option value="__minhas">Só as minhas</option>` +
+    nomes.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  sel.value = atual;
+}
+
+function renderTarefas() {
+  const todas = estado.tar || [];
+  const abertas = todas.filter(x => x.situacao !== "feita");
+  const hj = hojeIso();
+  const vencidas = abertas.filter(x => x.prazo && x.prazo < hj);
+  const minhas = abertas.filter(x => normaliza(x.quem || "") === normaliza(estado.nome || ""));
+  $("tarTiles").innerHTML =
+    tile("Em aberto", abertas.length || "—", "ainda não concluídas", "destaque") +
+    tile("Vencidas", vencidas.length || "—", "passaram do prazo", "", vencidas.length ? "crit" : "ok") +
+    tile("Minhas", minhas.length || "—", "no seu nome");
+
+  const t = $("tabTar");
+  if (!todas.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhuma tarefa</strong>` +
+      `Lance a primeira acima. Tarefa é o que não tem hora marcada, mas tem dono e prazo.</div></td></tr></tbody>`;
+    $("tarSub").textContent = "";
+    return;
+  }
+  const fq = $("tqQuem").value, fs = $("tqSit").value;
+  let itens = todas.slice();
+  if (fs === "aberta") itens = itens.filter(x => x.situacao !== "feita");
+  else if (fs === "feita") itens = itens.filter(x => x.situacao === "feita");
+  if (fq === "__minhas") itens = itens.filter(x => normaliza(x.quem || "") === normaliza(estado.nome || ""));
+  else if (fq) itens = itens.filter(x => x.quem === fq);
+  itens.sort((a, b) => String(a.prazo || "9999").localeCompare(String(b.prazo || "9999")));
+
+  $("tarSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${todas.length.toLocaleString("pt-BR")} tarefas`;
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>Troque o responsável ou a situação.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Tarefa</th><th>Responsável</th><th>Até</th><th>Prioridade</th><th>Situação</th><th></th></tr></thead><tbody>` +
+    itens.map(x => {
+      const venceu = x.situacao !== "feita" && x.prazo && x.prazo < hj;
+      return `<tr><td><strong>${esc(x.titulo)}</strong>${x.porNome ? `<br><span class="sub">lançada por ${esc(x.porNome)}</span>` : ""}</td>` +
+        `<td>${esc(x.quem) || "Equipe toda"}</td>` +
+        `<td class="${venceu ? "crit" : ""}">${dataBr(x.prazo)}</td>` +
+        `<td>${selo(PRIO_TAR, x.prio || "normal")}</td>` +
+        `<td>${x.situacao === "feita" ? `<span class="selo ok">Concluída</span>` : `<span class="selo warn">Em aberto</span>`}</td>` +
+        `<td><button class="btn-icone" data-tarok="${esc(x.id)}">${x.situacao === "feita" ? "Reabrir" : "Concluir"}</button>` +
+        (estado.admin ? ` <button class="btn-icone" data-tardel="${esc(x.id)}">Remover</button>` : "") + `</td></tr>`;
+    }).join("") + "</tbody>";
+}
+
+async function salvaTarefa() {
+  const titulo = $("trTitulo").value.trim();
+  if (!titulo) { $("trAviso").textContent = "Falta dizer o que precisa ser feito."; return; }
+  const id = novoId("tar");
+  try {
+    await setDoc(doc(db, "tarefas", id), {
+      id, titulo, quem: $("trQuem").value.trim(), prazo: $("trPrazo").value || "",
+      prio: $("trPrio").value, situacao: "aberta", ...assina()
+    });
+    $("trTitulo").value = "";
+    $("trAviso").textContent = "Tarefa lançada.";
+    toast("Tarefa lançada");
+  } catch (e) { $("trAviso").textContent = "Não consegui gravar. Confira as regras do banco."; }
+}
+
+/* ---------- agenda dos dentistas, espelho ---------- */
+async function carregaAgd() {
+  if (estado.agdCarregado) return;
+  estado.agdCarregado = true;
+  onSnapshot(collection(db, "agendaClinica"), snap => {
+    estado.agd = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheProfAgd();
+    if (!$("v-agd-dent").hidden) renderAgd();
+  }, () => { estado.agd = []; });
+}
+
+function preencheProfAgd() {
+  const nomes = [...new Set((estado.agd || []).map(x => x.prof).filter(Boolean))]
+    .sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
+  const sel = $("adProf");
+  if (!sel) return;
+  const atual = sel.value;
+  sel.innerHTML = `<option value="">Todos</option>` +
+    nomes.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  sel.value = atual;
+}
+
+function renderAgd() {
+  const todos = estado.agd || [];
+  const dia = $("adData").value || hojeIso();
+  if (!$("adData").value) $("adData").value = dia;
+  const doDia = todos.filter(x => x.data === dia);
+  const compareceu = doDia.filter(x => x.situacao === "compareceu").length;
+  const faltou = doDia.filter(x => x.situacao === "faltou").length;
+  $("agdTiles").innerHTML =
+    tile("Agendados no dia", doDia.length || "—", dataBr(dia), "destaque") +
+    tile("Compareceram", compareceu || "—", "", "", compareceu ? "ok" : "") +
+    tile("Faltaram", faltou || "—", "", "", faltou ? "crit" : "");
+
+  const t = $("tabAgd");
+  if (!todos.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Espelho ainda vazio</strong>` +
+      `Esta tela mostra a agenda de atendimento do Simples Dental. Ela se enche sozinha quando a sincronização diária estiver ligada com o token oficial de integração.</div></td></tr></tbody>`;
+    $("agdSub").textContent = "";
+    return;
+  }
+  const fp = $("adProf").value, q = normaliza($("adBusca").value.trim());
+  let itens = doDia.slice();
+  if (fp) itens = itens.filter(x => x.prof === fp);
+  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q));
+  itens.sort((a, b) => String(a.hora || "").localeCompare(String(b.hora || "")));
+
+  $("agdSub").textContent = `${itens.length.toLocaleString("pt-BR")} atendimentos em ${dataBr(dia)}`;
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada nesse dia</strong>Escolha outra data ou tire o filtro de profissional.</div></td></tr></tbody>`;
+    return;
+  }
+  const SIT_AGD = { agendado: ["Agendado", ""], confirmado: ["Confirmado", "ok"],
+    compareceu: ["Compareceu", "ok"], faltou: ["Faltou", "crit"], cancelado: ["Cancelado", "warn"] };
+  t.innerHTML = `<thead><tr><th>Hora</th><th>Paciente</th><th>Profissional</th><th>Cadeira</th><th>Procedimento</th><th>Situação</th></tr></thead><tbody>` +
+    itens.map(x => `<tr><td><strong>${esc(x.hora) || "—"}</strong></td><td>${esc(x.nome)}</td>` +
+      `<td>${esc(x.prof) || "—"}</td><td>${esc(x.cadeira) || "—"}</td><td>${esc(x.proc) || "—"}</td>` +
+      `<td>${selo(SIT_AGD, x.situacao || "agendado")}</td></tr>`).join("") + "</tbody>";
+}
+
+/* ---------- listas de retorno ---------- */
+const TIPO_RET = {
+  aniversario: "Aniversariante do mês",
+  orto: "Ortodontia sem manutenção",
+  aberto: "Tratamento aberto sem consulta"
+};
+
+async function carregaRet() {
+  if (estado.retCarregado) return;
+  estado.retCarregado = true;
+  onSnapshot(collection(db, "retornos"), snap => {
+    estado.ret = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-ret").hidden) renderRet();
+  }, () => { estado.ret = []; });
+}
+
+function renderRet() {
+  const todos = estado.ret || [];
+  const pend = todos.filter(x => (x.situacao || "pendente") === "pendente");
+  const cont = (t) => pend.filter(x => x.tipo === t).length;
+  $("retTiles").innerHTML =
+    tile("A contatar", pend.length || "—", "na fila das três listas", "destaque") +
+    tile("Aniversariantes", cont("aniversario") || "—", "fazem aniversário este mês") +
+    tile("Ortodontia", cont("orto") || "—", "sem manutenção agendada", "", cont("orto") ? "warn" : "") +
+    tile("Tratamento aberto", cont("aberto") || "—", "sem consulta marcada", "", cont("aberto") ? "crit" : "");
+
+  const t = $("tabRet");
+  if (!todos.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Listas ainda vazias</strong>` +
+      `As três filas vêm do Simples Dental. Elas se enchem sozinhas quando a sincronização diária estiver ligada, ou por importação de planilha pela aba Configurações.</div></td></tr></tbody>`;
+    $("retSub").textContent = "";
+    return;
+  }
+  const ft = $("rtTipo").value, fs = $("rtSit").value, q = normaliza($("rtBusca").value.trim());
+  const qd = soDigitos($("rtBusca").value);
+  let itens = todos.slice();
+  if (ft) itens = itens.filter(x => x.tipo === ft);
+  if (fs !== "__todas") itens = itens.filter(x => (x.situacao || "pendente") === fs);
+  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q) || (qd && soDigitos(x.telefone).includes(qd)));
+  itens.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+
+  $("retSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${todos.length.toLocaleString("pt-BR")} pacientes`;
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>Troque a lista ou a situação.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Paciente</th><th>Telefone</th><th>Lista</th><th>Referência</th><th>Contato</th><th></th></tr></thead><tbody>` +
+    itens.map(x => `<tr><td><strong>${esc(x.nome)}</strong></td><td>${esc(x.telefone) || "—"}</td>` +
+      `<td>${esc(TIPO_RET[x.tipo] || x.tipo)}</td><td>${esc(x.referencia) || "—"}</td>` +
+      `<td>${(x.situacao || "pendente") === "contatado"
+        ? `<span class="selo ok">${dataBr(String(x.contatoEm || "").slice(0, 10))}</span><br><span class="sub">${esc(x.contatoPor) || ""}</span>`
+        : `<span class="selo warn">a contatar</span>`}</td>` +
+      `<td><button class="btn-icone" data-retok="${esc(x.id)}">` +
+      `${(x.situacao || "pendente") === "contatado" ? "Desfazer" : "Registrar contato"}</button></td></tr>`).join("") + "</tbody>";
+}
+
+function ligaExtras() {
+  $("trSalvar").onclick = salvaTarefa;
+  ["tqQuem", "tqSit"].forEach(id => { const e = $(id); if (e) e.onchange = renderTarefas; });
+  ["adData", "adProf", "adBusca"].forEach(id => { const e = $(id); if (e) e.oninput = e.onchange = renderAgd; });
+  ["rtTipo", "rtSit", "rtBusca"].forEach(id => { const e = $(id); if (e) e.oninput = e.onchange = renderRet; });
+
+  document.body.addEventListener("click", async ev => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    const tk = b.getAttribute("data-tarok");
+    if (tk) {
+      const x = (estado.tar || []).find(t => t.id === tk);
+      if (!x) return;
+      await updateDoc(doc(db, "tarefas", tk),
+        { situacao: x.situacao === "feita" ? "aberta" : "feita", ...assina() });
+      return;
+    }
+    const td = b.getAttribute("data-tardel");
+    if (td) {
+      if (!estado.admin) { toast("Só quem tem senha de gestão remove"); return; }
+      await deleteDoc(doc(db, "tarefas", td));
+      await registra("Tarefa removida", td, "");
+      return;
+    }
+    const rk = b.getAttribute("data-retok");
+    if (rk) {
+      const x = (estado.ret || []).find(t => t.id === rk);
+      if (!x) return;
+      const feito = (x.situacao || "pendente") === "contatado";
+      await updateDoc(doc(db, "retornos", rk), feito
+        ? { situacao: "pendente", contatoEm: "", contatoPor: "" }
+        : { situacao: "contatado", contatoEm: new Date().toISOString(), contatoPor: estado.nome || estado.email });
+    }
   });
 }

@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612132212">
+<link rel="stylesheet" href="styles.css?v=202612132253">
 </head>
 <body>
 
@@ -71,7 +71,7 @@
     <button class="aba" role="tab" id="t-painel" aria-selected="true">Painel</button>
     <button class="aba" role="tab" id="t-lanc" aria-selected="false">Resumo atendimentos mensal</button>
     <button class="aba" role="tab" id="t-pac" aria-selected="false">Pacientes</button>
-    <button class="aba" role="tab" id="t-agenda" aria-selected="false">Agenda da equipe</button>
+    <button class="aba" role="tab" id="t-agenda" aria-selected="false">Agenda</button>
     <button class="aba" role="tab" id="t-listas" aria-selected="false" hidden>Listas de trabalho</button>
     <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção de dentistas</button>
     <button class="aba" role="tab" id="t-clinica" aria-selected="false">Clínica</button>
@@ -134,9 +134,19 @@
 
     <section id="v-agenda" hidden>
       <div class="secao-tit">
-        <h2>Agenda da equipe</h2>
-        <p>Compromissos, reuniões, folgas e férias da equipe, junto com os retornos que o próprio sistema já calcula.</p>
+        <h2>Agenda</h2>
+        <p>A agenda da equipe, o espelho da agenda de atendimento dos dentistas e as tarefas do que precisa ser feito.</p>
       </div>
+      <div class="subabas" role="tablist" aria-label="Seções da agenda">
+        <button class="subaba" role="tab" id="s-agEq" aria-selected="true">Equipe</button>
+        <button class="subaba" role="tab" id="s-agDent" aria-selected="false">Dentistas</button>
+        <button class="subaba" role="tab" id="s-agTar" aria-selected="false">Tarefas</button>
+      </div>
+      <section id="v-agd-eq" hidden>
+        <div class="secao-tit">
+          <h2>Agenda da equipe</h2>
+          <p>Compromissos, reuniões, folgas e férias da equipe, junto com os retornos que o próprio sistema já calcula.</p>
+        </div>
       <div class="tiles" id="agTiles"></div>
 
       <div class="bloco">
@@ -199,6 +209,70 @@
         </div>
         <div class="rolagem"><table id="tabAgenda"></table></div>
       </div>
+      </section>
+
+      <section id="v-agd-dent" hidden>
+        <div class="secao-tit">
+          <h2>Agenda dos dentistas</h2>
+          <p>Espelho da agenda de atendimento do Simples Dental, só para consultar. Marcação continua sendo feita lá, para não existirem dois horários diferentes para o mesmo paciente.</p>
+        </div>
+        <div class="tiles" id="agdTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Atendimentos</h3><span class="sub" id="agdSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="adData">Dia</label><input id="adData" type="date"></div>
+              <div class="campo"><label for="adProf">Profissional</label><select id="adProf"></select></div>
+              <div class="campo"><label for="adBusca">Buscar paciente</label>
+                <input id="adBusca" placeholder="nome do paciente" autocomplete="off"></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabAgd"></table></div>
+        </div>
+      </section>
+
+      <section id="v-agd-tar" hidden>
+        <div class="secao-tit">
+          <h2>Tarefas</h2>
+          <p>O que precisa ser feito, de quem é e até quando. Serve para o que não é compromisso de hora marcada: ligar para uma lista, conferir um lote, cobrar um laboratório.</p>
+        </div>
+        <div class="tiles" id="tarTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Nova tarefa</h3></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="trTitulo">O que fazer</label>
+                <input id="trTitulo" placeholder="ligar para a fila de orçamentos parados" autocomplete="off"></div>
+              <div class="campo"><label for="trQuem">Responsável</label>
+                <input id="trQuem" list="listaEquipe" placeholder="Equipe toda" autocomplete="off"></div>
+              <div class="campo"><label for="trPrazo">Até</label><input id="trPrazo" type="date"></div>
+              <div class="campo"><label for="trPrio">Prioridade</label>
+                <select id="trPrio">
+                  <option value="normal">Normal</option>
+                  <option value="alta">Alta</option>
+                  <option value="baixa">Baixa</option>
+                </select></div>
+              <div class="campo campo-botao"><button class="btn" id="trSalvar">Lançar tarefa</button></div>
+            </div>
+            <p class="sub" id="trAviso"></p>
+          </div>
+        </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Lista</h3><span class="sub" id="tarSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="tqQuem">Responsável</label><select id="tqQuem"></select></div>
+              <div class="campo"><label for="tqSit">Mostrar</label>
+                <select id="tqSit">
+                  <option value="aberta">Em aberto</option>
+                  <option value="feita">Concluídas</option>
+                  <option value="__todas">Todas</option>
+                </select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabTar"></table></div>
+        </div>
+      </section>
     </section>
 
     <section id="v-listas" hidden>
@@ -257,6 +331,7 @@
         <button class="subaba" role="tab" id="s-perdidos" aria-selected="false">Prospecção de perdidos</button>
         <button class="subaba" role="tab" id="s-novos" aria-selected="false">Prospecção novos pacientes</button>
         <button class="subaba" role="tab" id="s-limp" aria-selected="false">Limpezas V+B</button>
+        <button class="subaba" role="tab" id="s-ret" aria-selected="false">Listas de retorno</button>
       </div>
       <section id="v-ficha" hidden>
         <div class="secao-tit">
@@ -376,6 +451,37 @@
           <div class="rolagem"><table id="tabPacientes"></table></div>
         </div>
       </section>
+      <section id="v-ret" hidden>
+        <div class="secao-tit">
+          <h2>Listas de retorno</h2>
+          <p>Quem merece uma ligação esta semana. São três filas que o Simples Dental calcula e ninguém olha: aniversariante do mês, ortodontia sem manutenção marcada e tratamento aberto sem consulta agendada.</p>
+        </div>
+        <div class="tiles" id="retTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Fila</h3><span class="sub" id="retSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="rtTipo">Lista</label>
+                <select id="rtTipo">
+                  <option value="">Todas</option>
+                  <option value="aniversario">Aniversariantes do mês</option>
+                  <option value="orto">Ortodontia sem manutenção</option>
+                  <option value="aberto">Tratamento aberto sem consulta</option>
+                </select></div>
+              <div class="campo"><label for="rtBusca">Buscar</label>
+                <input id="rtBusca" placeholder="paciente ou telefone" autocomplete="off"></div>
+              <div class="campo"><label for="rtSit">Situação</label>
+                <select id="rtSit">
+                  <option value="pendente">A contatar</option>
+                  <option value="contatado">Já contatados</option>
+                  <option value="__todas">Todas</option>
+                </select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabRet"></table></div>
+        </div>
+      </section>
+
       <section id="v-limpezas" hidden>
         <div class="secao-tit">
           <h2>Limpezas V+B</h2>
@@ -1253,6 +1359,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612132212"></script>
+<script type="module" src="app.js?v=202612132253"></script>
 </body>
 </html>
