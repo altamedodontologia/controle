@@ -609,3 +609,19 @@ td.crit{color:var(--crit);font-weight:600}
 
 /* Botão em estado de confirmação: fica vermelho até a pessoa decidir. */
 .btn-icone.perigo{border-color:var(--crit);color:var(--crit);font-weight:600}
+
+/* Linha do cadastro em modo de edição: os campos ocupam a própria célula. */
+tr.editando td{background:var(--surface-2)}
+input.ed{width:100%;min-width:0;background:var(--surface);border:1px solid var(--azul);
+  border-radius:8px;padding:6px 8px;font-size:13.5px;color:inherit;font-family:inherit}
+input.ed.curta{max-width:90px}
+.btn-icone.ok{border-color:var(--ok);color:var(--ok);font-weight:600}
+td.acoes{white-space:nowrap}
+
+/* Botões de ação ficam lado a lado dentro da célula. O .btn-icone nasceu
+   como flex, que é bloco e empurra o vizinho para baixo; inline-flex mantém
+   o alinhamento interno do ícone e deixa dois botões na mesma linha. */
+.btn-icone{display:inline-flex}
+td .btn-icone{vertical-align:middle}
+td.acoes{white-space:nowrap;width:1%}
+td.acoes .btn-icone{padding:6px 10px}

@@ -56,7 +56,7 @@ const estado = {
   sd: null, sdCarregado: false,
   orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false,
   tar: [], tarCarregado: false, agd: [], agdCarregado: false, ret: [], retCarregado: false,
-  base: [], baseCarregado: false,
+  base: [], baseCarregado: false, baseEdit: null,
   compromissos: [], agCarregado: false,
   contatos: [], contatosCarregado: false,
   marca: null, marcaCarregada: false,
@@ -5021,6 +5021,32 @@ function ligaExtras() {
       await registra("Tarefa removida", td, "");
       return;
     }
+    const be = b.getAttribute("data-baseedit");
+    if (be) {
+      if (!(estado.admin || estado.dono)) { toast("Só quem tem senha de gestão edita cadastro"); return; }
+      estado.baseEdit = be; renderBase();
+      const campo = document.querySelector('tr.editando input[data-campo="nome"]');
+      if (campo) campo.focus();
+      return;
+    }
+    if (b.getAttribute("data-basecancela")) { estado.baseEdit = null; renderBase(); return; }
+    const bs = b.getAttribute("data-basesalva");
+    if (bs) {
+      const linha = b.closest("tr");
+      const peg = c => (linha.querySelector(`input[data-campo="${c}"]`) || {}).value || "";
+      const nome = peg("nome").trim();
+      if (!nome) { toast("O nome não pode ficar vazio"); return; }
+      const idade = parseInt(peg("idade"), 10);
+      await updateDoc(doc(db, "cadastro", bs), {
+        nome, cpf: soDigitos(peg("cpf")), telefone: peg("telefone").trim(),
+        idade: Number.isFinite(idade) ? idade : null,
+        editadoPor: estado.email, editadoEm: new Date().toISOString()
+      });
+      await registra("Cadastro de paciente editado", bs, nome);
+      estado.baseEdit = null;
+      toast("Cadastro atualizado");
+      return;
+    }
     const bd = b.getAttribute("data-basedel");
     if (bd) {
       if (!(estado.admin || estado.dono)) { toast("Só quem tem senha de gestão apaga cadastro"); return; }
@@ -5126,19 +5152,32 @@ function renderBase() {
   /* a base vem do Simples Dental como está lá, e lá entram linhas que não
      são paciente: recado de agenda, aviso de horário, teste. Por isso a
      gestão apaga registro a registro aqui, com confirmação em dois toques. */
-  const podeApagar = estado.admin || estado.dono;
+  const podeMexer = estado.admin || estado.dono;
+  /* a linha em edição vira formulário no lugar, sem abrir janela: a pessoa
+     corrige o CPF que falta, o nome escrito errado e segue para a próxima */
+  const linhaEdicao = x => `<tr class="editando">` +
+    `<td><input class="ed" data-campo="nome" value="${esc(x.nome).replace(/"/g, "&quot;")}" aria-label="Nome do paciente"></td>` +
+    `<td><input class="ed curta" data-campo="idade" inputmode="numeric" value="${x.idade || ""}" aria-label="Idade"></td>` +
+    `<td><input class="ed" data-campo="cpf" inputmode="numeric" value="${soDigitos(x.cpf)}" aria-label="CPF"></td>` +
+    `<td><input class="ed" data-campo="telefone" value="${esc(x.telefone).replace(/"/g, "&quot;")}" aria-label="Celular"></td>` +
+    `<td><button class="btn-icone ok" data-basesalva="${esc(x.id)}">Salvar</button> ` +
+    `<button class="btn-icone" data-basecancela="1">Cancelar</button></td></tr>`;
+
+  const linhaNormal = x => `<tr><td><strong>${esc(x.nome)}</strong>` +
+    (ehVMB(vmb, x) ? ` <span class="selo vmb" title="Associado do Vida Mais Benefícios">V+B</span>` : "") +
+    `</td>` +
+    `<td>${x.idade ? x.idade + " anos" : "—"}</td>` +
+    `<td class="${soDigitos(x.cpf) ? "" : "crit"}">${soDigitos(x.cpf) || "sem CPF"}</td>` +
+    `<td>${esc(x.telefone) || "—"}</td>` +
+    (podeMexer ? `<td class="acoes"><button class="btn-icone" data-baseedit="${esc(x.id)}">Editar</button> ` +
+      `<button class="btn-icone" data-basedel="${esc(x.id)}">Apagar</button></td>` : "") +
+    `</tr>`;
+
   t.innerHTML = `<thead><tr><th>Paciente</th><th>Idade</th><th>CPF</th><th>Celular</th>` +
-    (podeApagar ? "<th></th>" : "") + `</tr></thead><tbody>` +
-    mostra.map(x => `<tr><td><strong>${esc(x.nome)}</strong>` +
-      (ehVMB(vmb, x) ? ` <span class="selo vmb" title="Associado do Vida Mais Benefícios">V+B</span>` : "") +
-      `</td>` +
-      `<td>${x.idade ? x.idade + " anos" : "—"}</td>` +
-      `<td class="${soDigitos(x.cpf) ? "" : "crit"}">${soDigitos(x.cpf) || "sem CPF"}</td>` +
-      `<td>${esc(x.telefone) || "—"}</td>` +
-      (podeApagar ? `<td><button class="btn-icone" data-basedel="${esc(x.id)}">Apagar</button></td>` : "") +
-      `</tr>`).join("") +
+    (podeMexer ? "<th></th>" : "") + `</tr></thead><tbody>` +
+    mostra.map(x => (podeMexer && estado.baseEdit === x.id) ? linhaEdicao(x) : linhaNormal(x)).join("") +
     (itens.length > mostra.length
-      ? `<tr><td colspan="${podeApagar ? 5 : 4}"><span class="sub">Mostrando os primeiros ${mostra.length}. Refine a busca para ver o resto.</span></td></tr>`
+      ? `<tr><td colspan="${podeMexer ? 5 : 4}"><span class="sub">Mostrando os primeiros ${mostra.length}. Refine a busca para ver o resto.</span></td></tr>`
       : "") + "</tbody>";
 }
 
