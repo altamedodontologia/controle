@@ -4497,53 +4497,51 @@ function ligaPonte() {
     abreCanal() {
       if (canalPonte) canalPonte.fecha();
       const codigo = novoId("cnl") + "-" + Math.random().toString(36).slice(2, 12);
-      const estadoCanal = { codigo, recebidos: 0, gravados: 0, erros: 0, fim: false, aviso: "" };
-      const ouve = async ev => {
+      const c = { codigo, recebidos: 0, gravados: 0, erros: 0, fila: 0, fim: false, aviso: "" };
+      /* Os lotes entram numa fila e são gravados um de cada vez. Mandar vários
+         de uma vez faz o Firestore enfileirar por conta própria, e o que ficou
+         na fila se perde se a aba recarregar: foi assim que 2.846 orçamentos
+         sumiram sem erro nenhum. Aqui só sai do ar o que já foi confirmado. */
+      let corrente = Promise.resolve();
+      const ouve = ev => {
         if (ev.origin !== "https://app.simplesdental.com") return;
         const d = ev.data || {};
         if (d.codigo !== codigo) return;
-        if (d.tipo === "fim") { estadoCanal.fim = true; return; }
+        if (d.tipo === "fim") { c.fim = true; return; }
         if (d.tipo !== "lote" || !Array.isArray(d.linhas)) return;
-        estadoCanal.recebidos += d.linhas.length;
-        try {
-          let lote = writeBatch(db), k = 0;
-          for (const x of d.linhas) {
-            if (!x || !x.id) continue;
-            lote.set(doc(db, String(d.colecao), String(x.id)), { ...x, ...assina() });
-            if (++k >= 400) { await lote.commit(); lote = writeBatch(db); k = 0; }
-          }
-          if (k) await lote.commit();
-          estadoCanal.gravados += d.linhas.length;
-        } catch (e) { estadoCanal.erros++; estadoCanal.aviso = e.message; }
+        c.recebidos += d.linhas.length;
+        c.fila++;
+        corrente = corrente.then(async () => {
+          try {
+            let lote = writeBatch(db), k = 0, n = 0;
+            for (const x of d.linhas) {
+              if (!x || !x.id) continue;
+              lote.set(doc(db, String(d.colecao), String(x.id)), { ...x, ...assina() });
+              n++;
+              if (++k >= 200) { await lote.commit(); lote = writeBatch(db); k = 0; }
+            }
+            if (k) await lote.commit();
+            c.gravados += n;
+          } catch (e) { c.erros++; c.aviso = e.code || e.message; }
+          c.fila--;
+        });
       };
       window.addEventListener("message", ouve);
-      const corta = setTimeout(() => estadoCanal.fecha(), 20 * 60 * 1000);
-      estadoCanal.fecha = () => {
-        window.removeEventListener("message", ouve);
-        clearTimeout(corta);
-        if (canalPonte === estadoCanal) canalPonte = null;
-      };
-      canalPonte = estadoCanal;
+      const corta = setTimeout(() => c.fecha(), 40 * 60 * 1000);
+      c.fecha = () => { window.removeEventListener("message", ouve); clearTimeout(corta);
+        if (canalPonte === c) canalPonte = null; };
+      canalPonte = c;
       return codigo;
     },
-    /* conferência: quantos documentos existem mesmo numa coleção, e uma
-       amostra, para saber se a gravação chegou em vez de supor */
-    async confere(colecao, amostra) {
-      try {
-        const snap = await getDocs(collection(db, String(colecao)));
-        const ex = amostra ? snap.docs.slice(0, 2).map(d => {
-          const x = d.data();
-          return { id: d.id, nome: x.nome || "", itens: Array.isArray(x.itens) ? x.itens.length : undefined };
-        }) : undefined;
-        let itens = 0;
-        snap.docs.forEach(d => { const x = d.data(); if (Array.isArray(x.itens)) itens += x.itens.length; });
-        return { ok: true, documentos: snap.size, itens, exemplo: ex };
-      } catch (e) { return { ok: false, erro: e.code || e.message }; }
+    /* some com a ficha de teste que a verificação técnica criou */
+    async apagaTeste() {
+      try { await deleteDoc(doc(db, "contatos", "n:TESTE-DE-GRAVACAO-ALTAMED")); return { ok: true }; }
+      catch (e) { return { ok: false, erro: e.code || e.message }; }
     },
     statusCanal() {
       if (!canalPonte) return { aberto: false };
-      const { codigo, ...resto } = canalPonte;
-      return { aberto: true, ...resto, fecha: undefined };
+      const { codigo, fecha, ...resto } = canalPonte;
+      return { aberto: true, ...resto };
     },
     async fechaCanal(resumo) {
       const n = canalPonte ? canalPonte.gravados : 0;
