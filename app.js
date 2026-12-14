@@ -670,7 +670,7 @@ function render() {
   if (emPac && !$("v-recup").hidden) { carregaRecup(); renderRecup(); }
   if (emPac && !$("v-limpezas").hidden) { carregaLimpezas(); renderLimpezas(); }
   if (emPac && !$("v-ret").hidden) { carregaRet(); renderRet(); }
-  if (emPac && !$("v-base").hidden) { carregaBase(); renderBase(); }
+  if (emPac && !$("v-base").hidden) { carregaBase(); carregaLimpezas(); renderBase(); }
   const emAg = !$("v-agenda").hidden;
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (emAg && !$("v-agd-dent").hidden) { carregaAgd(); renderAgd(); }
@@ -5042,6 +5042,7 @@ function ligaExtras() {
 async function carregaBase() {
   if (estado.baseCarregado) return;
   estado.baseCarregado = true;
+  carregaLimpezas();
   onSnapshot(collection(db, "cadastro"), snap => {
     estado.base = snap.docs.map(d => d.data()).filter(Boolean);
     if (!$("v-base").hidden) renderBase();
@@ -5049,16 +5050,36 @@ async function carregaBase() {
   }, () => toast("Não consegui ler o cadastro de pacientes"));
 }
 
+/* quem é associado do Vida Mais. Casa primeiro por CPF, que é a chave boa,
+   e cai para o nome normalizado quando o cadastro não tem CPF. É o mesmo
+   critério do controle de limpezas, para os dois números baterem. */
+function conjuntoVMB() {
+  const porCpf = new Set(), porNome = new Set();
+  (estado.lim || []).forEach(c => (c.membros || []).forEach(m => {
+    const d = soDigitos(m.cpf); if (d) porCpf.add(d);
+    const n = normaliza(m.nome); if (n) porNome.add(n);
+  }));
+  return { porCpf, porNome };
+}
+const ehVMB = (v, x) => {
+  const d = soDigitos(x.cpf);
+  return (d && v.porCpf.has(d)) || v.porNome.has(normaliza(x.nome));
+};
+
 function renderBase() {
   const b = estado.base || [];
+  const vmb = conjuntoVMB();
+  const noPlano = b.filter(x => ehVMB(vmb, x)).length;
   const semCpf = b.filter(x => !soDigitos(x.cpf)).length;
   const semCel = b.filter(x => !soDigitos(x.telefone)).length;
   const semIdade = b.filter(x => !x.idade).length;
   $("baseTiles").innerHTML =
     tile("Pacientes", b.length ? b.length.toLocaleString("pt-BR") : "—", "cadastrados na clínica", "destaque") +
+    tile("Vida Mais Benefícios", noPlano ? noPlano.toLocaleString("pt-BR") : "—",
+         b.length ? (100 * noPlano / b.length).toFixed(0) + "% da base" : "", "", noPlano ? "ok" : "") +
     tile("Sem CPF", semCpf ? semCpf.toLocaleString("pt-BR") : "—",
-         b.length ? (100 * semCpf / b.length).toFixed(0) + "% da base" : "", "", semCpf ? "crit" : "ok") +
-    tile("Sem celular", semCel ? semCel.toLocaleString("pt-BR") : "—", "não dá para contatar", "", semCel ? "warn" : "ok") +
+         b.length ? (100 * semCpf / b.length).toFixed(0) + "% da base" : "", "", semCpf ? "crit" : "") +
+    tile("Sem celular", semCel ? semCel.toLocaleString("pt-BR") : "—", "não dá para contatar", "", semCel ? "warn" : "") +
     tile("Sem idade", semIdade ? semIdade.toLocaleString("pt-BR") : "—", "cadastro incompleto");
 
   const t = $("tabBase");
@@ -5072,7 +5093,9 @@ function renderBase() {
   const qd = soDigitos($("bqBusca").value);
   const ff = $("bqFalta").value;
   let itens = b.slice();
-  if (ff === "semcpf") itens = itens.filter(x => !soDigitos(x.cpf));
+  if (ff === "vmb") itens = itens.filter(x => ehVMB(vmb, x));
+  else if (ff === "fora") itens = itens.filter(x => !ehVMB(vmb, x));
+  else if (ff === "semcpf") itens = itens.filter(x => !soDigitos(x.cpf));
   else if (ff === "semcel") itens = itens.filter(x => !soDigitos(x.telefone));
   else if (ff === "semidade") itens = itens.filter(x => !x.idade);
   if (q || qd.length >= 3) itens = itens.filter(x => (q && normaliza(x.nome).includes(q)) ||
@@ -5082,7 +5105,9 @@ function renderBase() {
   $("baseSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${b.length.toLocaleString("pt-BR")} pacientes`;
   const mostra = itens.slice(0, 300);
   t.innerHTML = `<thead><tr><th>Paciente</th><th>Idade</th><th>CPF</th><th>Celular</th></tr></thead><tbody>` +
-    mostra.map(x => `<tr><td><strong>${esc(x.nome)}</strong></td>` +
+    mostra.map(x => `<tr><td><strong>${esc(x.nome)}</strong>` +
+      (ehVMB(vmb, x) ? ` <span class="selo vmb" title="Associado do Vida Mais Benefícios">V+B</span>` : "") +
+      `</td>` +
       `<td>${x.idade ? x.idade + " anos" : "—"}</td>` +
       `<td class="${soDigitos(x.cpf) ? "" : "crit"}">${soDigitos(x.cpf) || "sem CPF"}</td>` +
       `<td>${esc(x.telefone) || "—"}</td></tr>`).join("") +
