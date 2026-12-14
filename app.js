@@ -141,35 +141,41 @@ $("btnEntrar").onclick = async () => {
     return;
   } catch (e) {
     const cod = e && e.code || "";
+    btn.disabled = false;
     if (cod === "auth/popup-closed-by-user" || cod === "auth/cancelled-popup-request" ||
-        cod === "auth/user-cancelled") {
-      btn.disabled = false; return;
-    }
+        cod === "auth/user-cancelled") return;
+    /* No celular o redirect NÃO é saída. O endereço do sistema e o authDomain do
+       Firebase são domínios diferentes, e o Safari e o Chrome do celular separam o
+       armazenamento entre domínios: a volta do Google cai numa tela de erro em
+       inglês, "missing initial state". Em vez disso, explicamos o que destravar. */
+    if (ehCelular()) { avisaPopup(); return; }
     try {
       sessionStorage.setItem(CHAVE_RED, "1");
       await signInWithRedirect(auth, provedorGoogle());
-      return;
     } catch (e2) {
       try { sessionStorage.removeItem(CHAVE_RED); } catch (e3) {}
-      btn.disabled = false;
       $("avisoLogin").textContent = "Não consegui entrar: " + (cod || e.message);
       $("avisoLogin").hidden = false;
     }
   }
 };
 
+function avisaPopup() {
+  $("avisoLogin").innerHTML = "Este navegador bloqueou a janela do Google. " +
+    "<strong>No iPhone:</strong> Ajustes, Safari, desligue <strong>Bloquear Pop-ups</strong>. " +
+    "<strong>No Android:</strong> menu do Chrome, Configurações do site, " +
+    "libere <strong>Pop-ups e redirecionamentos</strong>. " +
+    "Depois volte aqui e toque de novo em Entrar com a conta Google.";
+  $("avisoLogin").hidden = false;
+  $("btnEntrar").disabled = false;
+}
+
 getRedirectResult(auth).then(res => {
   let voltando = null;
   try { voltando = sessionStorage.getItem(CHAVE_RED); sessionStorage.removeItem(CHAVE_RED); } catch (e) {}
   if (res && res.user) return;
   if (!voltando) return;
-  $("avisoLogin").innerHTML = "O login precisa abrir em uma janela do Google, e este navegador " +
-    "bloqueou a janela. No iPhone, abra <strong>Ajustes</strong>, depois <strong>Safari</strong>, " +
-    "e desligue <strong>Bloquear Pop-ups</strong>. No Android, abra o menu do Chrome, " +
-    "<strong>Configurações do site</strong>, e libere <strong>Pop-ups e redirecionamentos</strong>. " +
-    "Depois volte aqui e toque em Entrar com a conta Google.";
-  $("avisoLogin").hidden = false;
-  $("btnEntrar").disabled = false;
+  avisaPopup();
 }).catch(e => {
   try { sessionStorage.removeItem(CHAVE_RED); } catch (e2) {}
   if (!e || !e.code) return;
