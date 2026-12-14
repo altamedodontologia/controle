@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612141003">
+<link rel="stylesheet" href="styles.css?v=202612141053">
 </head>
 <body>
 
@@ -493,32 +493,56 @@
       <section id="v-ret" hidden>
         <div class="secao-tit">
           <h2>Listas de retorno</h2>
-          <p>Quem merece uma ligação esta semana. São três filas que o Simples Dental calcula e ninguém olha: aniversariante do mês, ortodontia sem manutenção marcada e tratamento aberto sem consulta agendada.</p>
+          <p>Quem passou do prazo de voltar. O sistema calcula pelo intervalo de cada procedimento, a partir do último atendimento de cada paciente, e monta a fila de contato da semana.</p>
         </div>
         <div class="tiles" id="retTiles"></div>
+
+        <div class="bloco" id="retConfig" hidden>
+          <div class="bloco-topo"><h3>Intervalos de retorno</h3><span class="sub">quanto tempo até o paciente precisar voltar</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="rcPadrao">Padrão, quando o procedimento não tem regra</label>
+                <select id="rcPadrao">
+                  <option value="3">3 meses</option><option value="6" selected>6 meses</option>
+                  <option value="12">1 ano</option><option value="18">1 ano e meio</option>
+                  <option value="24">2 anos</option>
+                </select></div>
+              <div class="campo campo-botao"><button class="btn" id="rcRecalc">Recalcular a fila</button></div>
+            </div>
+            <div class="rolagem"><table id="tabRcRegras"></table></div>
+            <div class="linha-form" style="margin-top:12px">
+              <div class="campo"><label for="rcProc">Procedimento</label>
+                <input id="rcProc" placeholder="limpeza, manutenção de aparelho..." autocomplete="off"></div>
+              <div class="campo"><label for="rcMeses">Volta a cada</label>
+                <select id="rcMeses">
+                  <option value="1">1 mês</option><option value="2">2 meses</option><option value="3">3 meses</option>
+                  <option value="4">4 meses</option><option value="6" selected>6 meses</option>
+                  <option value="12">1 ano</option><option value="24">2 anos</option>
+                </select></div>
+              <div class="campo campo-botao"><button class="btn" id="rcAdd">Acrescentar regra</button></div>
+            </div>
+            <p class="sub" id="rcAviso"></p>
+          </div>
+        </div>
+
         <div class="bloco">
           <div class="bloco-topo"><h3>Fila</h3><span class="sub" id="retSub"></span></div>
           <div class="bloco-corpo">
-            <div class="linha-form">
-              <div class="campo"><label for="rtTipo">Lista</label>
-                <select id="rtTipo">
-                  <option value="">Todas</option>
-                  <option value="aniversario">Aniversariantes do mês</option>
-                  <option value="orto">Ortodontia sem manutenção</option>
-                  <option value="aberto">Tratamento aberto sem consulta</option>
-                </select></div>
+            <div class="subabas" role="tablist" aria-label="Situação da fila">
+              <button class="subaba" role="tab" id="rtVenc" aria-selected="true">Vencidos</button>
+              <button class="subaba" role="tab" id="rtProx" aria-selected="false">Próximos 30 dias</button>
+              <button class="subaba" role="tab" id="rtFeitos" aria-selected="false">Já contatados</button>
+            </div>
+            <div class="linha-form" style="margin-top:12px">
               <div class="campo"><label for="rtBusca">Buscar</label>
                 <input id="rtBusca" placeholder="paciente ou telefone" autocomplete="off"></div>
-              <div class="campo"><label for="rtSit">Situação</label>
-                <select id="rtSit">
-                  <option value="pendente">A contatar</option>
-                  <option value="contatado">Já contatados</option>
-                  <option value="__todas">Todas</option>
-                </select></div>
+              <div class="campo"><label for="rtProc">Procedimento</label><select id="rtProc"></select></div>
             </div>
           </div>
           <div class="rolagem"><table id="tabRet"></table></div>
         </div>
+
+        <div class="ag-pop" id="retPop" hidden role="dialog" aria-modal="true" aria-label="Contato com o paciente"></div>
       </section>
 
       <section id="v-limpezas" hidden>
@@ -1442,6 +1466,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612141003"></script>
+<script type="module" src="app.js?v=202612141053"></script>
 </body>
 </html>

@@ -3,8 +3,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
   setPersistence, browserLocalPersistence, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, writeBatch,
-  query, where }
+import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, getDocs,
+  writeBatch, query, where }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -58,6 +58,7 @@ const estado = {
   orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false,
   tar: [], tarCarregado: false, agd: [], ret: [], retCarregado: false,
   base: [], baseCarregado: false, baseEdit: null,
+  retRegras: {},
   consultas: {}, consultasCarregado: false,
   procs: [], procsCarregado: false,
   odo: {}, odoCarregado: false,
@@ -5245,12 +5246,15 @@ function ligaAgenda() {
   });
 }
 
-/* ---------- listas de retorno ---------- */
-const TIPO_RET = {
-  aniversario: "Aniversariante do mês",
-  orto: "Ortodontia sem manutenção",
-  aberto: "Tratamento aberto sem consulta"
-};
+/* ---------- listas de retorno ----------
+   A fila sai de uma conta simples: pega o último atendimento de cada
+   paciente, soma o intervalo do procedimento e compara com hoje. O cálculo
+   roda só quando alguém manda recalcular, e o resultado fica guardado,
+   porque varrer o histórico inteiro a cada abertura de tela gastaria a
+   cota de leitura do banco à toa. */
+
+const RET_PADRAO = 6;
+let retAba = "venc";
 
 async function carregaRet() {
   if (estado.retCarregado) return;
@@ -5259,53 +5263,245 @@ async function carregaRet() {
     estado.ret = snap.docs.map(d => d.data()).filter(Boolean);
     if (!$("v-ret").hidden) renderRet();
   }, () => { estado.ret = []; });
+  onSnapshot(doc(db, "config", "retornos"), d => {
+    estado.retRegras = d.exists() ? (d.data() || {}) : {};
+    if (!$("v-ret").hidden) renderRet();
+  }, () => { estado.retRegras = {}; });
+}
+
+const regrasRet = () => (estado.retRegras?.regras) || {};
+const padraoRet = () => Number(estado.retRegras?.padrao) || RET_PADRAO;
+
+function mesesDoProc(proc) {
+  const n = normaliza(proc || "");
+  const r = regrasRet();
+  for (const k of Object.keys(r)) if (n && n.includes(normaliza(k))) return Number(r[k]) || padraoRet();
+  return padraoRet();
+}
+
+function venceEm(dataIso, proc) {
+  const d = new Date(dataIso + "T12:00:00");
+  d.setMonth(d.getMonth() + mesesDoProc(proc));
+  return d.toISOString().slice(0, 10);
+}
+
+/* varre o histórico e remonta a fila */
+async function recalculaRetornos() {
+  const av = $("rcAviso");
+  av.textContent = "Lendo o histórico...";
+  try {
+    const snap = await getDocs(collection(db, "consultas"));
+    const hoje = hojeIso();
+    const novos = [];
+    snap.forEach(dd => {
+      const c = dd.data();
+      const feitos = (c.itens || []).filter(x =>
+        x.situacao === "finalizada" || x.situacao === "atendida" || x.situacao === "compareceu");
+      if (!feitos.length) return;
+      feitos.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+      const ult = feitos[0];
+      if (ult.data > hoje) return;                     /* ainda vai acontecer */
+      const vence = venceEm(ult.data, ult.proc);
+      novos.push({
+        id: "ret-" + c.chave, chave: c.chave, nome: c.nome, cpf: soDigitos(c.cpf),
+        telefone: "", ultima: ult.data, proc: ult.proc || "",
+        meses: mesesDoProc(ult.proc), vence,
+        atrasoDias: Math.round((new Date(hoje) - new Date(vence)) / 86400000),
+      });
+    });
+    av.textContent = `Gravando ${novos.length} pacientes na fila...`;
+    const antes = new Map((estado.ret || []).map(x => [x.id, x]));
+    let lote = writeBatch(db), n = 0;
+    for (const x of novos) {
+      const a = antes.get(x.id);
+      /* quem já foi contatado depois do vencimento continua contatado */
+      const manter = a && a.contatoEm && String(a.contatoEm).slice(0, 10) >= x.vence;
+      lote.set(doc(db, "retornos", x.id), { ...x,
+        situacao: manter ? "contatado" : "pendente",
+        contatoEm: manter ? a.contatoEm : "", contatoPor: manter ? a.contatoPor : "",
+        em: new Date().toISOString() });
+      if (++n >= 400) { await lote.commit(); lote = writeBatch(db); n = 0; }
+    }
+    if (n) await lote.commit();
+    await registra("Fila de retorno recalculada", "", `${novos.length} pacientes`);
+    av.textContent = `Fila refeita: ${novos.length} pacientes.`;
+    toast("Fila de retorno atualizada");
+  } catch (e) { av.textContent = "Não consegui recalcular: " + e.message; }
 }
 
 function renderRet() {
   const todos = estado.ret || [];
-  const pend = todos.filter(x => (x.situacao || "pendente") === "pendente");
-  const cont = (t) => pend.filter(x => x.tipo === t).length;
-  $("retTiles").innerHTML =
-    tile("A contatar", pend.length || "—", "na fila das três listas", "destaque") +
-    tile("Aniversariantes", cont("aniversario") || "—", "fazem aniversário este mês") +
-    tile("Ortodontia", cont("orto") || "—", "sem manutenção agendada", "", cont("orto") ? "warn" : "") +
-    tile("Tratamento aberto", cont("aberto") || "—", "sem consulta marcada", "", cont("aberto") ? "crit" : "");
+  const hoje = hojeIso();
+  const emTrinta = new Date(); emTrinta.setDate(emTrinta.getDate() + 30);
+  const lim30 = emTrinta.toISOString().slice(0, 10);
 
+  const venc = todos.filter(x => (x.situacao || "pendente") === "pendente" && x.vence <= hoje);
+  const prox = todos.filter(x => (x.situacao || "pendente") === "pendente" && x.vence > hoje && x.vence <= lim30);
+  const feitos = todos.filter(x => x.situacao === "contatado");
+
+  $("retConfig").hidden = !(estado.admin || estado.dono);
+  $("retTiles").innerHTML =
+    tile("Vencidos", venc.length || "—", "passaram do prazo de voltar", "destaque", venc.length ? "crit" : "ok") +
+    tile("Próximos 30 dias", prox.length || "—", "vencem este mês", "", prox.length ? "warn" : "") +
+    tile("Já contatados", feitos.length || "—", "fila trabalhada", "", feitos.length ? "ok" : "") +
+    tile("Atraso médio", venc.length ? Math.round(venc.reduce((s, x) => s + (x.atrasoDias || 0), 0) / venc.length) + " dias" : "—",
+      "entre os vencidos");
+
+  if ($("rcPadrao")) $("rcPadrao").value = String(padraoRet());
+  const r = regrasRet();
+  $("tabRcRegras").innerHTML = Object.keys(r).length
+    ? `<thead><tr><th>Procedimento</th><th>Volta a cada</th><th></th></tr></thead><tbody>` +
+      Object.entries(r).map(([k, v]) => `<tr><td><strong>${esc(k)}</strong></td>` +
+        `<td>${v} ${v == 1 ? "mês" : "meses"}</td>` +
+        `<td class="acoes"><button class="btn-icone" data-rcdel="${esc(k)}">Remover</button></td></tr>`).join("") +
+      `</tbody>`
+    : `<tbody><tr><td><div class="vazio"><strong>Nenhuma regra por procedimento</strong>` +
+      `Sem regra, todo mundo segue o padrão. Acrescente abaixo as que a clínica usa, como limpeza a cada 6 meses e manutenção de aparelho a cada mês.</div></td></tr></tbody>`;
+
+  const procs = [...new Set(todos.map(x => x.proc).filter(Boolean))].sort();
+  const sp = $("rtProc");
+  if (sp) { const at = sp.value;
+    sp.innerHTML = `<option value="">Todos os procedimentos</option>` +
+      procs.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+    sp.value = at; }
+
+  ["rtVenc","rtProx","rtFeitos"].forEach(id => {
+    const b = $(id); if (b) b.setAttribute("aria-selected",
+      String(id === (retAba === "venc" ? "rtVenc" : retAba === "prox" ? "rtProx" : "rtFeitos")));
+  });
+
+  let itens = retAba === "venc" ? venc : retAba === "prox" ? prox : feitos;
+  const q = normaliza($("rtBusca").value.trim()), qd = soDigitos($("rtBusca").value);
+  const fp = $("rtProc").value;
+  if (fp) itens = itens.filter(x => x.proc === fp);
+  if (q || qd.length >= 3) itens = itens.filter(x =>
+    (q && normaliza(x.nome).includes(q)) || (qd.length >= 3 && soDigitos(x.telefone).includes(qd)));
+  itens.sort((a, b) => (b.atrasoDias || 0) - (a.atrasoDias || 0));
+
+  $("retSub").textContent = `${itens.length.toLocaleString("pt-BR")} pacientes`;
   const t = $("tabRet");
   if (!todos.length) {
-    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Listas ainda vazias</strong>` +
-      `As três filas vêm do Simples Dental. Elas se enchem sozinhas quando a sincronização diária estiver ligada, ou por importação de planilha pela aba Configurações.</div></td></tr></tbody>`;
-    $("retSub").textContent = "";
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Fila ainda não calculada</strong>` +
+      `Ajuste os intervalos acima e clique em Recalcular a fila. O sistema varre o histórico de atendimentos e monta a lista.</div></td></tr></tbody>`;
     return;
   }
-  const ft = $("rtTipo").value, fs = $("rtSit").value, q = normaliza($("rtBusca").value.trim());
-  const qd = soDigitos($("rtBusca").value);
-  let itens = todos.slice();
-  if (ft) itens = itens.filter(x => x.tipo === ft);
-  if (fs !== "__todas") itens = itens.filter(x => (x.situacao || "pendente") === fs);
-  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q) || (qd && soDigitos(x.telefone).includes(qd)));
-  itens.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
-
-  $("retSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${todos.length.toLocaleString("pt-BR")} pacientes`;
   if (!itens.length) {
-    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>Troque a lista ou a situação.</div></td></tr></tbody>`;
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada nesta aba</strong>Troque de aba ou tire os filtros.</div></td></tr></tbody>`;
     return;
   }
-  t.innerHTML = `<thead><tr><th>Paciente</th><th>Telefone</th><th>Lista</th><th>Referência</th><th>Contato</th><th></th></tr></thead><tbody>` +
-    itens.map(x => `<tr><td><strong>${esc(x.nome)}</strong></td><td>${esc(x.telefone) || "—"}</td>` +
-      `<td>${esc(TIPO_RET[x.tipo] || x.tipo)}</td><td>${esc(x.referencia) || "—"}</td>` +
-      `<td>${(x.situacao || "pendente") === "contatado"
-        ? `<span class="selo ok">${dataBr(String(x.contatoEm || "").slice(0, 10))}</span><br><span class="sub">${esc(x.contatoPor) || ""}</span>`
+  const mostra = itens.slice(0, 250);
+  t.innerHTML = `<thead><tr><th>Paciente</th><th>Último atendimento</th><th>Procedimento</th>` +
+    `<th>Prazo</th><th>Contato</th><th></th></tr></thead><tbody>` +
+    mostra.map(x => `<tr><td><a class="nome-link" href="#p-${encodeURIComponent(x.chave)}" ` +
+      `data-abrepessoa="${esc(x.chave)}">${esc(x.nome)}</a></td>` +
+      `<td>${dataBr(x.ultima)}</td><td>${esc(x.proc) || "—"}</td>` +
+      `<td class="${x.atrasoDias > 0 ? "crit" : ""}">` +
+      (x.atrasoDias > 0 ? `vencido há ${x.atrasoDias} dias` : `vence em ${dataBr(x.vence)}`) + `</td>` +
+      `<td>${x.situacao === "contatado"
+        ? `<span class="selo ok">${dataBr(String(x.contatoEm).slice(0, 10))}</span><br><span class="sub">${esc(x.contatoPor) || ""}</span>`
         : `<span class="selo warn">a contatar</span>`}</td>` +
-      `<td><button class="btn-icone" data-retok="${esc(x.id)}">` +
-      `${(x.situacao || "pendente") === "contatado" ? "Desfazer" : "Registrar contato"}</button></td></tr>`).join("") + "</tbody>";
+      `<td class="acoes"><button class="btn-icone" data-retmsg="${esc(x.id)}">Mensagem</button></td></tr>`).join("") +
+    (itens.length > mostra.length
+      ? `<tr><td colspan="6"><span class="sub">Mostrando os 250 mais atrasados de ${itens.length}.</span></td></tr>` : "") +
+    `</tbody>`;
+}
+
+/* ---------- painel de mensagem ---------- */
+const MODELOS_RET = {
+  retorno: ["Retorno de manutenção",
+    "Oi, {nome}! Aqui é da Altamed Odontologia. Vi que sua última consulta foi em {ultima} e já passou do tempo de retorno. Quer que eu reserve um horário para você esta semana?"],
+  limpeza: ["Limpeza do ano",
+    "Oi, {nome}! Aqui é da Altamed Odontologia. Sua limpeza deste ano ainda está disponível. Quer agendar? Tenho horário esta semana."],
+  orcamento: ["Orçamento parado",
+    "Oi, {nome}! Aqui é da Altamed Odontologia. Seu orçamento continua guardado aqui. Quer conversar sobre ele ou tirar alguma dúvida?"],
+};
+
+function abrePainelMsg(id) {
+  const x = (estado.ret || []).find(a => a.id === id);
+  const pop = $("retPop");
+  if (!x) { pop.hidden = true; return; }
+  const zap = soDigitos(x.telefone) || soDigitos((pessoasConhecidas().get(x.chave) || {}).telefone);
+  const monta = chave => MODELOS_RET[chave][1]
+    .replace("{nome}", String(x.nome || "").split(" ")[0])
+    .replace("{ultima}", dataBr(x.ultima));
+  pop.hidden = false;
+  pop.innerHTML =
+    `<div class="ag-pop-topo" style="background:#2E86C8">` +
+    `<div><h3>${esc(x.nome)}</h3>` +
+    `<p>Último atendimento em ${dataBr(x.ultima)}${x.proc ? " · " + esc(x.proc) : ""}</p>` +
+    `<p>${x.atrasoDias > 0 ? "Vencido há " + x.atrasoDias + " dias" : "Vence em " + dataBr(x.vence)}</p></div>` +
+    `<button class="ag-x" id="retFechar" aria-label="Fechar">✕</button></div>` +
+    `<div class="ag-pop-corpo">` +
+    `<div class="campo"><label for="rpModelo">Modelo</label><select id="rpModelo">` +
+    Object.entries(MODELOS_RET).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join("") +
+    `</select></div>` +
+    `<div class="campo"><label for="rpTexto">Mensagem</label>` +
+    `<textarea id="rpTexto" rows="5">${esc(monta("retorno"))}</textarea></div>` +
+    (zap
+      ? `<a class="btn-zap" id="rpAbrir" href="https://wa.me/55${zap.replace(/^55/, "")}?text=${encodeURIComponent(monta("retorno"))}" ` +
+        `target="_blank" rel="noopener">Abrir no WhatsApp</a>`
+      : `<p class="sub">Sem telefone no cadastro. Complete em Pacientes, Cadastro.</p>`) +
+    `<div class="linha-form" style="margin-top:4px">` +
+    `<button class="btn" id="rpMarcar">${x.situacao === "contatado" ? "Desfazer contato" : "Marcar como contatada"}</button>` +
+    `<a class="btn-icone" href="#p-${encodeURIComponent(x.chave)}" data-abrepessoa="${esc(x.chave)}">Abrir ficha</a>` +
+    `</div></div>`;
+
+  const atualiza = () => {
+    const txt = monta($("rpModelo").value);
+    $("rpTexto").value = txt;
+    if ($("rpAbrir")) $("rpAbrir").href =
+      `https://wa.me/55${zap.replace(/^55/, "")}?text=${encodeURIComponent(txt)}`;
+  };
+  $("rpModelo").onchange = atualiza;
+  $("rpTexto").oninput = () => { if ($("rpAbrir")) $("rpAbrir").href =
+    `https://wa.me/55${zap.replace(/^55/, "")}?text=${encodeURIComponent($("rpTexto").value)}`; };
+  $("retFechar").onclick = () => { pop.hidden = true; };
+  $("rpMarcar").onclick = async () => {
+    const feito = x.situacao === "contatado";
+    await updateDoc(doc(db, "retornos", id), feito
+      ? { situacao: "pendente", contatoEm: "", contatoPor: "" }
+      : { situacao: "contatado", contatoEm: new Date().toISOString(), contatoPor: estado.nome || estado.email });
+    if (!feito) await registraFicha(x, $("rpTexto").value);
+    toast(feito ? "Contato desfeito" : "Contato registrado");
+    pop.hidden = true;
+  };
+}
+
+/* guarda o contato também na ficha da pessoa, para o histórico não ficar
+   só na fila, que é refeita a cada recálculo */
+async function registraFicha(x, texto) {
+  try {
+    const f = fichaDe(x.chave) || {};
+    const inter = [...(f.interacoes || []), {
+      canal: "WhatsApp", texto: String(texto || "").slice(0, 400),
+      em: new Date().toISOString(), por: estado.email, porNome: estado.nome || estado.email }].slice(-80);
+    await setDoc(doc(db, "contatos", x.chave), {
+      chave: x.chave, cpf: soDigitos(x.cpf), nome: x.nome, telefone: x.telefone || "",
+      ...f, interacoes: inter, em: new Date().toISOString(), por: estado.email, porNome: estado.nome });
+  } catch (e) { /* o contato já foi marcado na fila; a ficha é um extra */ }
 }
 
 function ligaExtras() {
   $("trSalvar").onclick = salvaTarefa;
   ["tqQuem", "tqSit"].forEach(id => { const e = $(id); if (e) e.onchange = renderTarefas; });
   ["adData", "adProf", "adBusca"].forEach(id => { const e = $(id); if (e) e.oninput = e.onchange = renderAgd; });
-  ["rtTipo", "rtSit", "rtBusca"].forEach(id => { const e = $(id); if (e) e.oninput = e.onchange = renderRet; });
+  ["rtBusca", "rtProc"].forEach(id => { const e = $(id); if (e) e.oninput = e.onchange = renderRet; });
+  const abas = { rtVenc: "venc", rtProx: "prox", rtFeitos: "feitos" };
+  Object.entries(abas).forEach(([id, v]) => { const b = $(id); if (b) b.onclick = () => { retAba = v; renderRet(); }; });
+  if ($("rcRecalc")) $("rcRecalc").onclick = recalculaRetornos;
+  if ($("rcPadrao")) $("rcPadrao").onchange = async () => {
+    await setDoc(doc(db, "config", "retornos"),
+      { padrao: +$("rcPadrao").value, regras: regrasRet(), em: new Date().toISOString() });
+    $("rcAviso").textContent = "Padrão alterado. Recalcule a fila para valer.";
+  };
+  if ($("rcAdd")) $("rcAdd").onclick = async () => {
+    const nome = $("rcProc").value.trim();
+    if (!nome) { $("rcAviso").textContent = "Escreva o nome do procedimento."; return; }
+    const r = { ...regrasRet(), [nome]: +$("rcMeses").value };
+    await setDoc(doc(db, "config", "retornos"), { padrao: padraoRet(), regras: r, em: new Date().toISOString() });
+    $("rcProc").value = "";
+    $("rcAviso").textContent = "Regra guardada. Recalcule a fila para valer.";
+  };
 
   document.body.addEventListener("click", async ev => {
     const b = ev.target.closest("button");
@@ -5384,14 +5580,13 @@ function ligaExtras() {
       toast("Procedimento apagado");
       return;
     }
-    const rk = b.getAttribute("data-retok");
-    if (rk) {
-      const x = (estado.ret || []).find(t => t.id === rk);
-      if (!x) return;
-      const feito = (x.situacao || "pendente") === "contatado";
-      await updateDoc(doc(db, "retornos", rk), feito
-        ? { situacao: "pendente", contatoEm: "", contatoPor: "" }
-        : { situacao: "contatado", contatoEm: new Date().toISOString(), contatoPor: estado.nome || estado.email });
+    const rm = b.getAttribute("data-retmsg");
+    if (rm) { abrePainelMsg(rm); return; }
+    const rd = b.getAttribute("data-rcdel");
+    if (rd) {
+      const r = { ...regrasRet() }; delete r[rd];
+      await setDoc(doc(db, "config", "retornos"), { padrao: padraoRet(), regras: r, em: new Date().toISOString() });
+      $("rcAviso").textContent = "Regra removida. Recalcule a fila para valer.";
     }
   });
 }
