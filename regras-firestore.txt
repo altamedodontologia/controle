@@ -151,6 +151,13 @@ service cloud.firestore {
     // paciente. A equipe le e importa; apagar tudo fica com a conta dona.
     // Procedimentos do paciente, com foto de antes e depois guardada
     // reduzida dentro do proprio registro. Dado sensivel: so a equipe le.
+    // Odontograma: um documento por paciente, com o estado de cada face.
+    // E prontuario, entao apagar fica so com a conta dona.
+    match /odontograma/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if fundadora();
+    }
     match /procedimentos/{doc} {
       allow read: if equipe() || fundadora();
       allow create, update: if equipe() || fundadora();

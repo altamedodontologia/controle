@@ -651,3 +651,19 @@ td.acoes a.btn-icone{text-decoration:none}
 .proc-fotos img{max-width:220px;max-height:220px;width:auto;height:auto;border-radius:10px;
   border:1px solid var(--line);display:block}
 .proc-fotos figcaption{font-size:11.5px;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.06em}
+
+/* Odontograma. O desenho é SVG, então escala sem perder nitidez, e cada
+   face carrega um <title> para quem usa leitor de tela. */
+.odo-paleta{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+.odo-tinta{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;
+  border:1px solid var(--line);background:var(--surface-2);color:var(--muted);
+  font-size:12.5px;cursor:pointer;font-family:inherit}
+.odo-tinta:hover{border-color:var(--line-forte)}
+.odo-tinta.ativo{border-color:var(--azul);color:var(--azul);font-weight:600;
+  background:color-mix(in srgb,var(--azul) 10%,var(--surface))}
+.odo-tinta .bolha{width:13px;height:13px;border-radius:50%;border:1px solid var(--line-forte);display:inline-block}
+.odo-mapa{overflow-x:auto;padding:10px 2px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.odo-mapa .arcada{display:block;margin:0 auto}
+.odo-mapa .face{stroke:#6B7684;stroke-width:1;cursor:pointer}
+.odo-mapa .face:hover{stroke:var(--azul);stroke-width:2}
+.odo-mapa .num-dente{font-size:10px;fill:var(--muted);font-family:inherit}

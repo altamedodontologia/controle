@@ -59,6 +59,7 @@ const estado = {
   base: [], baseCarregado: false, baseEdit: null,
   consultas: {}, consultasCarregado: false,
   procs: [], procsCarregado: false,
+  odo: {}, odoCarregado: false,
   compromissos: [], agCarregado: false,
   contatos: [], contatosCarregado: false,
   marca: null, marcaCarregada: false,
@@ -677,7 +678,7 @@ function render() {
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (emAg && !$("v-agd-dent").hidden) { carregaAgd(); renderAgd(); }
   if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
-  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaProcs(); carregaLimpezas(); carregaRecup(); carregaContatos();
+  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
@@ -1289,12 +1290,24 @@ function renderFichaAberta() {
         `</tbody></table></div>`
       : `<div class="vazio"><strong>Nada registrado ainda</strong>Todo contato que a equipe registrar aparece aqui, com data e nome de quem fez.</div>`) +
 
-    /* procedimentos com antes e depois, e histórico de consultas */
+    /* odontograma, procedimentos com antes e depois, e consultas */
+    blocoOdontograma(p) +
     blocoProcedimentos(p) +
     blocoConsultas(p) +
     `</div>`;
 
   if ($("pcSalvar")) $("pcSalvar").onclick = () => salvaProcedimento(p);
+  if ($("odoMapa")) {
+    $("odoMapa").onclick = aplicaOdo;
+    $("odoSalvar").onclick = () => salvaOdo(p);
+    $("odoLimpar").onclick = () => { odoRascunho = {}; 
+      $("odoMapa").innerHTML = arcadaSVG(DENTES_CIMA, {}, true) + arcadaSVG(DENTES_BAIXO, {}, false);
+      $("odoAviso").textContent = "Marcações apagadas na tela. Clique em Salvar para valer."; };
+    cx.querySelectorAll("[data-tinta]").forEach(b => b.onclick = () => {
+      odoPincel = b.getAttribute("data-tinta");
+      cx.querySelectorAll("[data-tinta]").forEach(x => x.classList.toggle("ativo", x === b));
+    });
+  }
   $("fiFechar").onclick = () => { fiAtual = null; renderFichaAberta(); };
   $("fiSalvar").onclick = () => salvaFicha(p);
   $("fiAddInt").onclick = () => addInteracao(p);
@@ -1353,6 +1366,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest?.("[data-fiabre]");
   if (!b) return;
   const k = b.getAttribute("data-fiabre");
+  odoRascunho = null;
   fiAtual = pessoasConhecidas().get(k) || null;
   renderFichaAberta();
   $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -5626,4 +5640,136 @@ async function salvaProcedimento(p) {
       ? "A foto ficou grande demais para o banco. Tente uma imagem menor."
       : "Não consegui salvar: " + e.message;
   }
+}
+
+/* ===================== odontograma =====================
+   Dentição permanente pela notação FDI. Cada dente tem cinco faces e cada
+   face um estado. O desenho é um quadrado dividido em quatro triângulos,
+   que são as faces laterais, mais um quadrado central, que é a oclusal nos
+   posteriores e a incisal nos anteriores. Estados que valem para o dente
+   inteiro, como ausente ou implante, pintam o dente todo. */
+
+const DENTES_CIMA = [18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28];
+const DENTES_BAIXO = [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38];
+const FACES = [["v","Vestibular"],["m","Mesial"],["o","Oclusal ou incisal"],["d","Distal"],["l","Lingual ou palatina"]];
+
+const ODO_ESTADOS = {
+  higido:    ["Hígido",              "#FFFFFF", false],
+  cariado:   ["Cariado",             "#E3514B", false],
+  restaurado:["Restaurado",          "#2E86C8", false],
+  canal:     ["Tratamento de canal", "#8E6BD1", true],
+  coroa:     ["Coroa",               "#F0A33C", true],
+  implante:  ["Implante",            "#2FA98C", true],
+  ausente:   ["Ausente",             "#9AA6B1", true],
+  extrair:   ["Extração indicada",   "#C0392B", true],
+  fraturado: ["Fraturado",           "#7D5A3C", false],
+};
+let odoPincel = "cariado";
+
+async function carregaOdo() {
+  if (estado.odoCarregado) return;
+  estado.odoCarregado = true;
+  onSnapshot(collection(db, "odontograma"), snap => {
+    const m = {};
+    snap.docs.forEach(d => { const x = d.data(); if (x && x.chave) m[x.chave] = x; });
+    estado.odo = m;
+    if (!$("v-ficha").hidden) renderFichaAberta();
+  }, () => { estado.odo = {}; });
+}
+
+function denteSVG(num, dados, y) {
+  const L = 44, g = 13;          /* lado do dente e lado do quadrado central */
+  const c = (L - g) / 2;
+  const est = dados || {};
+  const inteiro = Object.values(est).find(v => ODO_ESTADOS[v] && ODO_ESTADOS[v][2]);
+  const cor = f => {
+    const e = inteiro || est[f] || "higido";
+    return ODO_ESTADOS[e] ? ODO_ESTADOS[e][1] : "#FFFFFF";
+  };
+  const tri = {
+    v: `0,0 ${L},0 ${L - c},${c} ${c},${c}`,
+    d: `${L},0 ${L},${L} ${L - c},${L - c} ${L - c},${c}`,
+    l: `0,${L} ${L},${L} ${L - c},${L - c} ${c},${L - c}`,
+    m: `0,0 ${c},${c} ${c},${L - c} 0,${L}`,
+  };
+  const rot = n => ODO_ESTADOS[(inteiro || est[n] || "higido")][0];
+  return `<g class="dente" data-dente="${num}" transform="translate(0,${y})">` +
+    Object.entries(tri).map(([f, p]) =>
+      `<polygon class="face" data-face="${f}" points="${p}" fill="${cor(f)}">` +
+      `<title>Dente ${num}, ${FACES.find(x => x[0] === f)[1]}: ${rot(f)}</title></polygon>`).join("") +
+    `<rect class="face" data-face="o" x="${c}" y="${c}" width="${g}" height="${g}" fill="${cor("o")}">` +
+    `<title>Dente ${num}, oclusal ou incisal: ${rot("o")}</title></rect>` +
+    (inteiro === "ausente" || inteiro === "extrair"
+      ? `<path d="M3,3 L${L - 3},${L - 3} M${L - 3},3 L3,${L - 3}" stroke="#4A5560" stroke-width="2.4" fill="none"/>` : "") +
+    `</g>`;
+}
+
+function arcadaSVG(nums, dados, cimaEmBaixo) {
+  const L = 44, esp = 51;
+  const largura = nums.length * esp;
+  const yD = cimaEmBaixo ? 0 : 20;      /* onde fica o dente */
+  const yN = cimaEmBaixo ? L + 15 : 14; /* onde fica o número */
+  return `<svg class="arcada" viewBox="0 0 ${largura} ${L + 22}" width="${largura}" height="${L + 22}" role="img">` +
+    nums.map((n, i) =>
+      `<g transform="translate(${i * esp + 3},0)">` + denteSVG(n, dados[n], yD) +
+      `<text class="num-dente" x="${L / 2}" y="${yN}" text-anchor="middle">${n}</text></g>`).join("") +
+    `</svg>`;
+}
+
+function blocoOdontograma(p) {
+  const d = (estado.odo || {})[chaveDe(p.cpf, p.nome)] || { dentes: {} };
+  const den = d.dentes || {};
+  const marcados = Object.values(den).reduce((s, t) => s + Object.keys(t || {}).length, 0);
+  return `<h4 style="margin:18px 0 8px">Odontograma</h4>` +
+    `<div class="odo-paleta" role="group" aria-label="Estado a aplicar">` +
+    Object.entries(ODO_ESTADOS).map(([k, [rot, cor]]) =>
+      `<button class="odo-tinta${k === odoPincel ? " ativo" : ""}" data-tinta="${k}">` +
+      `<span class="bolha" style="background:${cor}"></span>${rot}</button>`).join("") +
+    `</div>` +
+    `<div class="odo-mapa" id="odoMapa">` +
+    arcadaSVG(DENTES_CIMA, den, true) +
+    arcadaSVG(DENTES_BAIXO, den, false) +
+    `</div>` +
+    `<div class="linha-form" style="margin-top:10px;align-items:center">` +
+    `<span class="sub">${marcados ? marcados + " faces marcadas" : "nenhuma face marcada"}` +
+    (d.em ? ` · última alteração em ${dataBr(String(d.em).slice(0, 10))} por ${esc(d.porNome || d.por || "")}` : "") +
+    `</span>` +
+    `<button class="btn" id="odoSalvar" style="margin-left:auto">Salvar odontograma</button>` +
+    `<button class="btn-icone" id="odoLimpar">Limpar tudo</button></div>` +
+    `<p class="sub" id="odoAviso" style="margin:8px 0 0">Escolha o estado acima e clique na face do dente. ` +
+    `Clicar de novo na mesma face volta para hígido.</p>`;
+}
+
+/* o desenho é editado na tela e só vai para o banco quando a pessoa salva,
+   para não gravar um registro a cada clique */
+let odoRascunho = null;
+
+function aplicaOdo(ev) {
+  const face = ev.target.closest?.(".face");
+  if (!face) return;
+  const g = face.closest(".dente");
+  if (!g || !fiAtual) return;
+  const num = g.getAttribute("data-dente"), f = face.getAttribute("data-face");
+  const chave = chaveDe(fiAtual.cpf, fiAtual.nome);
+  if (!odoRascunho) odoRascunho = JSON.parse(JSON.stringify(((estado.odo || {})[chave] || {}).dentes || {}));
+  const atual = (odoRascunho[num] || {})[f];
+  odoRascunho[num] = odoRascunho[num] || {};
+  if (atual === odoPincel) delete odoRascunho[num][f];
+  else odoRascunho[num][f] = odoPincel;
+  if (!Object.keys(odoRascunho[num]).length) delete odoRascunho[num];
+  const mapa = $("odoMapa");
+  if (mapa) mapa.innerHTML = arcadaSVG(DENTES_CIMA, odoRascunho, true) + arcadaSVG(DENTES_BAIXO, odoRascunho, false);
+}
+
+async function salvaOdo(p) {
+  const chave = chaveDe(p.cpf, p.nome);
+  const dentes = odoRascunho || ((estado.odo || {})[chave] || {}).dentes || {};
+  try {
+    await setDoc(doc(db, "odontograma", chave), {
+      chave, cpf: soDigitos(p.cpf), paciente: p.nome, dentes, ...assina()
+    });
+    await registra("Odontograma alterado", chave, p.nome);
+    odoRascunho = null;
+    toast("Odontograma salvo");
+  } catch (e) { $("odoAviso").textContent = "Não consegui salvar: " + e.message; }
 }
