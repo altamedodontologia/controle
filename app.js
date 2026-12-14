@@ -57,6 +57,7 @@ const estado = {
   orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false,
   tar: [], tarCarregado: false, agd: [], agdCarregado: false, ret: [], retCarregado: false,
   base: [], baseCarregado: false, baseEdit: null,
+  consultas: {}, consultasCarregado: false,
   compromissos: [], agCarregado: false,
   contatos: [], contatosCarregado: false,
   marca: null, marcaCarregada: false,
@@ -675,7 +676,7 @@ function render() {
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (emAg && !$("v-agd-dent").hidden) { carregaAgd(); renderAgd(); }
   if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
-  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos();
+  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaLimpezas(); carregaRecup(); carregaContatos();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
@@ -699,6 +700,7 @@ function iniciar() {
   montaSeletores();
   ligaClinica();
   ligaExtras();
+  setTimeout(leHash, 600);
   try {
     const salva = localStorage.getItem("altamed.aba");
     if (salva && VIEWS.some(([t]) => t === salva) && !$(salva).hidden) {
@@ -1281,6 +1283,9 @@ function renderFichaAberta() {
           `<td style="white-space:normal">Última consulta registrada${ft.perdido.prof ? " com " + esc(ft.perdido.prof) : ""}</td></tr>` : "") +
         `</tbody></table></div>`
       : `<div class="vazio"><strong>Nada registrado ainda</strong>Todo contato que a equipe registrar aparece aqui, com data e nome de quem fez.</div>`) +
+
+    /* histórico de consultas vindo do Simples Dental, só leitura */
+    blocoConsultas(p) +
     `</div>`;
 
   $("fiFechar").onclick = () => { fiAtual = null; renderFichaAberta(); };
@@ -1802,6 +1807,7 @@ const ZERAR = {
   zerEx2:   { col: "exames",      rot: "exames por dentista",      ids: () => estado.exames.map(x => String(x.id)) },
   zerLe:    { col: "leads",       rot: "dentistas da prospecção",   ids: () => estado.leads.map(x => String(x.id)) },
   zerBa:    { col: "cadastro",    rot: "cadastro de pacientes",     ids: () => estado.base.map(x => String(x.id)) },
+  zerCo:    { col: "consultas",   rot: "histórico de consultas",    ids: () => Object.keys(estado.consultas || {}) },
 };
 async function apagaTudo(b) {
   const cfg = ZERAR[b.id];
@@ -5163,21 +5169,33 @@ function renderBase() {
     `<td><button class="btn-icone ok" data-basesalva="${esc(x.id)}">Salvar</button> ` +
     `<button class="btn-icone" data-basecancela="1">Cancelar</button></td></tr>`;
 
-  const linhaNormal = x => `<tr><td><strong>${esc(x.nome)}</strong>` +
-    (ehVMB(vmb, x) ? ` <span class="selo vmb" title="Associado do Vida Mais Benefícios">V+B</span>` : "") +
-    `</td>` +
-    `<td>${x.idade ? x.idade + " anos" : "—"}</td>` +
-    `<td class="${soDigitos(x.cpf) ? "" : "crit"}">${soDigitos(x.cpf) || "sem CPF"}</td>` +
-    `<td>${esc(x.telefone) || "—"}</td>` +
-    (podeMexer ? `<td class="acoes"><button class="btn-icone" data-baseedit="${esc(x.id)}">Editar</button> ` +
-      `<button class="btn-icone" data-basedel="${esc(x.id)}">Apagar</button></td>` : "") +
-    `</tr>`;
+  const ICO_ZAP = `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.7 15l-1.2 4.3 4.4-1.2A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-2.6.7.7-2.5-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.4-.7-1.6-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.1-.2 0-.4.1-.5l.4-.5c.1-.2.2-.3.3-.5v-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4 5.3 5.3 0 0 0 3.2.7 2.6 2.6 0 0 0 1.7-1.2 2.1 2.1 0 0 0 .1-1.2c0-.1-.2-.2-.4-.3Z"/></svg>`;
+  const ICO_LAPIS = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 17.2V21h3.8L17.9 9.9l-3.8-3.8L3 17.2ZM20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8 1.8-1.8Z"/></svg>`;
+  const ICO_ABRIR = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M14 3v2h3.6l-7.8 7.8 1.4 1.4L19 6.4V10h2V3h-7ZM5 5h5V3H3v18h18v-7h-2v5H5V5Z"/></svg>`;
+  const zapDe = t => { const d = soDigitos(t); return d ? "https://wa.me/55" + d.replace(/^55/, "") : ""; };
 
-  t.innerHTML = `<thead><tr><th>Paciente</th><th>Idade</th><th>CPF</th><th>Celular</th>` +
-    (podeMexer ? "<th></th>" : "") + `</tr></thead><tbody>` +
+  const linhaNormal = x => {
+    const ch = chaveDe(x.cpf, x.nome);
+    const zap = zapDe(x.telefone);
+    return `<tr><td>` +
+      `<a class="nome-link" href="#p-${encodeURIComponent(ch)}" data-abrepessoa="${esc(ch)}">${esc(x.nome)}</a>` +
+      (ehVMB(vmb, x) ? ` <span class="selo vmb" title="Associado do Vida Mais Benefícios">V+B</span>` : "") +
+      `</td>` +
+      `<td>${x.idade ? x.idade + " anos" : "—"}</td>` +
+      `<td class="${soDigitos(x.cpf) ? "" : "crit"}">${soDigitos(x.cpf) || "sem CPF"}</td>` +
+      `<td>${esc(x.telefone) || "—"}</td>` +
+      `<td class="acoes">` +
+      (zap ? `<a class="btn-icone zap" href="${zap}" target="_blank" rel="noopener" title="Abrir conversa no WhatsApp" aria-label="WhatsApp de ${esc(x.nome)}">${ICO_ZAP}</a> ` : "") +
+      (podeMexer ? `<button class="btn-icone" data-baseedit="${esc(x.id)}" title="Editar cadastro" aria-label="Editar ${esc(x.nome)}">${ICO_LAPIS}</button> ` : "") +
+      `<a class="btn-icone" href="#p-${encodeURIComponent(ch)}" target="_blank" rel="noopener" title="Abrir a ficha numa guia nova" aria-label="Abrir ficha de ${esc(x.nome)} em nova guia">${ICO_ABRIR}</a>` +
+      (podeMexer ? ` <button class="btn-icone" data-basedel="${esc(x.id)}" title="Apagar cadastro" aria-label="Apagar ${esc(x.nome)}">Apagar</button>` : "") +
+      `</td></tr>`;
+  };
+
+  t.innerHTML = `<thead><tr><th>Paciente</th><th>Idade</th><th>CPF</th><th>Celular</th><th></th></tr></thead><tbody>` +
     mostra.map(x => (podeMexer && estado.baseEdit === x.id) ? linhaEdicao(x) : linhaNormal(x)).join("") +
     (itens.length > mostra.length
-      ? `<tr><td colspan="${podeMexer ? 5 : 4}"><span class="sub">Mostrando os primeiros ${mostra.length}. Refine a busca para ver o resto.</span></td></tr>`
+      ? `<tr><td colspan="5"><span class="sub">Mostrando os primeiros ${mostra.length}. Refine a busca para ver o resto.</span></td></tr>`
       : "") + "</tbody>";
 }
 
@@ -5269,6 +5287,220 @@ $("impBaArq") && ($("impBaArq").onchange = async () => {
       `Reimportar a mesma planilha atualiza os cadastros em vez de duplicar.</p>` +
       `<button class="btn-primario" id="impBaOk">Gravar ${lista.length} pacientes</button>`;
     $("impBaOk").onclick = () => gravaBase(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+
+/* ===================== consultas do Simples Dental =====================
+   Um documento por paciente, com a lista de atendimentos dele. Guardar
+   assim, e não um documento por consulta, mantém a importação dentro do
+   plano gratuito do Firebase: são 5 mil gravações em vez de 21 mil. */
+
+const SIT_CONS = {
+  agendada: ["Agendada", ""], confirmada: ["Confirmada", "ok"], atendida: ["Atendida", "ok"],
+  compareceu: ["Compareceu", "ok"], faltou: ["Faltou", "crit"], cancelada: ["Cancelada", "warn"]
+};
+
+async function carregaConsultas() {
+  if (estado.consultasCarregado) return;
+  estado.consultasCarregado = true;
+  onSnapshot(collection(db, "consultas"), snap => {
+    const m = {};
+    snap.docs.forEach(d => { const x = d.data(); if (x && x.chave) m[x.chave] = x; });
+    estado.consultas = m;
+    if (!$("v-ficha").hidden) renderFichaAberta();
+  }, () => { estado.consultas = {}; });
+}
+
+/* acha o histórico da pessoa pelo CPF e, sem CPF, pelo nome normalizado */
+function consultasDe(p) {
+  const d = soDigitos(p.cpf);
+  if (d && estado.consultas[d]) return estado.consultas[d];
+  const n = "n:" + slug(p.nome || "");
+  return estado.consultas[n] || null;
+}
+
+function blocoConsultas(p) {
+  const c = consultasDe(p);
+  const itens = (c?.itens || []).slice().sort((a, b) =>
+    String(b.data || "").localeCompare(String(a.data || "")));
+  if (!itens.length) {
+    return `<h4 style="margin:18px 0 8px">Consultas</h4>` +
+      `<div class="vazio"><strong>Sem histórico importado</strong>` +
+      `O histórico de agendamentos vem do Simples Dental. Importe a planilha de agendamentos pela aba Configurações para preencher esta lista.</div>`;
+  }
+  const faltas = itens.filter(x => x.situacao === "faltou").length;
+  const canc = itens.filter(x => x.situacao === "cancelada").length;
+  const primeira = itens[itens.length - 1], ultima = itens[0];
+  const mostra = itens.slice(0, 40);
+  return `<h4 style="margin:18px 0 8px">Consultas</h4>` +
+    `<p class="sub" style="margin:0 0 10px">${itens.length} atendimentos registrados` +
+    (primeira?.data ? `, de ${dataBr(primeira.data)} a ${dataBr(ultima.data)}` : "") +
+    (faltas ? ` · ${faltas} falta${faltas > 1 ? "s" : ""}` : "") +
+    (canc ? ` · ${canc} cancelada${canc > 1 ? "s" : ""}` : "") + `</p>` +
+    `<div class="rolagem"><table><thead><tr><th>Data</th><th>Hora</th><th>Profissional</th>` +
+    `<th>Procedimento</th><th>Situação</th></tr></thead><tbody>` +
+    mostra.map(x => `<tr><td style="white-space:nowrap">${dataBr(x.data)}</td>` +
+      `<td>${esc(x.hora) || "—"}</td><td>${esc(x.prof) || "—"}</td>` +
+      `<td style="white-space:normal">${esc(x.proc) || "—"}</td>` +
+      `<td>${selo(SIT_CONS, x.situacao || "agendada")}</td></tr>`).join("") +
+    (itens.length > mostra.length
+      ? `<tr><td colspan="5"><span class="sub">Mostrando as 40 mais recentes de ${itens.length}.</span></td></tr>`
+      : "") +
+    `</tbody></table></div>`;
+}
+
+/* ---------- abrir a ficha de alguém a partir de outra tela ---------- */
+function abrePessoa(chave) {
+  if (!chave) return;
+  carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaConsultas();
+  if (estado.financeiro) carregaFin();
+  abre("t-pac");
+  abreSub("s-ficha");
+  const achar = () => {
+    const pes = pessoasConhecidas().get(chave);
+    if (pes) { fiAtual = pes; renderFichaAberta();
+      $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" }); return true; }
+    return false;
+  };
+  /* a base pode ainda estar carregando quando a pessoa chega por link */
+  if (!achar()) setTimeout(achar, 1200);
+}
+
+/* link direto para uma pessoa: #p-<chave>. É o que permite abrir a ficha
+   numa guia nova, igual à setinha do Simples Dental. */
+function leHash() {
+  const h = String(location.hash || "");
+  if (!h.startsWith("#p-")) return;
+  abrePessoa(decodeURIComponent(h.slice(3)));
+}
+window.addEventListener("hashchange", leHash);
+
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-abrepessoa]");
+  if (!b) return;
+  e.preventDefault();
+  abrePessoa(b.getAttribute("data-abrepessoa"));
+});
+
+/* ---------- importação do histórico de consultas ---------- */
+function extraiConsultas(wb) {
+  const porPessoa = {};
+  wb.SheetNames.forEach(nome => {
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, defval: null, blankrows: false });
+    let hi = -1;
+    for (let i = 0; i < Math.min(linhas.length, 25); i++) {
+      const txt = normaliza((linhas[i] || []).join("|"));
+      if ((txt.includes("PACIENTE") || txt.includes("NOME")) && txt.includes("DATA")) { hi = i; break; }
+    }
+    if (hi < 0) return;
+    const cab = (linhas[hi] || []).map(x => normaliza(x));
+    const ix = (...ks) => cab.findIndex(c => c && ks.some(k => c.includes(k)));
+    const iNome = ix("PACIENTE", "NOME");
+    const iData = ix("DATA");
+    const iHora = ix("HORA", "HORARIO");
+    const iProf = ix("PROFISSIONAL", "DENTISTA");
+    const iProc = ix("PROCEDIMENTO", "TRATAMENTO", "SERVICO");
+    const iSit = ix("SITUACAO", "STATUS");
+    const iCpf = ix("CPF", "DOCUMENTO");
+    if (iNome < 0 || iData < 0) return;
+    for (let i = hi + 1; i < linhas.length; i++) {
+      const L = linhas[i] || [];
+      const nm = String(L[iNome] ?? "").trim();
+      if (!nm) continue;
+      const cpf = iCpf >= 0 ? soDigitos(L[iCpf]) : "";
+      const chave = chaveDe(cpf, nm);
+      const bruto = L[iData];
+      let data = "";
+      if (bruto instanceof Date) data = bruto.toISOString().slice(0, 10);
+      else {
+        const t = String(bruto ?? "").trim();
+        const m = t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+        if (m) data = `${m[3]}-${m[2]}-${m[1]}`;
+        else if (/^\d{4}-\d{2}-\d{2}/.test(t)) data = t.slice(0, 10);
+      }
+      if (!data) continue;
+      const sitBruta = normaliza(iSit >= 0 ? L[iSit] : "");
+      const situacao = sitBruta.includes("FALT") ? "faltou"
+        : sitBruta.includes("CANCEL") ? "cancelada"
+        : sitBruta.includes("CONFIRM") ? "confirmada"
+        : (sitBruta.includes("ATEND") || sitBruta.includes("COMPARE")) ? "atendida" : "agendada";
+      let hora = "";
+      if (iHora >= 0) {
+        const h = String(L[iHora] ?? "").trim();
+        const mh = h.match(/(\d{1,2})[:h](\d{2})/);
+        hora = mh ? `${String(mh[1]).padStart(2, "0")}:${mh[2]}` : "";
+      }
+      const p = porPessoa[chave] || (porPessoa[chave] = { chave, cpf, nome: nm, itens: [] });
+      if (nm.length > p.nome.length) p.nome = nm;
+      if (!p.cpf && cpf) p.cpf = cpf;
+      p.itens.push({ data, hora,
+        prof: iProf >= 0 ? String(L[iProf] ?? "").trim() : "",
+        proc: iProc >= 0 ? String(L[iProc] ?? "").trim() : "",
+        situacao });
+    }
+  });
+  /* tira repetição exata, que acontece quando a planilha traz a mesma
+     consulta em mais de uma aba ou linha */
+  Object.values(porPessoa).forEach(p => {
+    const vistos = new Set();
+    p.itens = p.itens.filter(x => {
+      const k = [x.data, x.hora, x.prof, x.proc].join("|");
+      if (vistos.has(k)) return false;
+      vistos.add(k); return true;
+    }).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  });
+  return porPessoa;
+}
+
+async function gravaConsultas(mapa) {
+  const btn = $("impCoOk");
+  const lista = Object.values(mapa);
+  if (btn) { btn.disabled = true; btn.textContent = "Gravando..."; }
+  try {
+    let lote = writeBatch(db), n = 0, feitos = 0;
+    for (const p of lista) {
+      lote.set(doc(db, "consultas", p.chave), { ...p, em: new Date().toISOString(), por: estado.email });
+      n++; feitos++;
+      if (n >= 300) { await lote.commit(); lote = writeBatch(db); n = 0;
+        if (btn) btn.textContent = `Gravando... ${feitos} de ${lista.length}`; }
+    }
+    if (n) await lote.commit();
+    const total = lista.reduce((s, p) => s + p.itens.length, 0);
+    await registra("Histórico de consultas importado", "", `${lista.length} pacientes, ${total} consultas`);
+    toast(`${total} consultas no histórico`);
+    if (btn) btn.textContent = "Gravado";
+  } catch (e) {
+    toast("Não consegui gravar o histórico");
+    if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo"; }
+  }
+}
+
+$("impCoArq") && ($("impCoArq").onchange = async () => {
+  const alvo = $("impCoPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impCoArq"));
+    const mapa = extraiConsultas(wb);
+    const lista = Object.values(mapa);
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava uma coluna de paciente e uma de data na mesma planilha.</p>`;
+      return;
+    }
+    const total = lista.reduce((s, p) => s + p.itens.length, 0);
+    const anos = {};
+    lista.forEach(p => p.itens.forEach(x => { const a = x.data.slice(0, 4); anos[a] = (anos[a] || 0) + 1; }));
+    const faltas = lista.reduce((s, p) => s + p.itens.filter(x => x.situacao === "faltou").length, 0);
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Ano</th><th class="n">Consultas</th></tr></thead><tbody>` +
+      Object.keys(anos).sort().map(a => `<tr><td class="nome-prof">${esc(a)}</td><td class="n">${anos[a]}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${total}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">${lista.length} pacientes, ${total} consultas, ${faltas} faltas. ` +
+      `Fica um registro por paciente, então reimportar atualiza em vez de duplicar.</p>` +
+      `<button class="btn-primario" id="impCoOk">Gravar o histórico de ${lista.length} pacientes</button>`;
+    $("impCoOk").onclick = () => gravaConsultas(mapa);
   } catch (e) {
     alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
   }

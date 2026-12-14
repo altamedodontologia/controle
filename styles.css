@@ -625,3 +625,12 @@ td.acoes{white-space:nowrap}
 td .btn-icone{vertical-align:middle}
 td.acoes{white-space:nowrap;width:1%}
 td.acoes .btn-icone{padding:6px 10px}
+
+/* Nome do paciente vira link para a ficha, e os ícones de ação ficam
+   discretos, no mesmo tamanho dos botões pequenos. */
+a.nome-link{color:var(--azul);font-weight:600;text-decoration:none}
+a.nome-link:hover{text-decoration:underline}
+.btn-icone.zap{color:#25D366;border-color:color-mix(in srgb,#25D366 35%,var(--line))}
+.btn-icone.zap:hover{border-color:#25D366}
+td.acoes .btn-icone{padding:6px 8px}
+td.acoes a.btn-icone{text-decoration:none}

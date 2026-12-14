@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612140021">
+<link rel="stylesheet" href="styles.css?v=202612140027">
 </head>
 <body>
 
@@ -1197,6 +1197,21 @@
 
         <div class="bloco">
           <div class="bloco-topo">
+            <h3>Histórico de consultas do Simples Dental</h3>
+            <span class="sub">Preenche o histórico de atendimentos dentro da Ficha do paciente. Colunas de paciente e data, mais hora, profissional, procedimento e situação quando houver.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impCoArq">Arquivo .xlsx</label>
+                <input type="file" id="impCoArq" accept=".xlsx,.xlsm,.xls,.csv"></div>
+            </div>
+            <div id="impCoPreview"></div>
+            <div style="margin-top:12px"><button class="btn zerar" id="zerCo" data-rotulo="o histórico de consultas" hidden>Selecionar todos e apagar</button></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
             <h3>Cadastro de pacientes do Simples Dental</h3>
             <span class="sub">Vira a base da subaba Cadastro e alimenta a busca da Ficha do paciente. Colunas Paciente, Documento, Celular, Idade e Prontuário.</span>
           </div>
@@ -1402,6 +1417,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612140021"></script>
+<script type="module" src="app.js?v=202612140027"></script>
 </body>
 </html>
