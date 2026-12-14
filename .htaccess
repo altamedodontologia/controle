@@ -1,4 +1,8 @@
+# Configuracao do sistema interno da Altamed Odontologia.
+# Este arquivo vai junto com o site e vale para a pasta inteira.
+
 Options -Indexes
+
 <IfModule mod_headers.c>
   Header set X-Content-Type-Options "nosniff"
   Header set X-Frame-Options "SAMEORIGIN"
@@ -12,3 +16,12 @@ Options -Indexes
     Header set Pragma "no-cache"
   </FilesMatch>
 </IfModule>
+
+# O repositorio carrega arquivos que nao fazem parte do site: as regras do
+# banco, a configuracao do Firebase e o README. Eles sobem junto na
+# publicacao automatica, entao ficam bloqueados aqui para ninguem abrir
+# pelo navegador.
+<FilesMatch "^(regras-firestore\.txt|firebase\.json|README\.md|\.firebaserc|\.gitignore)$">
+  Require all denied
+</FilesMatch>
+RedirectMatch 404 /\.git
