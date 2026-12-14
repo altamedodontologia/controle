@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612132051">
+<link rel="stylesheet" href="styles.css?v=202612132109">
 </head>
 <body>
 
@@ -90,6 +90,16 @@
         <div class="bloco-topo"><h3>O dia de hoje</h3><span class="sub" id="diaSub"></span></div>
         <div class="bloco-corpo">
           <div class="dia-grade" id="diaGrade"></div>
+        </div>
+      </div>
+      <div class="bloco" id="blocoSD" hidden>
+        <div class="bloco-topo">
+          <h3>Simples Dental, panorama</h3>
+          <span class="sub" id="sdSub"></span>
+        </div>
+        <div class="bloco-corpo">
+          <div class="tiles" id="sdTiles"></div>
+          <p class="sub" id="sdNota"></p>
         </div>
       </div>
       <div class="tiles" id="tiles"></div>
@@ -612,6 +622,7 @@
         <button class="subaba" role="tab" id="s-fin" aria-selected="false" hidden>Financeiro</button>
         <button class="subaba" role="tab" id="s-rel" aria-selected="false" hidden>Relatórios</button>
         <button class="subaba" role="tab" id="s-imp" aria-selected="false" hidden>Importar dados</button>
+        <button class="subaba" role="tab" id="s-sd" aria-selected="false" hidden>Simples Dental</button>
       </div>
       <section id="v-auditoria" hidden>
         <div class="secao-tit">
@@ -907,6 +918,159 @@
           </div>
         </div>
       </section>
+      <section id="v-sd" hidden>
+        <div class="secao-tit">
+          <h2>Simples Dental</h2>
+          <p>Mapa da estrutura do Simples Dental, levantado em 13 de dezembro de 2026 somente por leitura, sem nenhuma alteração naquele sistema. Serve para a equipe entender onde cada informação mora e o que dá para trazer para cá.</p>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Resumo</h3><span class="sub">levantamento de 13/12/2026</span></div>
+          <div class="bloco-corpo">
+            <p class="sub">Aplicativo Angular com doze módulos, apoiado numa API separada que respondeu a quinze entidades no teste. A base tem 21.676 consultas, 9.446 tratamentos e 5.494 pacientes.</p>
+            <div class="tiles">
+              <div class="tile"><div class="rot">Consultas</div><div class="num">21.676</div></div>
+              <div class="tile"><div class="rot">Tratamentos</div><div class="num">9.446</div></div>
+              <div class="tile"><div class="rot">Pacientes</div><div class="num">5.494</div></div>
+              <div class="tile"><div class="rot">Módulos</div><div class="num">12</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Camada 1, aplicação e acesso</h3></div>
+          <div class="bloco-corpo">
+            <p>O painel roda em <code>app.simplesdental.com</code> e os dados vêm de uma API separada, em <code>api.simplesdental.com</code>. São dois domínios diferentes, e isso importa para qualquer integração: o navegador bloqueia chamada direta de um site nosso para essa API.</p>
+            <p>A sessão se autentica por um cabeçalho <code>X-AUTH-TOKEN</code>, guardado no navegador junto de um segundo token de nível master. Não é chave de integração emitida pela empresa, é a credencial de quem está logado, com validade curta. Com token oficial de integração, a sincronização sairia do navegador e rodaria sozinha.</p>
+            <div class="rolagem"><table>
+              <tr><th>Identificador</th><th>Valor</th><th>Onde aparece</th></tr>
+              <tr><td>Clínica</td><td>77471</td><td>Chave de preferências e de avisos no navegador</td></tr>
+              <tr><td>Usuário logado</td><td>161778 e 178670</td><td>Preferências de agenda e de comunicação</td></tr>
+              <tr><td>Conta na tela</td><td>ANDRE</td><td>Topo do painel</td></tr>
+            </table></div>
+            <p class="sub">O navegador também guarda preferências por clínica e por usuário, incluindo exibição do Google Calendar, o que indica integração de agenda já disponível.</p>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Camada 2, navegação</h3><span class="sub">doze módulos</span></div>
+          <div class="bloco-corpo">
+            <div class="rolagem"><table>
+              <tr><th>Módulo</th><th>Rota</th><th>O que guarda</th></tr>
+              <tr><td>Inteligência</td><td><code>/simples/dashboard</code></td><td>Indicadores, Relatórios, Secretária IA, Ortodontia e Tarefas</td></tr>
+              <tr><td>Pacientes</td><td><code>/simples/pacientes</code></td><td>Base de cadastros, com exportar e novo paciente</td></tr>
+              <tr><td>Agenda</td><td><code>/simples/agenda</code></td><td>Grade por profissional e por cadeira, visão dia e semana</td></tr>
+              <tr><td>Vendas</td><td><code>/simples/vendas</code></td><td>Funil de oportunidades por etapa, recurso do plano Pro</td></tr>
+              <tr><td>Financeiro</td><td><code>/simples/financeiro</code></td><td>Fluxo de Caixa, Fechamento de Caixa, Transações, Nota Fiscal, Comissões e Carteira digital</td></tr>
+              <tr><td>Simples Pay</td><td><code>/simples/simples-pay</code></td><td>Conta Asaas, maquininha, saúde service e financiamento</td></tr>
+              <tr><td>Controle de prótese</td><td><code>/simples/protese</code></td><td>Peças por paciente, dente e data de criação</td></tr>
+              <tr><td>Marketing</td><td><code>/simples/marketing</code></td><td>Indicações, Comunicação, Site do Dentista e Link de Agendamento</td></tr>
+              <tr><td>Estoque</td><td><code>/simples/estoque</code></td><td>Produtos em estoque e histórico de retiradas</td></tr>
+              <tr><td>Loja</td><td><code>/simples/loja</code></td><td>Compra de insumos</td></tr>
+              <tr><td>Ajustes</td><td><code>/simples/ajustes</code></td><td>Treze abas de configuração, na camada 6</td></tr>
+              <tr><td>Simples IA</td><td><code>/simples/simples-ia</code></td><td>Recursos de inteligência artificial</td></tr>
+            </table></div>
+            <p class="sub">O Financeiro é o módulo mais fundo, com filtro de período, exportação e um atalho próprio para relatórios.</p>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Camada 3, dados e entidades</h3><span class="sub">trinta endereços testados, quinze responderam</span></div>
+          <div class="bloco-corpo">
+            <div class="rolagem"><table>
+              <tr><th>Entidade</th><th>Resposta</th><th>Volume</th></tr>
+              <tr><td>Consultas</td><td>200</td><td>21.676 registros</td></tr>
+              <tr><td>Tratamentos</td><td>200</td><td>9.446 registros</td></tr>
+              <tr><td>Pacientes</td><td>200</td><td>paginado, 5.494 na tela</td></tr>
+              <tr><td>Produtos</td><td>200</td><td>44</td></tr>
+              <tr><td>Categorias financeiras</td><td>200</td><td>8</td></tr>
+              <tr><td>Anamneses</td><td>200</td><td>7</td></tr>
+              <tr><td>Planos</td><td>200</td><td>6</td></tr>
+              <tr><td>Profissionais</td><td>200</td><td>paginado</td></tr>
+              <tr><td>Procedimentos</td><td>200</td><td>paginado</td></tr>
+              <tr><td>Recebimentos e pagamentos</td><td>200</td><td>paginado</td></tr>
+              <tr><td>Cadeiras</td><td>200</td><td>paginado</td></tr>
+              <tr><td>Convênios, orçamentos, contas, usuários, clínicas, especialidades, salas, etiquetas, estoque</td><td>erro</td><td>rota não respondeu nesse caminho</td></tr>
+            </table></div>
+            <p>As listas vêm paginadas no formato <code>content</code>, <code>totalElements</code>, <code>totalPages</code>, <code>size</code> e <code>number</code>. Consultas vem como lista direta, sem paginação, o que explica o peso de 21.676 registros numa chamada só.</p>
+            <p>Os registros carregam auditoria embutida: <code>audCriadoData</code>, <code>audCriadoPor</code>, <code>audModificadoData</code>, <code>audModificadoPor</code> e <code>versao</code>. Dá para saber quem criou e quem alterou cada registro, e quando.</p>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Camada 4, a ficha do paciente</h3><span class="sub">o que mais interessa para a integração</span></div>
+          <div class="bloco-corpo">
+            <p>O cadastro é enxuto e tem seis coleções penduradas nele. Campos do cadastro: identificador, nome, plano, celular, sexo, endereço completo, número do paciente, etiquetas, se é estrangeiro, parâmetros do paciente e quatro chaves de comunicação, que controlam confirmação de consulta, SMS de campanha, mensagem de serviço prestado e solicitação de e-mail para assinatura.</p>
+            <div class="rolagem"><table>
+              <tr><th>Coleção</th><th>Caminho</th><th>Serve para</th></tr>
+              <tr><td>Evoluções</td><td><code>/pacientes/{id}/evolucoes</code></td><td>Prontuário, texto escrito pelo dentista</td></tr>
+              <tr><td>Consultas</td><td><code>/pacientes/{id}/consultas</code></td><td>Histórico de agendamento e comparecimento</td></tr>
+              <tr><td>Tratamentos</td><td><code>/pacientes/{id}/tratamentos</code></td><td>O que foi planejado e executado</td></tr>
+              <tr><td>Orçamentos</td><td><code>/pacientes/{id}/orcamentos</code></td><td>Propostas, aprovadas ou não</td></tr>
+              <tr><td>Recebimentos</td><td><code>/pacientes/{id}/recebimentos</code></td><td>Pagamentos e saldo em aberto</td></tr>
+              <tr><td>Anamneses</td><td><code>/pacientes/{id}/anamneses</code></td><td>Questionário de saúde respondido</td></tr>
+            </table></div>
+            <p class="sub">Documentos, anexos, imagens, contratos e odontograma não responderam nesse caminho. Ou ficam sob outro endereço, ou só existem dentro da tela.</p>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Camada 5, relatórios</h3><span class="sub">oito categorias, dezesseis relatórios alcançados</span></div>
+          <div class="bloco-corpo">
+            <p>Ficam dentro de Inteligência, divididos em Clínico, Pacientes, Análise de crédito, Aniversariantes, Agendamentos, Vendas, Financeiro e Marketing. Cada um abre com filtro de período e botão de exportar.</p>
+            <div class="rolagem"><table>
+              <tr><th>Relatório</th><th>Rota</th></tr>
+              <tr><td>Pacientes com tratamentos abertos sem consulta</td><td><code>pacientes-com-tratamentos-abertos-sem-consulta</code></td></tr>
+              <tr><td>Pacientes de ortodontia</td><td><code>pacientes-ortodontia</code></td></tr>
+              <tr><td>Pacientes indicados</td><td><code>pacientes-indicados</code></td></tr>
+              <tr><td>Aniversariantes</td><td><code>aniversariantes</code></td></tr>
+              <tr><td>Análise de crédito</td><td><code>analise-credito</code></td></tr>
+              <tr><td>Orçamentos aprovados</td><td><code>orcamentos-aprovados</code></td></tr>
+              <tr><td>Orçamentos em aberto</td><td><code>orcamentos-em-aberto</code></td></tr>
+              <tr><td>Orçamentos reprovados</td><td><code>orcamentos-reprovados</code></td></tr>
+              <tr><td>Vendas por especialidades</td><td><code>vendas-por-especialidades</code></td></tr>
+              <tr><td>Vendas por planos</td><td><code>vendas-por-planos</code></td></tr>
+              <tr><td>Vendas por profissional</td><td><code>vendas-por-profissional</code></td></tr>
+              <tr><td>Vendas por tratamentos</td><td><code>vendas-por-tratamentos</code></td></tr>
+              <tr><td>Despesas por categoria</td><td><code>despesas-por-categoria</code></td></tr>
+              <tr><td>Receitas excluídas</td><td><code>receitas-excluidas</code></td></tr>
+              <tr><td>Guias de convênio</td><td><code>guias-convenio</code></td></tr>
+              <tr><td>Lotes de esterilização</td><td><code>lotes-esterilizacao</code></td></tr>
+            </table></div>
+            <p class="sub">Dois chamam atenção para o que a Altamed já vinha resolvendo à mão: pacientes com tratamentos abertos sem consulta é a fila de recuperação pronta, e vendas por planos cobre o acompanhamento do Vida Mais.</p>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Camada 6, configuração e permissões</h3></div>
+          <div class="bloco-corpo">
+            <p>Ajustes tem treze abas: Clínica, Equipe, Nota Fiscal, Planos, Anamnese, Contrato, Categorias, Contas financeiras, Cadeiras, Copiloto, Comunicação, Taxas Maquininha e Meu Doutor. A aba Clínica guarda dados da clínica, horário de funcionamento, fiscal, informações, documentos e localização.</p>
+            <p>A aba Contrato existe e responde à dúvida antiga sobre modelo de contrato de prestação de serviço cadastrado no sistema. O conteúdo dela não abriu pelo endereço direto, só pelo clique na aba, e por isso ficou de fora deste levantamento.</p>
+            <p>O modelo de permissão é o achado mais relevante para gestão: são <strong>94 permissões independentes por pessoa</strong>, e a equipe hoje tem dezoito acessos visíveis, com faixa de 21 a 94 permissões concedidas.</p>
+            <div class="rolagem"><table>
+              <tr><th>Perfil</th><th>Quantidade</th><th>Observação</th></tr>
+              <tr><td>Dentista</td><td>16</td><td>Faixa comum de 24 permissões</td></tr>
+              <tr><td>Gerente</td><td>1</td><td></td></tr>
+              <tr><td>Secretário</td><td>ao menos 1</td><td>Um deles com 83 de 94 permissões</td></tr>
+            </table></div>
+            <p class="sub">Vale conferir: o acesso de secretaria com 83 de 94 permissões é mais largo que o de qualquer dentista da lista.</p>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>O que isso abre, e o que ficou de fora</h3></div>
+          <div class="bloco-corpo">
+            <p>Três leituras têm valor imediato para o controle interno:</p>
+            <ol>
+              <li>Consultas do dia, com situação de comparecimento, alimentam o resumo de atendimentos sem digitação.</li>
+              <li>Evoluções por paciente confirmam a limpeza do Vida Mais e resolvem os registros em falta.</li>
+              <li>Recebimentos por paciente mantêm as contas a receber atualizadas todo dia.</li>
+            </ol>
+            <p>Ficou pendente de uma segunda passada: o conteúdo da aba Contrato, que só abre por clique; o catálogo completo de procedimentos, que devolveu apenas dez itens; a lista das 94 permissões, que exige abrir o editor de um usuário; os relatórios das categorias que não carregaram na primeira tela; e os módulos Loja, Simples IA e Secretária IA, vistos só pela entrada.</p>
+            <p class="sub">Nada foi alterado, excluído ou cancelado no Simples Dental. Todas as chamadas foram de leitura, com pausa de um segundo entre elas.</p>
+          </div>
+        </div>
+      </section>
     </section>
   </main>
   <footer class="rodape">Altamed Odontologia · São Joaquim da Barra e Guará</footer>
@@ -916,6 +1080,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612132051"></script>
+<script type="module" src="app.js?v=202612132109"></script>
 </body>
 </html>

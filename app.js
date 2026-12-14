@@ -53,6 +53,7 @@ const estado = {
   fin: [], finCarregado: false, financeiro: false, dono: false,
   lim: [], limCarregado: false,
   aud: [], audCarregado: false, equipeAdmin: false, gerencia: false,
+  sd: null, sdCarregado: false,
   compromissos: [], agCarregado: false,
   contatos: [], contatosCarregado: false,
   marca: null, marcaCarregada: false,
@@ -216,8 +217,12 @@ onAuthStateChanged(auth, async user => {
   $("s-rel").hidden = !(estado.admin || estado.financeiro);
   $("s-aud").hidden = !estado.dono;
   $("s-imp").hidden = !estado.dono;
+  /* o mapa do Simples Dental fala de permissoes e de estrutura, entao fica
+     com quem tem senha de gestao, igual a aba Equipe */
+  $("s-sd").hidden = !estado.admin;
   $("t-config").hidden = $("s-equipe").hidden && $("s-fin").hidden
-    && $("s-rel").hidden && $("s-aud").hidden && $("s-imp").hidden;
+    && $("s-rel").hidden && $("s-aud").hidden && $("s-imp").hidden
+    && $("s-sd").hidden;
   if ($("blocoNovoUsuario")) $("blocoNovoUsuario").hidden = !estado.equipeAdmin;
   if ($("avisoEquipeLeitura")) $("avisoEquipeLeitura").hidden = estado.equipeAdmin;
 
@@ -257,7 +262,7 @@ const GRUPOS = {
             ["s-novos", "v-pacientes"], ["s-limp", "v-limpezas"]],
   "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
-               ["s-rel", "v-rel"], ["s-imp", "v-importar"]],
+               ["s-rel", "v-rel"], ["s-imp", "v-importar"], ["s-sd", "v-sd"]],
 };
 const grupoDoBotao = b => Object.keys(GRUPOS).find(g => GRUPOS[g].some(([x]) => x === b));
 function abreSub(b) {
@@ -647,7 +652,8 @@ function preencheSelProf() {
   s.value = v;
 }
 function render() {
-  if (!$("v-painel").hidden) { carregaAgenda(); carregaLeads(); renderDiaDeHoje(); renderPainel(); }
+  if (!$("v-painel").hidden) { carregaAgenda(); carregaLeads(); renderDiaDeHoje(); renderPainel();
+    carregaSD(); renderSD(); }
   if (!$("v-lanc").hidden) renderGrade();
   if (!$("v-listas").hidden) renderListas();
   if (!$("v-precos").hidden) { carregaPrecos(); renderPrecos(); }
@@ -4278,6 +4284,96 @@ function ligaPonte() {
     },
 
     /* a rotina chama isto no fim para deixar rastro na auditoria */
+    /* guarda o panorama do Simples Dental que aparece no Painel. Recebe os
+       números já somados, nunca a lista de pacientes: aqui fica só o total.
+       Gravar de novo substitui o anterior, então o Painel mostra sempre a
+       leitura mais recente, com a data em que ela foi feita. */
+    async gravaIndicadores(dados) {
+      const n = v => { const x = Number(v); return Number.isFinite(x) ? x : null; };
+      const corpo = {
+        debitos: n(dados && dados.debitos),
+        orcamentos: n(dados && dados.orcamentos),
+        aniversariantes: n(dados && dados.aniversariantes),
+        ortoSemAgenda: n(dados && dados.ortoSemAgenda),
+        semConsulta: n(dados && dados.semConsulta),
+        em: new Date().toISOString(),
+        por: estado.email,
+        porNome: estado.nome || estado.email,
+        fonte: String((dados && dados.fonte) || "sincronização diária")
+      };
+      await setDoc(doc(db, "indicadores", "simplesdental"), corpo);
+      await registra("Panorama do Simples Dental atualizado", "", corpo.fonte);
+      return { ok: true };
+    },
+
     async fecha(resumo) { await registra("Sincronização do Simples Dental", "", String(resumo || "")); }
   };
+}
+
+/* ===================== Simples Dental, panorama ===================== */
+/* Os números abaixo são os do levantamento feito à mão em 13/12/2026.
+   Ficam no código só para o Painel não nascer vazio. Assim que a
+   sincronização gravar em indicadores/simplesdental, o que vale é o que
+   veio de lá, e o rodapé do bloco diz de quando é a leitura. */
+const SD_INICIAL = {
+  debitos: 357343.94,
+  orcamentos: 2670151.29,
+  aniversariantes: 329,
+  ortoSemAgenda: 36,
+  em: "2026-12-13T12:00:00.000Z",
+  fonte: "levantamento manual de 13 de dezembro de 2026"
+};
+
+async function carregaSD() {
+  if (estado.sdCarregado) return;
+  estado.sdCarregado = true;
+  onSnapshot(doc(db, "indicadores", "simplesdental"), d => {
+    estado.sd = d.exists() ? d.data() : null;
+    if (!$("v-painel").hidden) renderSD();
+  }, () => { estado.sd = null; });
+}
+
+function quandoFoi(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const dias = Math.floor((Date.now() - d.getTime()) / 86400000);
+  const data = d.toLocaleDateString("pt-BR");
+  if (dias <= 0) return "lido hoje";
+  if (dias === 1) return "lido ontem";
+  if (dias < 30) return "lido há " + dias + " dias";
+  return "lido em " + data;
+}
+
+function renderSD() {
+  const bloco = $("blocoSD");
+  if (!bloco) return;
+  /* o panorama é da clínica inteira, então aparece para quem tem senha de
+     gestão. Os dois valores em dinheiro ficam só para quem enxerga o
+     financeiro, igual ao resto do sistema. */
+  if (!estado.admin) { bloco.hidden = true; return; }
+  bloco.hidden = false;
+
+  const d = estado.sd || SD_INICIAL;
+  const num = v => (v === null || v === undefined || v === "") ? "—"
+    : Number(v).toLocaleString("pt-BR");
+  let html = "";
+  if (estado.financeiro || estado.dono) {
+    html += tile("Débitos em atraso", d.debitos == null ? "—" : brl(d.debitos),
+                 "pacientes com saldo vencido", "", "crit valor");
+    html += tile("Orçamentos parados", d.orcamentos == null ? "—" : brl(d.orcamentos),
+                 "em aberto e reprovados", "", "valor");
+  }
+  html += tile("Aniversariantes", num(d.aniversariantes), "nos próximos 30 dias", "destaque");
+  html += tile("Ortodontia sem retorno", num(d.ortoSemAgenda), "manutenção não agendada", "", "warn");
+  if (d.semConsulta != null)
+    html += tile("Tratamento aberto sem consulta", num(d.semConsulta), "fila de recuperação");
+  $("sdTiles").innerHTML = html;
+
+  const sub = $("sdSub");
+  if (sub) sub.textContent = quandoFoi(d.em);
+  const nota = $("sdNota");
+  if (nota) nota.textContent = estado.sd
+    ? "Fonte: " + (d.fonte || "sincronização") + "."
+    : "Ainda sem leitura automática. Estes são os números do " + (d.fonte || "levantamento inicial")
+      + ", e eles só mudam quando a sincronização com o Simples Dental gravar uma leitura nova.";
 }

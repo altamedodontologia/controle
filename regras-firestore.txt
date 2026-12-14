@@ -106,6 +106,13 @@ service cloud.firestore {
       allow create, update: if equipe() || fundadora();
       allow delete: if equipe() || fundadora();
     }
+    // Panorama do Simples Dental mostrado no Painel. Guarda so numeros
+    // somados, nunca nome de paciente. Quem tem gestao pode gravar porque a
+    // ponte de sincronizacao roda na conta de quem esta logado.
+    match /indicadores/{doc} {
+      allow read: if equipe() || fundadora();
+      allow write: if gestao() || fundadora();
+    }
     match /limpezas/{doc}     { allow read: if equipe()||fundadora(); allow create, update: if equipe()||fundadora(); allow delete: if gestao()||fundadora(); }
     match /financeiro/{doc} {
       allow read: if verFinanceiro() || fundadora();

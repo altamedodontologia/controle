@@ -578,3 +578,8 @@ tbody tr:hover td{background:color-mix(in srgb, var(--azul-fundo) 55%, transpare
   .podio-nome{font-size:12px}
   .podio-n,.podio-pe{font-size:10.5px}
 }
+
+/* Valor em dinheiro ocupa muito mais espaço que uma contagem. Nos cartões
+   do panorama ele entra um pouco menor, para caber numa linha só. */
+.tile .num.valor{font-size:24px;letter-spacing:-.03em}
+@media (max-width:760px){ .tile .num.valor{font-size:20px} }
