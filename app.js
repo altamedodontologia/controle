@@ -5677,41 +5677,89 @@ async function carregaOdo() {
   }, () => { estado.odo = {}; });
 }
 
-function denteSVG(num, dados, y) {
-  const L = 44, g = 13;          /* lado do dente e lado do quadrado central */
+/* Tipo do dente pela posição na arcada, na notação FDI: o último dígito
+   diz qual é. 1 e 2 incisivos, 3 canino, 4 e 5 pré-molares, 6 a 8 molares.
+   Cada tipo tem um contorno próprio, desenhado aqui e não copiado de
+   lugar nenhum, e as cinco faces são recortadas dentro desse contorno. */
+function tipoDente(num) {
+  const p = Number(String(num).slice(1));
+  return p <= 2 ? "incisivo" : p === 3 ? "canino" : p <= 5 ? "premolar" : "molar";
+}
+
+/* contorno da face oclusal ou incisal, visto de cima */
+function contornoOclusal(tipo, L) {
+  const m = { molar: 0, premolar: 4, canino: 7, incisivo: 6 }[tipo];
+  const x0 = m, x1 = L - m, r = tipo === "molar" ? 7 : tipo === "premolar" ? 9 : 5;
+  if (tipo === "canino")
+    return `M${L / 2},1 L${x1},${L * 0.42} L${L / 2},${L - 1} L${x0},${L * 0.42} Z`;
+  if (tipo === "incisivo")
+    return `M${x0},3 H${x1} a3,3 0 0 1 3,3 V${L - 6} a3,3 0 0 1 -3,3 H${x0} a3,3 0 0 1 -3,-3 V6 a3,3 0 0 1 3,-3 Z`;
+  return `M${x0 + r},1 H${x1 - r} a${r},${r} 0 0 1 ${r},${r} V${L - r - 1} a${r},${r} 0 0 1 -${r},${r} H${x0 + r} a${r},${r} 0 0 1 -${r},-${r} V${r + 1} a${r},${r} 0 0 1 ${r},-${r} Z`;
+}
+
+/* silhueta da coroa vista de frente, com a raiz apontando para fora */
+function silhuetaCoroa(tipo, L, A, paraCima) {
+  const c = L / 2;
+  const sobe = y => (paraCima ? y : A - y);      /* espelha a arcada de baixo */
+  const P = (x, y) => `${x},${sobe(y)}`;
+  if (tipo === "incisivo")
+    return `M${P(c - 7, A)} L${P(c - 6, A - 9)} L${P(c - 3, 2)} L${P(c + 3, 2)} L${P(c + 6, A - 9)} L${P(c + 7, A)} Z`;
+  if (tipo === "canino")
+    return `M${P(c - 8, A)} L${P(c - 6, A - 10)} L${P(c - 2, 1)} L${P(c + 2, 1)} L${P(c + 6, A - 10)} L${P(c + 8, A)} Z`;
+  if (tipo === "premolar")
+    return `M${P(c - 9, A)} L${P(c - 9, A - 11)} L${P(c - 4, 3)} L${P(c - 1, 8)} L${P(c + 2, 3)} L${P(c + 9, A - 11)} L${P(c + 9, A)} Z`;
+  return `M${P(c - 12, A)} L${P(c - 12, A - 12)} L${P(c - 8, 3)} L${P(c - 4, 9)} L${P(c, 3)} L${P(c + 4, 9)} L${P(c + 8, 3)} L${P(c + 12, A - 12)} L${P(c + 12, A)} Z`;
+}
+
+function denteSVG(num, dados, y, paraCima) {
+  const L = 44, g = 13, A = 26;        /* lado do dente, centro, altura da coroa */
   const c = (L - g) / 2;
+  const tipo = tipoDente(num);
   const est = dados || {};
   const inteiro = Object.values(est).find(v => ODO_ESTADOS[v] && ODO_ESTADOS[v][2]);
   const cor = f => {
     const e = inteiro || est[f] || "higido";
     return ODO_ESTADOS[e] ? ODO_ESTADOS[e][1] : "#FFFFFF";
   };
+  const rot = n => ODO_ESTADOS[(inteiro || est[n] || "higido")][0];
   const tri = {
     v: `0,0 ${L},0 ${L - c},${c} ${c},${c}`,
     d: `${L},0 ${L},${L} ${L - c},${L - c} ${L - c},${c}`,
     l: `0,${L} ${L},${L} ${L - c},${L - c} ${c},${L - c}`,
     m: `0,0 ${c},${c} ${c},${L - c} 0,${L}`,
   };
-  const rot = n => ODO_ESTADOS[(inteiro || est[n] || "higido")][0];
-  return `<g class="dente" data-dente="${num}" transform="translate(0,${y})">` +
+  const cid = "corte" + num + (seqOdo++);
+  /* a coroa fica acima do mapa de faces na arcada de cima e abaixo na de
+     baixo, como no odontograma de papel */
+  const yCoroa = paraCima ? y - A - 2 : y + L + 2;
+  return `<g class="dente" data-dente="${num}" transform="translate(0,0)">` +
+    `<g transform="translate(0,${yCoroa})"><path class="coroa" d="${silhuetaCoroa(tipo, L, A, paraCima)}" ` +
+    `fill="${inteiro ? cor("v") : "#FBFCFD"}"><title>Dente ${num}, ${tipo}</title></path></g>` +
+    `<g transform="translate(0,${y})">` +
+    `<defs><clipPath id="${cid}"><path d="${contornoOclusal(tipo, L)}"/></clipPath></defs>` +
+    `<g clip-path="url(#${cid})">` +
     Object.entries(tri).map(([f, p]) =>
       `<polygon class="face" data-face="${f}" points="${p}" fill="${cor(f)}">` +
       `<title>Dente ${num}, ${FACES.find(x => x[0] === f)[1]}: ${rot(f)}</title></polygon>`).join("") +
     `<rect class="face" data-face="o" x="${c}" y="${c}" width="${g}" height="${g}" fill="${cor("o")}">` +
     `<title>Dente ${num}, oclusal ou incisal: ${rot("o")}</title></rect>` +
+    `</g>` +
+    `<path class="contorno" d="${contornoOclusal(tipo, L)}" fill="none"/>` +
     (inteiro === "ausente" || inteiro === "extrair"
-      ? `<path d="M3,3 L${L - 3},${L - 3} M${L - 3},3 L3,${L - 3}" stroke="#4A5560" stroke-width="2.4" fill="none"/>` : "") +
-    `</g>`;
+      ? `<path class="xis" d="M4,4 L${L - 4},${L - 4} M${L - 4},4 L4,${L - 4}" fill="none"/>` : "") +
+    `</g></g>`;
 }
+let seqOdo = 0;
 
-function arcadaSVG(nums, dados, cimaEmBaixo) {
-  const L = 44, esp = 51;
+function arcadaSVG(nums, dados, paraCima) {
+  const L = 44, esp = 51, A = 26;
   const largura = nums.length * esp;
-  const yD = cimaEmBaixo ? 0 : 20;      /* onde fica o dente */
-  const yN = cimaEmBaixo ? L + 15 : 14; /* onde fica o número */
-  return `<svg class="arcada" viewBox="0 0 ${largura} ${L + 22}" width="${largura}" height="${L + 22}" role="img">` +
+  const altura = L + A + 20;
+  const yD = paraCima ? A + 2 : 16;                 /* onde começa o mapa de faces */
+  const yN = paraCima ? altura - 5 : 11;            /* onde fica o número */
+  return `<svg class="arcada" viewBox="0 0 ${largura} ${altura}" width="${largura}" height="${altura}" role="img">` +
     nums.map((n, i) =>
-      `<g transform="translate(${i * esp + 3},0)">` + denteSVG(n, dados[n], yD) +
+      `<g transform="translate(${i * esp + 3},0)">` + denteSVG(n, dados[n], yD, paraCima) +
       `<text class="num-dente" x="${L / 2}" y="${yN}" text-anchor="middle">${n}</text></g>`).join("") +
     `</svg>`;
 }

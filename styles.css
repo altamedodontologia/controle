@@ -664,6 +664,9 @@ td.acoes a.btn-icone{text-decoration:none}
 .odo-tinta .bolha{width:13px;height:13px;border-radius:50%;border:1px solid var(--line-forte);display:inline-block}
 .odo-mapa{overflow-x:auto;padding:10px 2px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .odo-mapa .arcada{display:block;margin:0 auto}
-.odo-mapa .face{stroke:#6B7684;stroke-width:1;cursor:pointer}
+.odo-mapa .face{stroke:#8894A2;stroke-width:.8;cursor:pointer}
 .odo-mapa .face:hover{stroke:var(--azul);stroke-width:2}
+.odo-mapa .contorno{stroke:#4A5560;stroke-width:1.6;pointer-events:none}
+.odo-mapa .coroa{stroke:#4A5560;stroke-width:1.4;pointer-events:none}
+.odo-mapa .xis{stroke:#3B444E;stroke-width:2.6;pointer-events:none}
 .odo-mapa .num-dente{font-size:10px;fill:var(--muted);font-family:inherit}
