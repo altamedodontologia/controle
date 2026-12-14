@@ -380,7 +380,7 @@ td{font-size:14.5px}
 .rel-logo-preview img{max-height:46px;max-width:190px;object-fit:contain}
 
 /* ===== o documento do relatório ===== */
-#relSaida{--r-cor:#226EAA;--r-cor2:#19E7D7;--r-fonte:system-ui,sans-serif;
+#relSaida,#comExtrato{--r-cor:#226EAA;--r-cor2:#19E7D7;--r-fonte:system-ui,sans-serif;
   background:#fff;color:#15202B;font-family:var(--r-fonte);
   margin-top:20px;padding:26px 28px;border:1px solid var(--line);border-radius:14px}
 .r-cabeca{display:flex;align-items:center;gap:16px;padding-bottom:14px;
@@ -419,8 +419,9 @@ td{font-size:14.5px}
 @media print{
   @page{size:A4;margin:12mm 11mm}
   body *{visibility:hidden!important}
-  #relSaida,#relSaida *{visibility:visible!important}
-  #relSaida{position:absolute;left:0;top:0;width:100%;margin:0;padding:0;
+  #relSaida,#relSaida *,#comExtrato,#comExtrato *{visibility:visible!important}
+  #relSaida[hidden],#relSaida[hidden] *{visibility:hidden!important}
+  #relSaida,#comExtrato{position:absolute;left:0;top:0;width:100%;margin:0;padding:0;
     border:0;border-radius:0;background:#fff}
   .r-sec{break-inside:avoid;page-break-inside:avoid}
   .r-tab{break-inside:auto}
@@ -788,3 +789,7 @@ td.acoes a.btn-icone{text-decoration:none}
 .bloco-form{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:4px}
 .bloco-form textarea{width:100%;padding:10px 12px;border:1px solid var(--line-forte);border-radius:8px;
   font:inherit;background:var(--surface);color:var(--fg);resize:vertical}
+
+/* total do extrato de comissões */
+.r-total{margin:10px 0 0;padding:9px 13px;background:color-mix(in srgb, var(--r-cor) 7%, transparent);
+  border-left:3px solid var(--r-cor);border-radius:0 6px 6px 0;font-size:13px}

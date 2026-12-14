@@ -161,6 +161,14 @@ service cloud.firestore {
       allow delete: if fundadora();
     }
 
+    /* comissoes: dinheiro que a clinica paga ao dentista. A equipe lanca e le,
+       so a gestao apaga, e a baixa fica registrada na auditoria. */
+    match /comissoes/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
+
     match /odontograma/{doc} {
       allow read: if equipe() || fundadora();
       allow create, update: if equipe() || fundadora();

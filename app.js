@@ -60,6 +60,7 @@ const estado = {
   tar: [], tarCarregado: false, agd: [], ret: [], retCarregado: false,
   base: [], baseCarregado: false, baseEdit: null,
   retRegras: {},
+  com: [], comCarregado: false, pctCom: {}, pctCarregado: false,
   consultas: {}, consultasCarregado: false,
   evol: {}, evolCarregado: false,
   procs: [], procsCarregado: false,
@@ -296,6 +297,7 @@ onAuthStateChanged(auth, async user => {
   $("s-fin").hidden = !estado.financeiro;
   $("s-rel").hidden = !(estado.admin || estado.financeiro);
   $("s-aud").hidden = !estado.dono;
+  $("s-pct").hidden = !estado.admin;
   $("s-bkp").hidden = !estado.dono;
   $("s-imp").hidden = !estado.dono;
   /* o mapa do Simples Dental fala de permissoes e de estrutura, entao fica
@@ -303,6 +305,7 @@ onAuthStateChanged(auth, async user => {
   $("s-sd").hidden = !estado.admin;
   $("t-config").hidden = $("s-equipe").hidden && $("s-fin").hidden
     && $("s-rel").hidden && $("s-aud").hidden && $("s-imp").hidden && $("s-bkp").hidden
+    && $("s-pct").hidden
     && $("s-sd").hidden;
   if ($("blocoNovoUsuario")) $("blocoNovoUsuario").hidden = !estado.equipeAdmin;
   if ($("avisoEquipeLeitura")) $("avisoEquipeLeitura").hidden = estado.equipeAdmin;
@@ -344,10 +347,11 @@ const GRUPOS = {
             ["s-base", "v-base"], ["s-ret", "v-ret"]],
   "v-agenda": [["s-agEq", "v-agd-eq"], ["s-agDent", "v-agd-dent"], ["s-agTar", "v-agd-tar"]],
   "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
-  "v-clinica": [["s-vendas", "v-vendas"], ["s-orc", "v-orc"], ["s-prot", "v-prot"], ["s-est", "v-est"]],
+  "v-clinica": [["s-vendas", "v-vendas"], ["s-com", "v-com"], ["s-orc", "v-orc"],
+               ["s-prot", "v-prot"], ["s-est", "v-est"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
-               ["s-rel", "v-rel"], ["s-bkp", "v-bkp"], ["s-imp", "v-importar"],
-               ["s-sd", "v-sd"]],
+               ["s-rel", "v-rel"], ["s-pct", "v-pct"], ["s-bkp", "v-bkp"],
+               ["s-imp", "v-importar"], ["s-sd", "v-sd"]],
 };
 const grupoDoBotao = b => Object.keys(GRUPOS).find(g => GRUPOS[g].some(([x]) => x === b));
 function abreSub(b) {
@@ -759,6 +763,8 @@ function render() {
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
   if (emClin && !$("v-vendas").hidden) { carregaOrc(); renderVendas(); }
+  if (emClin && !$("v-com").hidden) { carregaCom(); carregaPct(); renderCom(); previaCom(); }
+  if (!$("v-pct").hidden) { carregaPct(); renderPct(); }
   if (!$("v-bkp").hidden) { carregaBkp(); renderBkp(); }
   if (emClin && !$("v-orc").hidden) { carregaOrc(); renderOrc(); }
   if (emClin && !$("v-prot").hidden) { carregaProt(); renderProt(); }
@@ -780,6 +786,7 @@ function iniciar() {
   montaSeletores();
   ligaClinica();
   ligaVendas();
+  ligaCom(); ligaPct();
   if ($("bkpGerar")) $("bkpGerar").onclick = () => geraBackup(false);
   if ($("bkpPlan")) $("bkpPlan").onclick = () => geraBackup(true);
   ligaExtras();
@@ -5940,6 +5947,16 @@ function ligaExtras() {
     }
     const rm = b.getAttribute("data-retmsg");
     if (rm) { abrePainelMsg(rm); return; }
+    const cd = b.getAttribute("data-cmdel");
+    if (cd) { await deleteDoc(doc(db, "comissoes", cd));
+      await registra("Comissão apagada", "", cd); return; }
+    const pcd = b.getAttribute("data-pcdel");
+    if (pcd) { const pd = { ...(cfgCom().porDentista || {}) }; delete pd[pcd];
+      await gravaPct({ porDentista: pd }); return; }
+    const ped = b.getAttribute("data-pcexdel");
+    if (ped !== null && ped !== undefined) {
+      const ex = (cfgCom().excecoes || []).filter((_, i) => i !== +ped);
+      await gravaPct({ excecoes: ex }); return; }
     const rd = b.getAttribute("data-rcdel");
     if (rd) {
       const r = { ...regrasRet() }; delete r[rd];
@@ -6536,6 +6553,326 @@ $("impCoArq") && ($("impCoArq").onchange = async () => {
     alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
   }
 });
+
+/* ===================== comissões =====================
+   Regra combinada com os dentistas: a comissão nasce quando o procedimento é
+   concluído, não quando o paciente paga. Do valor cobrado saem primeiro as
+   deduções, laboratório e dentista colaborador, e o percentual incide sobre o
+   que sobrou. Algumas combinações não são percentuais e sim valor fixo, como
+   prótese protocolo entregue e raio X feito na sala.
+
+   A busca da regra vai da mais específica para a mais geral: exceção do
+   dentista para aquele procedimento, exceção geral do procedimento,
+   percentual do dentista, padrão da clínica. */
+
+async function carregaCom() {
+  if (estado.comCarregado) return;
+  estado.comCarregado = true;
+  onSnapshot(collection(db, "comissoes"), snap => {
+    estado.com = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-com").hidden) renderCom();
+  }, () => { estado.com = []; });
+}
+
+async function carregaPct() {
+  if (estado.pctCarregado) return;
+  estado.pctCarregado = true;
+  onSnapshot(doc(db, "config", "comissoes"), d => {
+    estado.pctCom = d.exists() ? (d.data() || {}) : {};
+    if (!$("v-pct").hidden) renderPct();
+    if (!$("v-com").hidden) previaCom();
+  }, () => { estado.pctCom = {}; });
+}
+
+const cfgCom = () => estado.pctCom || {};
+const padraoPct = () => Number(cfgCom().padrao) || 8;
+
+/* devolve {tipo:"pct"|"fixo", valor, de:"texto explicando de onde veio"} */
+function regraCom(dentista, procedimento) {
+  const d = normaliza(dentista || ""), pr = normaliza(procedimento || "");
+  const ex = cfgCom().excecoes || [];
+  const casa = e => pr && normaliza(e.procedimento || "") && pr.includes(normaliza(e.procedimento));
+  const doDent = ex.find(e => normaliza(e.dentista || "") === d && d && casa(e));
+  if (doDent) return { tipo: doDent.tipo || "pct", valor: Number(doDent.valor) || 0,
+    de: "exceção de " + doDent.dentista + " para " + doDent.procedimento };
+  const geral = ex.find(e => !normaliza(e.dentista || "") && casa(e));
+  if (geral) return { tipo: geral.tipo || "pct", valor: Number(geral.valor) || 0,
+    de: "exceção para " + geral.procedimento };
+  const pd = cfgCom().porDentista || {};
+  const achou = Object.keys(pd).find(k => normaliza(k) === d && d);
+  if (achou) return { tipo: "pct", valor: Number(pd[achou]) || 0, de: "percentual de " + achou };
+  return { tipo: "pct", valor: padraoPct(), de: "padrão da clínica" };
+}
+
+function contaCom(valor, lab, colab, regra) {
+  const base = Math.max(0, (Number(valor) || 0) - (Number(lab) || 0) - (Number(colab) || 0));
+  const com = regra.tipo === "fixo" ? (Number(regra.valor) || 0) : base * (Number(regra.valor) || 0) / 100;
+  return { base, comissao: Math.round(com * 100) / 100 };
+}
+
+function previaCom() {
+  const el = $("cmPrevia");
+  if (!el) return;
+  const dent = $("cmDent").value.trim(), proc = $("cmProc").value.trim();
+  const valor = valorNum($("cmValor").value), lab = valorNum($("cmLab").value),
+        colab = valorNum($("cmColabVal").value);
+  if (!dent && !proc && !valor) { el.textContent = ""; return; }
+  const r = regraCom(dent, proc);
+  const manual = valorNum($("cmPct").value);
+  const usa = manual ? { tipo: "pct", valor: manual, de: "percentual digitado à mão" } : r;
+  const c = contaCom(valor, lab, colab, usa);
+  el.innerHTML = `Base de cálculo <strong>${brl(c.base)}</strong>` +
+    (lab || colab ? ` (${brl(valor)} menos ${brl(lab + colab)} de dedução)` : "") +
+    ` · ${usa.tipo === "fixo" ? "valor fixo" : usa.valor + "%"} pela ${esc(usa.de)}` +
+    ` · comissão <strong>${brl(c.comissao)}</strong>`;
+}
+
+async function salvaCom() {
+  const pac = $("cmPac").value.trim(), dent = $("cmDent").value.trim();
+  const proc = $("cmProc").value.trim(), data = $("cmData").value || hojeIso();
+  if (!pac || !dent || !proc) { toast("Preencha paciente, dentista e procedimento"); return; }
+  const valor = valorNum($("cmValor").value), lab = valorNum($("cmLab").value);
+  const colabNome = $("cmColabNome").value.trim(), colabVal = valorNum($("cmColabVal").value);
+  const manual = valorNum($("cmPct").value);
+  const r = manual ? { tipo: "pct", valor: manual, de: "percentual digitado à mão" } : regraCom(dent, proc);
+  const c = contaCom(valor, lab, colabVal, r);
+  const id = novoId("cm");
+  const base = { id, data, paciente: pac, dentista: dent, procedimento: proc,
+    valor, lab, colabNome, colabVal, baseCalculo: c.base,
+    tipo: r.tipo, pct: r.tipo === "pct" ? r.valor : null, regra: r.de,
+    comissao: c.comissao, situacao: "aberta", obs: $("cmObs").value.trim(), ...assina() };
+  try {
+    const lote = writeBatch(db);
+    lote.set(doc(db, "comissoes", id), base);
+    /* o que o colaborador cobrou vira lançamento dele, senão some da conta */
+    if (colabNome && colabVal > 0) {
+      const id2 = novoId("cm");
+      lote.set(doc(db, "comissoes", id2), { ...base, id: id2, dentista: colabNome,
+        valor: colabVal, lab: 0, colabNome: "", colabVal: 0, baseCalculo: colabVal,
+        tipo: "fixo", pct: null, regra: "valor combinado como colaborador de " + dent,
+        comissao: colabVal, obs: "colaborou em " + proc + " de " + pac });
+    }
+    await lote.commit();
+    await registra("Comissão lançada", pac, dent + " · " + proc + " · " + brl(c.comissao));
+    ["cmPac","cmProc","cmValor","cmPct","cmLab","cmColabNome","cmColabVal","cmObs"]
+      .forEach(i => { if ($(i)) $(i).value = ""; });
+    previaCom();
+    toast("Comissão lançada");
+  } catch (e) { toast("Não consegui lançar: " + e.message); }
+}
+
+function comFiltradas() {
+  const ano = +$("cfAno").value, mes = +$("cfMes").value;
+  const pre = `${ano}-${String(mes).padStart(2, "0")}`;
+  const dent = $("cfDent").value, sit = $("cfSit").value;
+  return (estado.com || []).filter(x => String(x.data || "").startsWith(pre))
+    .filter(x => !dent || x.dentista === dent)
+    .filter(x => sit === "__todas" || (x.situacao || "aberta") === sit)
+    .sort((a, b) => String(a.data).localeCompare(String(b.data)));
+}
+
+function renderCom() {
+  const todas = (estado.com || []);
+  const ano = +$("cfAno").value, mes = +$("cfMes").value;
+  const pre = `${ano}-${String(mes).padStart(2, "0")}`;
+  const doMes = todas.filter(x => String(x.data || "").startsWith(pre));
+  const abertas = doMes.filter(x => (x.situacao || "aberta") === "aberta");
+  const pagas = doMes.filter(x => x.situacao === "paga");
+  const soma = l => l.reduce((s, x) => s + (Number(x.comissao) || 0), 0);
+  $("comTiles").innerHTML =
+    tile("A pagar", abertas.length || "—", "lançamentos em aberto no mês", "destaque", abertas.length ? "warn" : "ok") +
+    tile("Valor a pagar", brl(soma(abertas)), "soma das comissões em aberto", "", "valor") +
+    tile("Já pagas", pagas.length || "—", pagas.length ? brl(soma(pagas)) : "", "", "ok") +
+    tile("Produção do mês", brl(doMes.reduce((s, x) => s + (Number(x.valor) || 0), 0)),
+      "valor cobrado dos pacientes");
+
+  preencheDentCom();
+  const itens = comFiltradas();
+  $("comSub").textContent = `${itens.length} lançamentos · ${brl(soma(itens))} em comissão`;
+  $("cmBaixa").hidden = !(estado.admin || estado.dono) ||
+    !itens.some(x => (x.situacao || "aberta") === "aberta");
+
+  const t = $("tabCom");
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada neste filtro</strong>` +
+      `Troque o mês ou o dentista. Lançamentos novos entram pelo formulário acima.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Data</th><th>Paciente</th><th>Dentista</th><th>Procedimento</th>` +
+    `<th class="n">Cobrado</th><th class="n">Deduções</th><th class="n">Base</th><th>Regra</th>` +
+    `<th class="n">Comissão</th><th>Situação</th><th></th></tr></thead><tbody>` +
+    itens.map(x => {
+      const ded = (Number(x.lab) || 0) + (Number(x.colabVal) || 0);
+      const paga = x.situacao === "paga";
+      return `<tr><td style="white-space:nowrap">${dataBr(x.data)}</td>` +
+        `<td>${esc(x.paciente)}</td><td>${esc(x.dentista)}</td>` +
+        `<td style="white-space:normal">${esc(x.procedimento)}</td>` +
+        `<td class="n">${brl(x.valor)}</td><td class="n">${ded ? brl(ded) : "—"}</td>` +
+        `<td class="n">${brl(x.baseCalculo)}</td>` +
+        `<td><span class="sub">${x.tipo === "fixo" ? "valor fixo" : (x.pct || 0) + "%"}</span></td>` +
+        `<td class="n"><strong>${brl(x.comissao)}</strong></td>` +
+        `<td>${paga ? `<span class="selo ok">paga</span><br><span class="sub">${dataBr(String(x.pagoEm || "").slice(0, 10))}</span>`
+          : `<span class="selo warn">a pagar</span>`}</td>` +
+        `<td class="acoes">${paga || !(estado.admin || estado.dono) ? ""
+          : `<button class="btn-icone" data-cmdel="${esc(x.id)}">Apagar</button>`}</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+
+function preencheDentCom() {
+  const nomes = [...new Set((estado.com || []).map(x => x.dentista).filter(Boolean))].sort();
+  const sel = $("cfDent");
+  if (!sel) return;
+  const at = sel.value;
+  sel.innerHTML = `<option value="">Todos os dentistas</option>` +
+    nomes.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  sel.value = at;
+}
+
+async function baixaCom() {
+  const itens = comFiltradas().filter(x => (x.situacao || "aberta") === "aberta");
+  if (!itens.length) return;
+  const b = $("cmBaixa");
+  if (b.dataset.confirma !== "1") {
+    b.dataset.confirma = "1";
+    b.textContent = `Confirmar baixa de ${itens.length} lançamentos, ${brl(itens.reduce((s, x) => s + (+x.comissao || 0), 0))}`;
+    setTimeout(() => { b.dataset.confirma = ""; b.textContent = "Dar baixa no que está a pagar"; }, 8000);
+    return;
+  }
+  b.dataset.confirma = ""; b.disabled = true;
+  try {
+    let lote = writeBatch(db), n = 0;
+    for (const x of itens) {
+      lote.update(doc(db, "comissoes", x.id), { situacao: "paga",
+        pagoEm: new Date().toISOString(), pagoPor: estado.email, pagoPorNome: estado.nome || estado.email });
+      if (++n >= 300) { await lote.commit(); lote = writeBatch(db); n = 0; }
+    }
+    if (n) await lote.commit();
+    await registra("Baixa de comissões", $("cfDent").value || "todos os dentistas",
+      itens.length + " lançamentos · " + brl(itens.reduce((s, x) => s + (+x.comissao || 0), 0)));
+    toast("Baixa registrada");
+  } catch (e) { toast("Não consegui dar baixa: " + e.message); }
+  b.disabled = false; b.textContent = "Dar baixa no que está a pagar";
+}
+
+/* ---------- tabela de percentuais ---------- */
+
+function renderPct() {
+  const c = cfgCom();
+  if ($("pcPadrao") && document.activeElement !== $("pcPadrao")) $("pcPadrao").value = padraoPct();
+  const pd = c.porDentista || {};
+  $("tabPcDent").innerHTML = Object.keys(pd).length
+    ? `<thead><tr><th>Dentista</th><th class="n">Percentual</th><th></th></tr></thead><tbody>` +
+      Object.keys(pd).sort().map(k => `<tr><td><strong>${esc(k)}</strong></td>` +
+        `<td class="n">${pd[k]}%</td>` +
+        `<td class="acoes"><button class="btn-icone" data-pcdel="${esc(k)}">Remover</button></td></tr>`).join("") +
+      `</tbody>`
+    : `<tbody><tr><td><div class="vazio"><strong>Ninguém cadastrado ainda</strong>` +
+      `Sem cadastro, todo mundo recebe o percentual padrão. Acrescente acima quem tem percentual próprio.</div></td></tr></tbody>`;
+
+  const ex = c.excecoes || [];
+  $("tabPcEx").innerHTML = ex.length
+    ? `<thead><tr><th>Dentista</th><th>Procedimento</th><th>Como paga</th><th class="n">Quanto</th><th></th></tr></thead><tbody>` +
+      ex.map((e, i) => `<tr><td>${esc(e.dentista) || `<span class="sub">todos</span>`}</td>` +
+        `<td><strong>${esc(e.procedimento)}</strong></td>` +
+        `<td>${e.tipo === "fixo" ? "valor fixo" : "percentual"}</td>` +
+        `<td class="n">${e.tipo === "fixo" ? brl(e.valor) : e.valor + "%"}</td>` +
+        `<td class="acoes"><button class="btn-icone" data-pcexdel="${i}">Remover</button></td></tr>`).join("") +
+      `</tbody>`
+    : `<tbody><tr><td><div class="vazio"><strong>Nenhuma exceção</strong>` +
+      `É aqui que entram os combinados fora da regra, como prótese protocolo entregue por valor fixo, ` +
+      `frenectomia da Gisele a 50% e raio X feito na sala.</div></td></tr></tbody>`;
+}
+
+async function gravaPct(novo) {
+  try {
+    await setDoc(doc(db, "config", "comissoes"), { ...cfgCom(), ...novo, em: new Date().toISOString(), por: estado.email });
+    await registra("Percentuais de comissão alterados", "", "");
+    $("pcAviso").textContent = "Guardado. Vale para os próximos lançamentos.";
+  } catch (e) { $("pcAviso").textContent = "Não consegui guardar: " + e.message; }
+}
+
+function ligaPct() {
+  if ($("pcSalvarPadrao")) $("pcSalvarPadrao").onclick = () =>
+    gravaPct({ padrao: valorNum($("pcPadrao").value) || 8 });
+  if ($("pcAdd")) $("pcAdd").onclick = () => {
+    const n = $("pcDent").value.trim(), v = valorNum($("pcVal").value);
+    if (!n || !v) { $("pcAviso").textContent = "Escreva o nome e o percentual."; return; }
+    gravaPct({ porDentista: { ...(cfgCom().porDentista || {}), [n]: v } });
+    $("pcDent").value = ""; $("pcVal").value = "";
+  };
+  if ($("pcExAdd")) $("pcExAdd").onclick = () => {
+    const pr = $("pcExProc").value.trim(), v = valorNum($("pcExVal").value);
+    if (!pr || !v) { $("pcAviso").textContent = "Escreva o procedimento e o valor."; return; }
+    gravaPct({ excecoes: [...(cfgCom().excecoes || []),
+      { dentista: $("pcExDent").value.trim(), procedimento: pr, tipo: $("pcExTipo").value, valor: v }] });
+    $("pcExDent").value = ""; $("pcExProc").value = ""; $("pcExVal").value = "";
+  };
+}
+
+function ligaCom() {
+  ["cmDent", "cmProc", "cmValor", "cmPct", "cmLab", "cmColabVal"].forEach(id => {
+    const e = $(id); if (e) e.oninput = previaCom;
+  });
+  if ($("cmSalvar")) $("cmSalvar").onclick = salvaCom;
+  if ($("cmBaixa")) $("cmBaixa").onclick = baixaCom;
+  if ($("cmExtrato")) $("cmExtrato").onclick = montaExtrato;
+  ["cfDent", "cfMes", "cfAno", "cfSit"].forEach(id => {
+    const e = $(id); if (e) e.onchange = renderCom;
+  });
+  if ($("cmData") && !$("cmData").value) $("cmData").value = hojeIso();
+  /* mes e ano do filtro */
+  const hoje = new Date();
+  const sm = $("cfMes"), sa = $("cfAno");
+  if (sm && !sm.options.length) {
+    sm.innerHTML = MESES.map((m, i) => `<option value="${i + 1}">${m}</option>`).join("");
+    sm.value = hoje.getMonth() + 1;
+  }
+  if (sa && !sa.options.length) {
+    const a = hoje.getFullYear();
+    sa.innerHTML = [a - 2, a - 1, a, a + 1].map(x => `<option value="${x}">${x}</option>`).join("");
+    sa.value = a;
+  }
+}
+
+/* ---------- extrato do dentista ---------- */
+function montaExtrato() {
+  const itens = comFiltradas();
+  const dent = $("cfDent").value;
+  const alvo = $("comExtrato");
+  if (!itens.length) { toast("Nada para extrair neste filtro"); return; }
+  const m = estado.marca || MARCA_PADRAO;
+  const mes = MESES[+$("cfMes").value - 1], ano = $("cfAno").value;
+  const porDent = {};
+  itens.forEach(x => { (porDent[x.dentista] = porDent[x.dentista] || []).push(x); });
+  const soma = l => l.reduce((s, x) => s + (+x.comissao || 0), 0);
+  alvo.hidden = false;
+  alvo.className = "rel-saida";
+  alvo.style.setProperty("--r-cor", m.cor || MARCA_PADRAO.cor);
+  alvo.style.setProperty("--r-cor2", m.cor2 || MARCA_PADRAO.cor2);
+  alvo.innerHTML =
+    `<header class="r-cabeca">` +
+    (m.logo ? `<img class="r-logo" src="${esc(m.logo)}" alt="">` : "") +
+    `<div class="r-ident"><strong>${esc(m.nome || MARCA_PADRAO.nome)}</strong>` +
+    (m.unidade ? `<span>${esc(m.unidade)}</span>` : "") + `</div>` +
+    `<div class="r-ref"><span>Extrato de comissões</span><strong>${mes} de ${ano}</strong></div></header>` +
+    Object.keys(porDent).sort().map(d => {
+      const l = porDent[d];
+      return secao("Dentista: " + d,
+        relTabela(["Data", "Paciente", "Procedimento", "Cobrado", "Deduções", "Base", "Regra", "Comissão", "Situação"],
+          l.map(x => [dataBr(x.data), x.paciente, x.procedimento, brl(x.valor),
+            brl((+x.lab || 0) + (+x.colabVal || 0)), brl(x.baseCalculo),
+            x.tipo === "fixo" ? "valor fixo" : (x.pct || 0) + "%", brl(x.comissao),
+            x.situacao === "paga" ? "paga em " + dataBr(String(x.pagoEm || "").slice(0, 10)) : "a pagar"])) +
+        `<p class="r-total">Total de ${l.length} procedimentos · a receber <strong>${brl(soma(l.filter(x => x.situacao !== "paga")))}</strong>` +
+        ` · já pago ${brl(soma(l.filter(x => x.situacao === "paga")))}</p>`);
+    }).join("") +
+    `<footer class="r-rodape"><div>Documento interno, emitido em ` +
+    `${esc(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}` +
+    ` por ${esc(estado.nome || estado.email)}.</div>` +
+    `<div>A comissão é calculada sobre o valor cobrado menos laboratório e dentista colaborador.</div></footer>`;
+  alvo.scrollIntoView({ behavior: "smooth", block: "start" });
+  toast(dent ? "Extrato de " + dent + " montado" : "Extrato de todos os dentistas montado");
+}
 
 /* ---------- backup ----------
    Tudo o que o sistema guarda vive no Firebase. Enquanto era painel de

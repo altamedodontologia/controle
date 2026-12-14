@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261214154834">
+<link rel="stylesheet" href="styles.css?v=20261214185807">
 </head>
 <body>
 
@@ -752,6 +752,7 @@
       <datalist id="listaLabs"></datalist>
       <div class="subabas" role="tablist" aria-label="Seções da clínica">
         <button class="subaba" role="tab" id="s-vendas" aria-selected="true">Vendas</button>
+              <button class="subaba" role="tab" id="s-com" aria-selected="false">Comissões</button>
               <button class="subaba" role="tab" id="s-orc" aria-selected="false">Orçamentos</button>
         <button class="subaba" role="tab" id="s-prot" aria-selected="false">Próteses</button>
         <button class="subaba" role="tab" id="s-est" aria-selected="false">Estoque</button>
@@ -782,6 +783,72 @@
           <div class="bloco-corpo"><div class="kanban" id="vdFunil"></div></div>
         </div>
         <div class="ag-pop" id="vdPop" hidden role="dialog" aria-modal="true" aria-label="Orçamento"></div>
+      </section>
+
+      <section id="v-com" hidden>
+        <div class="secao-tit">
+          <h2>Comissões</h2>
+          <p>O que cada dentista tem a receber pelo que já concluiu. A comissão nasce quando o procedimento é concluído, desconta laboratório e dentista colaborador, e trava quando a gestão dá baixa.</p>
+        </div>
+        <div class="tiles" id="comTiles"></div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Lançar procedimento concluído</h3><span class="sub">a comissão sai da conta sozinha</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="cmPac">Paciente</label>
+                <input id="cmPac" list="listaPacientes" placeholder="nome do paciente" autocomplete="off"></div>
+              <div class="campo"><label for="cmDent">Dentista</label>
+                <input id="cmDent" list="listaProfs" placeholder="quem executou" autocomplete="off"></div>
+              <div class="campo"><label for="cmData">Concluído em</label><input id="cmData" type="date"></div>
+            </div>
+            <div class="linha-form">
+              <div class="campo"><label for="cmProc">Procedimento</label>
+                <input id="cmProc" placeholder="restauração, prótese, canal..." autocomplete="off"></div>
+              <div class="campo"><label for="cmValor">Valor cobrado do paciente</label>
+                <input id="cmValor" inputmode="decimal" placeholder="0,00"></div>
+              <div class="campo"><label for="cmPct">Percentual</label>
+                <input id="cmPct" inputmode="decimal" placeholder="vem da tabela"></div>
+            </div>
+            <div class="linha-form">
+              <div class="campo"><label for="cmLab">Laboratório</label>
+                <input id="cmLab" inputmode="decimal" placeholder="0,00"></div>
+              <div class="campo"><label for="cmColabNome">Dentista colaborador</label>
+                <input id="cmColabNome" list="listaProfs" placeholder="quem ajudou, se houve" autocomplete="off"></div>
+              <div class="campo"><label for="cmColabVal">Valor do colaborador</label>
+                <input id="cmColabVal" inputmode="decimal" placeholder="0,00"></div>
+            </div>
+            <div class="linha-form">
+              <div class="campo"><label for="cmObs">Observação</label>
+                <input id="cmObs" placeholder="opcional" autocomplete="off"></div>
+              <div class="campo campo-botao"><button class="btn" id="cmSalvar">Lançar comissão</button></div>
+            </div>
+            <p class="sub" id="cmPrevia"></p>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Lançamentos</h3><span class="sub" id="comSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="cfDent">Dentista</label><select id="cfDent"></select></div>
+              <div class="campo"><label for="cfMes">Mês</label><select id="cfMes"></select></div>
+              <div class="campo"><label for="cfAno">Ano</label><select id="cfAno"></select></div>
+              <div class="campo"><label for="cfSit">Situação</label>
+                <select id="cfSit">
+                  <option value="aberta">A pagar</option>
+                  <option value="paga">Já pagas</option>
+                  <option value="__todas">Todas</option>
+                </select></div>
+            </div>
+            <div class="linha-form" style="margin-top:4px">
+              <button class="btn" id="cmBaixa" hidden>Dar baixa no que está a pagar</button>
+              <button class="btn" id="cmExtrato">Gerar extrato do dentista</button>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabCom"></table></div>
+        </div>
+        <div id="comExtrato" hidden></div>
       </section>
 
       <section id="v-orc" hidden>
@@ -1009,7 +1076,8 @@
         <button class="subaba" role="tab" id="s-equipe" aria-selected="false" hidden>Equipe</button>
         <button class="subaba" role="tab" id="s-fin" aria-selected="false" hidden>Financeiro</button>
         <button class="subaba" role="tab" id="s-rel" aria-selected="false" hidden>Relatórios</button>
-        <button class="subaba" role="tab" id="s-bkp" aria-selected="false" hidden>Backup</button>
+        <button class="subaba" role="tab" id="s-pct" aria-selected="false" hidden>Percentuais</button>
+              <button class="subaba" role="tab" id="s-bkp" aria-selected="false" hidden>Backup</button>
               <button class="subaba" role="tab" id="s-imp" aria-selected="false" hidden>Importar dados</button>
         <button class="subaba" role="tab" id="s-sd" aria-selected="false" hidden>Simples Dental</button>
       </div>
@@ -1119,6 +1187,57 @@
           <div class="rolagem"><table id="tabFin"></table></div>
         </div>
       </section>
+      <section id="v-pct" hidden>
+        <div class="secao-tit">
+          <h2>Percentuais de comissão</h2>
+          <p>Quanto cada dentista recebe sobre o que executa. Pode ser percentual ou valor fixo, como prótese protocolo entregue e raio X feito na sala. É daqui que a aba Comissões tira a conta, e mexer aqui não altera lançamento já feito, só os próximos.</p>
+        </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Padrão da clínica</h3></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="pcPadrao">Percentual padrão</label>
+                <input id="pcPadrao" inputmode="decimal" placeholder="8"></div>
+              <div class="campo campo-botao"><button class="btn" id="pcSalvarPadrao">Guardar</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Por dentista</h3><span class="sub">quem não estiver aqui usa o padrão</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="pcDent">Dentista</label>
+                <input id="pcDent" list="listaProfs" placeholder="nome" autocomplete="off"></div>
+              <div class="campo"><label for="pcVal">Percentual</label>
+                <input id="pcVal" inputmode="decimal" placeholder="8"></div>
+              <div class="campo campo-botao"><button class="btn" id="pcAdd">Acrescentar</button></div>
+            </div>
+            <div class="rolagem"><table id="tabPcDent"></table></div>
+          </div>
+        </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Exceções por procedimento</h3><span class="sub">vale mais que o percentual do dentista</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="pcExDent">Dentista</label>
+                <input id="pcExDent" list="listaProfs" placeholder="vazio vale para todos" autocomplete="off"></div>
+              <div class="campo"><label for="pcExProc">Procedimento</label>
+                <input id="pcExProc" placeholder="prótese protocolo, frenectomia, raio x..." autocomplete="off"></div>
+              <div class="campo"><label for="pcExTipo">Como paga</label>
+                <select id="pcExTipo">
+                  <option value="pct">Percentual sobre o valor</option>
+                  <option value="fixo">Valor fixo por procedimento</option>
+                </select></div>
+              <div class="campo"><label for="pcExVal">Quanto</label>
+                <input id="pcExVal" inputmode="decimal" placeholder="50 ou 500,00"></div>
+              <div class="campo campo-botao"><button class="btn" id="pcExAdd">Acrescentar</button></div>
+            </div>
+            <div class="rolagem"><table id="tabPcEx"></table></div>
+            <p class="sub" id="pcAviso"></p>
+          </div>
+        </div>
+      </section>
+
       <section id="v-bkp" hidden>
         <div class="secao-tit">
           <h2>Backup</h2>
@@ -1565,6 +1684,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=20261214154834"></script>
+<script type="module" src="app.js?v=20261214185807"></script>
 </body>
 </html>
