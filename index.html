@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612141119">
+<link rel="stylesheet" href="styles.css?v=202612141124">
 </head>
 <body>
 
@@ -31,6 +31,22 @@
       Entrar com a conta Google
     </button>
     <p class="aviso-login" id="avisoLogin" hidden></p>
+
+    <div class="ou-login"><span>ou entre com e-mail e senha</span></div>
+    <form class="form-login" id="formSenha" autocomplete="on">
+      <label class="campo"><span>E-mail</span>
+        <input id="loginEmail" type="email" autocomplete="username" inputmode="email"
+               placeholder="seu e-mail da clínica" required></label>
+      <label class="campo"><span>Senha</span>
+        <input id="loginSenha" type="password" autocomplete="current-password"
+               placeholder="pelo menos 6 caracteres" required minlength="6"></label>
+      <button class="btn" id="btnSenha" type="submit">Entrar</button>
+      <div class="linha-login">
+        <button type="button" class="link-login" id="btnCriar">Criar minha senha</button>
+        <button type="button" class="link-login" id="btnEsqueci">Esqueci a senha</button>
+      </div>
+    </form>
+
     <p class="rodape-login">Use a conta de e-mail que a clínica cadastrou para você.</p>
   </div>
 </div>
@@ -1496,6 +1512,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612141119"></script>
+<script type="module" src="app.js?v=202612141124"></script>
 </body>
 </html>

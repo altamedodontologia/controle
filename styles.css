@@ -761,3 +761,20 @@ td.acoes a.btn-icone{text-decoration:none}
 .vd-notas{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
 .vd-notas li{background:var(--surface-2);border-radius:8px;padding:8px 11px}
 .vd-notas p{margin:0 0 3px;font-size:.87rem}
+
+/* ---------- entrada por e-mail e senha ---------- */
+.ou-login{display:flex;align-items:center;gap:11px;margin:18px 0 14px;color:var(--muted);font-size:.8rem}
+.ou-login::before,.ou-login::after{content:"";flex:1;height:1px;background:var(--line)}
+.form-login{display:flex;flex-direction:column;gap:11px;text-align:left}
+.form-login .campo span{display:block;font-size:.76rem;text-transform:uppercase;letter-spacing:.04em;
+  color:var(--muted);margin-bottom:5px;font-weight:600}
+.form-login input{width:100%;padding:11px 13px;border:1px solid var(--line-forte);border-radius:9px;
+  font:inherit;background:var(--surface);color:var(--fg)}
+.form-login input:focus{outline:2px solid var(--azul);outline-offset:1px;border-color:var(--azul)}
+.form-login .btn{width:100%;padding:12px;font-size:.96rem;background:var(--azul);
+  color:#fff;border-color:var(--azul);font-weight:600}
+.form-login .btn:hover{background:var(--login-c);border-color:var(--login-c)}
+.linha-login{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.link-login{background:none;border:0;padding:2px;color:var(--azul);font:inherit;font-size:.84rem;
+  cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.link-login:hover{color:var(--fg)}

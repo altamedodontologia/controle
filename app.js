@@ -1,7 +1,8 @@
 // Controle da equipe — Altamed Odontologia
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
-  setPersistence, browserLocalPersistence, signOut, onAuthStateChanged }
+  setPersistence, browserLocalPersistence, signOut, onAuthStateChanged,
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, getDocs,
   writeBatch, query, where }
@@ -84,7 +85,10 @@ async function registra(acao, alvo, detalhe) {
     });
   } catch (e) { /* o registro nunca pode travar a operação */ }
 }
-const esc = s => String(s ?? "");
+/* tudo que vem de importação ou de digitação passa por aqui antes de virar HTML:
+   um nome com < ou aspas quebraria a tela, ou pior */
+const esc = s => String(s ?? "").replace(/[&<>"']/g,
+  c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const slug = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase()
   .replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "");
 const diasNoMes = (a, m) => new Date(a, m, 0).getDate();
@@ -183,6 +187,67 @@ getRedirectResult(auth).then(res => {
   $("avisoLogin").hidden = false;
   $("btnEntrar").disabled = false;
 });
+/* ---------- entrada por e-mail e senha ----------
+   O login do Google depende de uma janela pop-up, e o Safari e o Chrome do
+   celular bloqueiam ela. Esta entrada não depende de pop-up nem de outro
+   domínio, então funciona em qualquer aparelho. Criar a senha só cria a conta:
+   ver qualquer dado continua dependendo do e-mail estar liberado em Equipe. */
+
+const ERROS_SENHA = {
+  "auth/invalid-email": "Esse e-mail não parece válido.",
+  "auth/invalid-credential": "E-mail ou senha não conferem. Se ainda não tem senha, toque em Criar minha senha.",
+  "auth/wrong-password": "Senha incorreta.",
+  "auth/user-not-found": "Ainda não existe senha para esse e-mail. Toque em Criar minha senha.",
+  "auth/too-many-requests": "Muitas tentativas seguidas. Espere alguns minutos e tente de novo.",
+  "auth/email-already-in-use": "Esse e-mail já tem senha. Toque em Entrar, ou em Esqueci a senha.",
+  "auth/weak-password": "A senha precisa de pelo menos 6 caracteres.",
+  "auth/network-request-failed": "Sem conexão. Confira a internet e tente de novo.",
+};
+const diz = (txt, html) => {
+  const a = $("avisoLogin");
+  a[html ? "innerHTML" : "textContent"] = txt;
+  a.hidden = false;
+};
+const erroSenha = e => ERROS_SENHA[e && e.code] || ("Não consegui entrar: " + (e?.code || e?.message || ""));
+
+function camposLogin() {
+  const email = $("loginEmail").value.trim();
+  const senha = $("loginSenha").value;
+  if (!email) { diz("Escreva o seu e-mail."); return null; }
+  if (senha.length < 6) { diz("A senha precisa de pelo menos 6 caracteres."); return null; }
+  return { email, senha };
+}
+
+$("formSenha").onsubmit = async ev => {
+  ev.preventDefault();
+  $("avisoLogin").hidden = true;
+  const c = camposLogin();
+  if (!c) return;
+  const b = $("btnSenha");
+  b.disabled = true;
+  try { await signInWithEmailAndPassword(auth, c.email, c.senha); }
+  catch (e) { diz(erroSenha(e)); b.disabled = false; }
+};
+
+$("btnCriar").onclick = async () => {
+  $("avisoLogin").hidden = true;
+  const c = camposLogin();
+  if (!c) return;
+  try {
+    await createUserWithEmailAndPassword(auth, c.email, c.senha);
+  } catch (e) { diz(erroSenha(e)); }
+};
+
+$("btnEsqueci").onclick = async () => {
+  $("avisoLogin").hidden = true;
+  const email = $("loginEmail").value.trim();
+  if (!email) { diz("Escreva o seu e-mail primeiro, aí eu mando o link de nova senha."); return; }
+  try {
+    await sendPasswordResetEmail(auth, email);
+    diz("Mandei um link para <strong>" + esc(email) + "</strong>. Confira a caixa de entrada e o lixo eletrônico.", true);
+  } catch (e) { diz(erroSenha(e)); }
+};
+
 $("btnSair").onclick = () => signOut(auth);
 $("btnSairBloqueio").onclick = () => signOut(auth);
 
