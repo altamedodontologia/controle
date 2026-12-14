@@ -3,7 +3,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
   setPersistence, browserLocalPersistence, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, writeBatch }
+import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, writeBatch,
+  query, where }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -55,7 +56,7 @@ const estado = {
   aud: [], audCarregado: false, equipeAdmin: false, gerencia: false,
   sd: null, sdCarregado: false,
   orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false,
-  tar: [], tarCarregado: false, agd: [], agdCarregado: false, ret: [], retCarregado: false,
+  tar: [], tarCarregado: false, agd: [], ret: [], retCarregado: false,
   base: [], baseCarregado: false, baseEdit: null,
   consultas: {}, consultasCarregado: false,
   procs: [], procsCarregado: false,
@@ -676,7 +677,7 @@ function render() {
   if (emPac && !$("v-base").hidden) { carregaBase(); carregaLimpezas(); renderBase(); }
   const emAg = !$("v-agenda").hidden;
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
-  if (emAg && !$("v-agd-dent").hidden) { carregaAgd(); renderAgd(); }
+  if (emAg && !$("v-agd-dent").hidden) { renderAgd(); }
   if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
   if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos();
     if (estado.financeiro) carregaFin(); renderFicha(); }
@@ -4929,6 +4930,8 @@ const SIT_AG = {
   falta:         ["Falta", "crit"],
   cancPaciente:  ["Cancelada pelo paciente", "crit"],
   cancProf:      ["Cancelada pelo profissional", "crit"],
+  cancelada:     ["Cancelada", "crit"],          /* histórico: sem dizer quem cancelou */
+  outra:         ["Situação não conferida", ""], /* código antigo que não confirmamos */
 };
 const AG_CORES = ["#5BAEE8","#8E6BD1","#4FB783","#F0A33C","#E3736B","#4C6EF5","#20B2AA","#B0BAC5"];
 
@@ -4948,14 +4951,25 @@ function semanaDe(iso) {
   });
 }
 
-async function carregaAgd() {
-  if (estado.agdCarregado) return;
-  estado.agdCarregado = true;
-  onSnapshot(collection(db, "agendaClinica"), snap => {
-    estado.agd = snap.docs.map(d => d.data()).filter(Boolean);
-    preencheProfAgd();
-    if (!$("v-agd-dent").hidden) renderAgd();
-  }, () => { estado.agd = []; });
+/* A agenda tem o histórico inteiro da clínica, dezenas de milhares de
+   atendimentos. Carregar tudo a cada abertura queimaria a cota diária de
+   leitura em três telas, então o sistema busca só o período visível e
+   troca a escuta quando você anda na grade. */
+let agParar = null, agFaixa = "";
+
+function carregaAgd(ini, fim) {
+  if (!ini) { const d = semanaDe(agBase); ini = d[0]; fim = d[6]; }
+  const faixa = ini + ".." + fim;
+  if (faixa === agFaixa) return;
+  agFaixa = faixa;
+  if (agParar) { agParar(); agParar = null; }
+  agParar = onSnapshot(
+    query(collection(db, "agendaClinica"), where("data", ">=", ini), where("data", "<=", fim)),
+    snap => {
+      estado.agd = snap.docs.map(d => d.data()).filter(Boolean);
+      preencheProfAgd();
+      if (!$("v-agd-dent").hidden) renderAgd();
+    }, () => { estado.agd = []; });
 }
 
 function preencheProfAgd() {
@@ -5025,8 +5039,9 @@ function colunaAgd(titulo, sub, itens, chaveVaga) {
 function renderAgd() {
   const visao = $("agVisao")?.value || "semana";
   if ($("agData") && !$("agData").value) $("agData").value = agBase;
-  const todos = agFiltrados();
   const dias = visao === "semana" ? semanaDe(agBase) : [agBase];
+  carregaAgd(dias[0], dias[dias.length - 1]);
+  const todos = agFiltrados();
 
   const doPeriodo = todos.filter(x => dias.includes(x.data));
   const fin = doPeriodo.filter(x => x.situacao === "finalizada").length;
@@ -6070,3 +6085,108 @@ async function salvaOdo(p) {
     toast("Odontograma salvo");
   } catch (e) { $("odoAviso").textContent = "Não consegui salvar: " + e.message; }
 }
+
+/* ---------- importar o histórico para dentro da grade da Agenda ----------
+   Cada atendimento vira um documento próprio, porque a grade precisa dele
+   individual para posicionar na hora certa. O identificador é derivado do
+   dia, da hora e do nome, então reimportar a mesma planilha atualiza em
+   vez de criar cópia. */
+const SIT_IMPORT = {
+  AGENDADA: "agendada", CONFIRMADA: "confirmada", FINALIZADA: "finalizada",
+  FALTA: "falta", CANCELADA: "cancelada", ATENDIDA: "finalizada",
+  "PACIENTE AGUARDANDO": "aguardando", "EM ATENDIMENTO": "atendimento",
+};
+
+function extraiAgendaHist(wb) {
+  const itens = [];
+  wb.SheetNames.forEach(nome => {
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, defval: null, blankrows: false });
+    let hi = -1;
+    for (let i = 0; i < Math.min(linhas.length, 25); i++) {
+      const t = normaliza((linhas[i] || []).join("|"));
+      if ((t.includes("PACIENTE") || t.includes("NOME")) && t.includes("DATA")) { hi = i; break; }
+    }
+    if (hi < 0) return;
+    const cab = (linhas[hi] || []).map(x => normaliza(x));
+    const ix = (...ks) => cab.findIndex(c => c && ks.some(k => c.includes(k)));
+    const iNome = ix("PACIENTE", "NOME"), iData = ix("DATA"), iHora = ix("HORA"),
+      iProf = ix("PROFISSIONAL", "DENTISTA"), iProc = ix("PROCEDIMENTO", "TRATAMENTO"),
+      iSit = ix("SITUACAO", "STATUS"), iCpf = ix("CPF", "DOCUMENTO");
+    if (iNome < 0 || iData < 0) return;
+    for (let i = hi + 1; i < linhas.length; i++) {
+      const L = linhas[i] || [];
+      const nm = String(L[iNome] ?? "").trim();
+      if (!nm) continue;
+      const bruto = L[iData];
+      let data = "";
+      if (bruto instanceof Date) data = bruto.toISOString().slice(0, 10);
+      else { const t = String(bruto ?? "").trim();
+        const m = t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+        data = m ? `${m[3]}-${m[2]}-${m[1]}` : (/^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : ""); }
+      if (!data) continue;
+      let hora = "00:00";
+      if (iHora >= 0) { const mh = String(L[iHora] ?? "").match(/(\d{1,2})[:h](\d{2})/);
+        if (mh) hora = `${String(mh[1]).padStart(2, "0")}:${mh[2]}`; }
+      const sb = normaliza(iSit >= 0 ? L[iSit] : "");
+      let situacao = "outra";
+      for (const [k, v] of Object.entries(SIT_IMPORT)) if (sb.includes(k)) { situacao = v; break; }
+      const cpf = iCpf >= 0 ? soDigitos(L[iCpf]) : "";
+      itens.push({
+        id: "hist-" + data.replace(/-/g, "") + "-" + hora.replace(":", "") + "-" + slug(nm).slice(0, 34),
+        data, hora, duracao: 30, nome: nm, cpf, telefone: "",
+        prof: iProf >= 0 ? String(L[iProf] ?? "").trim() : "",
+        cadeira: "", proc: iProc >= 0 ? String(L[iProc] ?? "").trim() : "",
+        situacao, rotulo: "", cor: "#B0BAC5", origem: "histórico do Simples Dental"
+      });
+    }
+  });
+  const vistos = new Set();
+  return itens.filter(x => vistos.has(x.id) ? false : (vistos.add(x.id), true));
+}
+
+async function gravaAgendaHist(lista) {
+  const btn = $("impHaOk");
+  if (btn) { btn.disabled = true; btn.textContent = "Gravando..."; }
+  try {
+    let lote = writeBatch(db), n = 0, feitos = 0;
+    for (const x of lista) {
+      lote.set(doc(db, "agendaClinica", x.id), { ...x, em: new Date().toISOString(), por: estado.email });
+      n++; feitos++;
+      if (n >= 400) { await lote.commit(); lote = writeBatch(db); n = 0;
+        if (btn) btn.textContent = `Gravando... ${feitos} de ${lista.length}`; }
+    }
+    if (n) await lote.commit();
+    await registra("Histórico levado para a agenda", "", `${lista.length} atendimentos`);
+    toast(`${lista.length} atendimentos na agenda`);
+    if (btn) btn.textContent = "Gravado";
+  } catch (e) {
+    toast("Parou no meio: " + e.message);
+    if (btn) { btn.disabled = false; btn.textContent = "Continuar de onde parou"; }
+  }
+}
+
+$("impHaArq") && ($("impHaArq").onchange = async () => {
+  const alvo = $("impHaPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impHaArq"));
+    const lista = extraiAgendaHist(wb);
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. Esperava colunas de paciente e data.</p>`;
+      return;
+    }
+    const anos = {};
+    lista.forEach(x => { const a = x.data.slice(0, 4); anos[a] = (anos[a] || 0) + 1; });
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Ano</th><th class="n">Atendimentos</th></tr></thead><tbody>` +
+      Object.keys(anos).sort().map(a => `<tr><td class="nome-prof">${esc(a)}</td><td class="n">${anos[a]}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${lista.length}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">São ${lista.length} gravações, uma por atendimento. ` +
+      `O plano gratuito do Firebase permite 20 mil por dia, então isso cabe, mas não rode outra importação grande hoje. ` +
+      `Se parar no meio, o botão deixa continuar sem repetir o que já entrou.</p>` +
+      `<button class="btn-primario" id="impHaOk">Levar ${lista.length} atendimentos para a agenda</button>`;
+    $("impHaOk").onclick = () => gravaAgendaHist(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});

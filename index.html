@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612140948">
+<link rel="stylesheet" href="styles.css?v=202612140959">
 </head>
 <body>
 
@@ -1208,6 +1208,20 @@
 
         <div class="bloco">
           <div class="bloco-topo">
+            <h3>Agenda, histórico de atendimentos</h3>
+            <span class="sub">Põe cada atendimento antigo na grade da Agenda, um por um. Mesmas colunas do histórico de consultas. Reimportar substitui em vez de duplicar.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impHaArq">Arquivo .xlsx</label>
+                <input type="file" id="impHaArq" accept=".xlsx,.xlsm,.xls,.csv"></div>
+            </div>
+            <div id="impHaPreview"></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
             <h3>Histórico de consultas do Simples Dental</h3>
             <span class="sub">Preenche o histórico de atendimentos dentro da Ficha do paciente. Colunas de paciente e data, mais hora, profissional, procedimento e situação quando houver.</span>
           </div>
@@ -1428,6 +1442,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612140948"></script>
+<script type="module" src="app.js?v=202612140959"></script>
 </body>
 </html>
