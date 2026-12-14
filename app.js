@@ -4526,6 +4526,20 @@ function ligaPonte() {
       canalPonte = estadoCanal;
       return codigo;
     },
+    /* conferência: quantos documentos existem mesmo numa coleção, e uma
+       amostra, para saber se a gravação chegou em vez de supor */
+    async confere(colecao, amostra) {
+      try {
+        const snap = await getDocs(collection(db, String(colecao)));
+        const ex = amostra ? snap.docs.slice(0, 2).map(d => {
+          const x = d.data();
+          return { id: d.id, nome: x.nome || "", itens: Array.isArray(x.itens) ? x.itens.length : undefined };
+        }) : undefined;
+        let itens = 0;
+        snap.docs.forEach(d => { const x = d.data(); if (Array.isArray(x.itens)) itens += x.itens.length; });
+        return { ok: true, documentos: snap.size, itens, exemplo: ex };
+      } catch (e) { return { ok: false, erro: e.code || e.message }; }
+    },
     statusCanal() {
       if (!canalPonte) return { aberto: false };
       const { codigo, ...resto } = canalPonte;
