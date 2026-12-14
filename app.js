@@ -5298,8 +5298,9 @@ $("impBaArq") && ($("impBaArq").onchange = async () => {
    plano gratuito do Firebase: são 5 mil gravações em vez de 21 mil. */
 
 const SIT_CONS = {
-  agendada: ["Agendada", ""], confirmada: ["Confirmada", "ok"], atendida: ["Atendida", "ok"],
-  compareceu: ["Compareceu", "ok"], faltou: ["Faltou", "crit"], cancelada: ["Cancelada", "warn"]
+  agendada: ["Agendada", ""], confirmada: ["Confirmada", "ok"], finalizada: ["Finalizada", "ok"],
+  atendida: ["Atendida", "ok"], compareceu: ["Compareceu", "ok"],
+  faltou: ["Falta", "crit"], cancelada: ["Cancelada", "warn"], outra: ["Outra", ""]
 };
 
 async function carregaConsultas() {
@@ -5425,7 +5426,12 @@ function extraiConsultas(wb) {
       const situacao = sitBruta.includes("FALT") ? "faltou"
         : sitBruta.includes("CANCEL") ? "cancelada"
         : sitBruta.includes("CONFIRM") ? "confirmada"
-        : (sitBruta.includes("ATEND") || sitBruta.includes("COMPARE")) ? "atendida" : "agendada";
+        : sitBruta.includes("FINALIZ") ? "finalizada"
+        : (sitBruta.includes("ATEND") || sitBruta.includes("COMPARE")) ? "atendida"
+        : sitBruta.includes("AGENDAD") ? "agendada"
+        /* código que ainda não foi conferido na tela do Simples Dental:
+           guarda como "outra" em vez de chutar falta ou comparecimento */
+        : sitBruta ? "outra" : "agendada";
       let hora = "";
       if (iHora >= 0) {
         const h = String(L[iHora] ?? "").trim();
