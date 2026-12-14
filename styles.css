@@ -729,3 +729,8 @@ td.acoes a.btn-icone{text-decoration:none}
 .ag-cor{width:22px;height:22px;border-radius:50%;border:2px solid transparent;cursor:pointer}
 .ag-cor.ativo{border-color:var(--fg);outline:2px solid var(--surface)}
 @media (max-width:760px){ .ag-pop{right:8px;left:8px;bottom:8px;width:auto} }
+
+/* Bloco curto: só o nome, numa linha, sem cortar no meio. */
+.ag-bloco.curto{padding:2px 6px;display:flex;align-items:center}
+.ag-bloco.curto .ag-nome{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-bloco .ag-nome{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}

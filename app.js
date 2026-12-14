@@ -4934,6 +4934,14 @@ const SIT_AG = {
   outra:         ["Situação não conferida", ""], /* código antigo que não confirmamos */
 };
 const AG_CORES = ["#5BAEE8","#8E6BD1","#4FB783","#F0A33C","#E3736B","#4C6EF5","#20B2AA","#B0BAC5"];
+/* Sem rótulo, o bloco se pinta pela situação. É o caso de todo o histórico
+   importado, que veio sem rótulo: assim a grade continua legível de longe. */
+const COR_SIT = {
+  agendada: "#5BAEE8", confirmada: "#2E86C8", aguardando: "#F0A33C",
+  atendimento: "#8E6BD1", finalizada: "#4FB783", falta: "#E3514B",
+  cancPaciente: "#A8B2BD", cancProf: "#A8B2BD", cancelada: "#A8B2BD", outra: "#9AA6B1",
+};
+const corDoBloco = x => (x.rotulo && x.cor) ? x.cor : (COR_SIT[x.situacao] || x.cor || AG_CORES[0]);
 
 let agSel = null;        /* id do atendimento aberto no cartão */
 let agBase = hojeIso();  /* dia de referência da visão */
@@ -5015,12 +5023,15 @@ function blocoAtendimento(x) {
   const topo = ((x._ini - AG_INI * 60) / AG_PASSO) * AG_ALT;
   const alt = Math.max(AG_ALT * 1.6, ((x._fim - x._ini) / AG_PASSO) * AG_ALT - 2);
   const larg = 100 / x._de, esq = x._col * larg;
-  const cor = x.cor || AG_CORES[0];
+  const cor = corDoBloco(x);
   const risco = /^canc/.test(x.situacao || "") || x.situacao === "falta";
-  return `<button class="ag-bloco${risco ? " riscado" : ""}" data-ag="${esc(x.id)}" ` +
+  /* bloco curto mostra só o nome: horário e nome juntos não cabem */
+  const curto = alt < 34;
+  return `<button class="ag-bloco${risco ? " riscado" : ""}${curto ? " curto" : ""}" data-ag="${esc(x.id)}" ` +
     `style="top:${topo}px;height:${alt}px;left:${esq}%;width:calc(${larg}% - 3px);background:${cor}" ` +
+    `title="${esc(x.nome)} · ${hhmm(x._ini)} - ${hhmm(x._fim)}${x.prof ? " · " + esc(x.prof) : ""}" ` +
     `aria-label="${esc(x.nome)}, ${hhmm(x._ini)} às ${hhmm(x._fim)}, ${SIT_AG[x.situacao]?.[0] || "agendada"}">` +
-    `<span class="ag-hora">${hhmm(x._ini)} - ${hhmm(x._fim)}</span>` +
+    (curto ? "" : `<span class="ag-hora">${hhmm(x._ini)} - ${hhmm(x._fim)}</span>`) +
     `<span class="ag-nome">${esc(x.nome)}</span></button>`;
 }
 
@@ -5089,7 +5100,7 @@ function abreCartaoAg(id) {
   const pop = $("agPop");
   if (!x) { pop.hidden = true; return; }
   agSel = id;
-  const cor = x.cor || AG_CORES[0];
+  const cor = corDoBloco(x);
   const zap = soDigitos(x.telefone);
   const dt = new Date(x.data + "T12:00:00");
   pop.hidden = false;
