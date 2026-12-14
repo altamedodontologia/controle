@@ -767,8 +767,9 @@ function render() {
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
   if (emClin && !$("v-vendas").hidden) { carregaOrc(); renderVendas(); }
+  if (emClin && !$("v-orc").hidden) { carregaPct(); renderAnalise(); }
   if (emClin && !$("v-com").hidden) { carregaCom(); carregaPct(); renderCom(); previaCom(); }
-  if (emClin && !$("v-tab").hidden) { carregaCat(); renderCat(); }
+  if (emClin && !$("v-tab").hidden) { carregaCat(); carregaPct(); renderCat(); renderAprovadores(); }
   if (!$("v-pct").hidden) { carregaPct(); renderPct(); }
   if (!$("v-planos").hidden) { carregaPlanos(); renderPlanos(); }
   if (!$("v-bkp").hidden) { carregaBkp(); renderBkp(); }
@@ -4758,9 +4759,13 @@ function renderOrc() {
     `<th>Proposta</th><th>Parado</th><th>Situação</th>${estado.admin ? "<th></th>" : ""}</tr></thead><tbody>` +
     itens.map(x => {
       const alerta = etapa(x) === "aberto" && x._dias > 30 ? "crit" : "";
+      const an = x.aprovacao === "analise" ? `<span class="selo warn">em análise</span>`
+        : x.aprovacao === "aprovado" ? `<span class="selo ok">valor aprovado</span>`
+        : x.aprovacao === "reprovado" ? `<span class="selo crit">valor reprovado</span>` : "";
       return `<tr><td><strong>${esc(x.nome)}</strong>${x.telefone ? `<br><span class="sub">${esc(x.telefone)}</span>` : ""}</td>` +
-        `<td>${esc(x.tratamento) || "—"}</td>` +
-        `<td>${x.valor == null ? "—" : brl(x.valor)}</td>` +
+        `<td style="white-space:normal">${esc(x.tratamento) || "—"}${an ? " " + an : ""}</td>` +
+        `<td>${x.valor == null ? "—" : brl(x.valor)}` +
+        (x.valorTabela ? `<br><span class="sub">tabela ${brl(x.valorTabela)}</span>` : "") + `</td>` +
         `<td>${esc(x.prof) || "—"}</td>` +
         `<td>${dataBr(x.data)}</td>` +
         `<td class="${alerta}">${x._dias} dias</td>` +
@@ -4775,20 +4780,129 @@ function renderOrc() {
 async function salvaOrc() {
   const nome = $("ocNome").value.trim();
   if (!nome) { $("ocAviso").textContent = "Falta o nome do paciente."; return; }
+  const trat = $("ocTrat").value.trim();
+  const valor = valorNum($("ocValor").value);
+  const d = desvioDe(trat, valor);
+  if (d && !$("ocJust").value.trim()) {
+    $("ocLinhaJust").hidden = false;
+    $("ocAviso").innerHTML = `O valor está <strong>${d.pct > 0 ? "acima" : "abaixo"}</strong> ` +
+      `da tabela, que é ${brl(d.tabela)}. Escreva a justificativa para os donos avaliarem.`;
+    $("ocJust").focus();
+    return;
+  }
   const id = novoId("orc");
   const reg = {
     id, nome, cpf: soDigitos($("ocCpf").value), telefone: $("ocTel").value.trim(),
-    prof: $("ocProf").value.trim(), tratamento: $("ocTrat").value.trim(),
-    valor: valorNum($("ocValor").value), data: $("ocData").value || hojeIso(),
-    situacao: $("ocSit").value, origem: "cadastro manual", ...assina()
+    prof: $("ocProf").value.trim(), tratamento: trat,
+    valor, data: $("ocData").value || hojeIso(),
+    situacao: $("ocSit").value, origem: "cadastro manual", ...assina(),
+    ...(d ? { valorTabela: d.tabela, desvioPct: d.pct, deTabela: d.de,
+      justificativa: $("ocJust").value.trim(), aprovacao: "analise" } : {})
   };
   try {
     await setDoc(doc(db, "orcamentos", id), reg);
-    ["ocNome", "ocCpf", "ocTel", "ocTrat", "ocValor"].forEach(x => $(x).value = "");
-    $("ocAviso").textContent = "Orçamento de " + nome + " salvo.";
-    toast("Orçamento salvo");
+    if (d) await registra("Valor fora da tabela lançado", nome,
+      trat + " · " + brl(valor) + " contra " + brl(d.tabela) + " da tabela");
+    ["ocNome", "ocCpf", "ocTel", "ocTrat", "ocValor", "ocJust"].forEach(x => $(x).value = "");
+    $("ocLinhaJust").hidden = true;
+    $("ocAviso").textContent = d
+      ? "Orçamento de " + nome + " salvo e enviado para análise dos donos."
+      : "Orçamento de " + nome + " salvo.";
+    toast(d ? "Salvo, em análise" : "Orçamento salvo");
   } catch (e) { $("ocAviso").textContent = "Não consegui gravar. Confira as regras do banco."; }
 }
+
+/* ---------- supervisão de valor fora da tabela ----------
+   Qualquer diferença entra em análise, para cima ou para baixo. Cobrar menos
+   é desconto que sai do caixa, cobrar mais é risco de perder o paciente, e os
+   donos querem enxergar os dois. Quem decide são as contas cadastradas em
+   Clínica, Tabela de procedimentos. */
+
+function avisaDesvio() {
+  const d = desvioDe($("ocTrat").value.trim(), valorNum($("ocValor").value));
+  const linha = $("ocLinhaJust");
+  if (!linha) return;
+  linha.hidden = !d;
+  if (d) $("ocAviso").innerHTML = `Tabela: ${brl(d.tabela)} pela ${esc(d.de)}. ` +
+    `Este valor está <strong>${d.pct > 0 ? "+" : ""}${d.pct}%</strong>, então vai para análise dos donos.`;
+}
+
+function desvioDe(tratamento, valor) {
+  if (!tratamento || !valor) return null;
+  const p = achaProc(tratamento);
+  const ref = p ? Number(p.sugerido) || 0 : 0;
+  if (!ref) return null;
+  const dif = valor - ref;
+  if (Math.abs(dif) < 0.01) return null;
+  return { tabela: ref, pct: Math.round((dif / ref) * 1000) / 10,
+    de: p._dePlano ? "plano " + p._dePlano : "tabela de procedimentos" };
+}
+
+const aprovadores = () => (estado.pctCom?.aprovadores) || [];
+const souAprovador = () => estado.dono ||
+  aprovadores().some(a => normaliza(a.email || "") === normaliza(estado.email || ""));
+
+function renderAnalise() {
+  const l = (estado.orc || []).filter(x => x.aprovacao === "analise")
+    .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  const bl = $("blocoAnalise");
+  if (!bl) return;
+  bl.hidden = !l.length;
+  if (!l.length) return;
+  const soma = l.reduce((s, x) => s + ((Number(x.valor) || 0) - (Number(x.valorTabela) || 0)), 0);
+  $("anaSub").textContent = `${l.length} proposta${l.length > 1 ? "s" : ""} · ` +
+    (soma >= 0 ? "+" : "") + brl(soma) + " de diferença sobre a tabela";
+  const pode = souAprovador();
+  $("tabAnalise").innerHTML = `<thead><tr><th>Data</th><th>Paciente</th><th>Dentista</th>` +
+    `<th>Tratamento</th><th class="n">Tabela</th><th class="n">Cobrado</th><th class="n">Diferença</th>` +
+    `<th>Justificativa</th><th></th></tr></thead><tbody>` +
+    l.map(x => {
+      const dif = (Number(x.valor) || 0) - (Number(x.valorTabela) || 0);
+      return `<tr><td style="white-space:nowrap">${dataBr(x.data)}</td>` +
+        `<td><strong>${esc(x.nome)}</strong></td><td>${esc(x.prof) || "—"}</td>` +
+        `<td style="white-space:normal">${esc(x.tratamento)}</td>` +
+        `<td class="n">${brl(x.valorTabela)}</td><td class="n"><strong>${brl(x.valor)}</strong></td>` +
+        `<td class="n ${dif < 0 ? "crit" : ""}">${dif >= 0 ? "+" : ""}${brl(dif)}` +
+        `<br><span class="sub">${x.desvioPct >= 0 ? "+" : ""}${x.desvioPct}%</span></td>` +
+        `<td style="white-space:normal"><span class="sub">${esc(x.justificativa) || "sem justificativa"}</span></td>` +
+        `<td class="acoes">${pode
+          ? `<button class="est-link" data-apsim="${esc(x.id)}">Aprovar</button> ` +
+            `<button class="btn-icone" data-apnao="${esc(x.id)}">Reprovar</button>`
+          : `<span class="selo warn">em análise</span>`}</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+
+async function decideValor(id, aprovado) {
+  const x = (estado.orc || []).find(a => a.id === id);
+  if (!x) return;
+  if (!souAprovador()) { toast("Só os donos decidem isso"); return; }
+  try {
+    await updateDoc(doc(db, "orcamentos", id), {
+      aprovacao: aprovado ? "aprovado" : "reprovado",
+      decididoPor: estado.email, decididoPorNome: estado.nome || estado.email,
+      decididoEm: new Date().toISOString() });
+    await registra(aprovado ? "Valor fora da tabela aprovado" : "Valor fora da tabela reprovado",
+      x.nome, x.tratamento + " · " + brl(x.valor) + " contra " + brl(x.valorTabela));
+    toast(aprovado ? "Aprovado" : "Reprovado");
+  } catch (e) { toast("Não consegui registrar: " + e.message); }
+}
+
+function renderAprovadores() {
+  const bl = $("blocoAprov");
+  if (!bl) return;
+  bl.hidden = !(estado.dono);
+  const l = aprovadores();
+  $("tabAprov").innerHTML = l.length
+    ? `<thead><tr><th>Nome</th><th>E-mail</th><th></th></tr></thead><tbody>` +
+      l.map((a, i) => `<tr><td><strong>${esc(a.nome)}</strong></td><td>${esc(a.email)}</td>` +
+        `<td class="acoes"><button class="btn-icone" data-apdel="${i}">Remover</button></td></tr>`).join("") +
+      `</tbody>`
+    : `<tbody><tr><td><div class="vazio"><strong>Ninguém cadastrado</strong>` +
+      `Enquanto estiver vazio, só a conta dona vê o botão de aprovar. ` +
+      `Acrescente o Leandro e o Rubens com o e-mail que eles usam para entrar.</div></td></tr></tbody>`;
+}
+
+
 
 /* ---------- vendas: o funil dos orçamentos em colunas ---------- */
 
@@ -4850,6 +4964,7 @@ function cartaoVenda(x, k) {
     `<h4>${esc(x.nome)}</h4>` +
     `<p class="kb-trat">${esc(x.tratamento) || "sem tratamento descrito"}</p>` +
     `<p class="kb-val">${x.valor == null ? "—" : brl(x.valor)}</p>` +
+    (x.aprovacao === "analise" ? `<p class="kb-an">em análise dos donos</p>` : "") +
     `<p class="kb-pe">${esc(x.prof) || "sem profissional"} · ` +
     `<span class="${parado && x._dias > 30 ? "crit" : ""}">${x._dias} dias</span>` +
     ((x.comentarios || []).length ? ` · ${x.comentarios.length} nota${x.comentarios.length > 1 ? "s" : ""}` : "") +
@@ -6055,6 +6170,13 @@ function ligaExtras() {
         { situacao: x.situacao === "feita" ? "aberta" : "feita", ...assina() });
       return;
     }
+    const asim = b.getAttribute("data-apsim");
+    if (asim) { await decideValor(asim, true); return; }
+    const anao = b.getAttribute("data-apnao");
+    if (anao) { await decideValor(anao, false); return; }
+    const apd = b.getAttribute("data-apdel");
+    if (apd !== null && apd !== undefined) {
+      await gravaPct({ aprovadores: aprovadores().filter((_, i) => i !== +apd) }); return; }
     const td = b.getAttribute("data-tardel");
     if (td) {
       if (!estado.admin) { toast("Só quem tem senha de gestão remove"); return; }
@@ -7092,7 +7214,8 @@ function ligaCat() {
       if (p && Number(p.sugerido) && !valorNum(vl.value)) vl.value = String(p.sugerido).replace(".", ",");
       conferePiso("ocTrat", "ocValor", "ocAviso");
     });
-    vl.addEventListener("input", () => conferePiso("ocTrat", "ocValor", "ocAviso"));
+    vl.addEventListener("input", () => { conferePiso("ocTrat", "ocValor", "ocAviso"); avisaDesvio(); });
+    tr.addEventListener("input", avisaDesvio);
   }
   /* no lançamento de comissão o piso também aparece */
   const cp = $("cmProc"), cv = $("cmValor");
@@ -7536,6 +7659,13 @@ function ligaPct() {
     if (!n || !v) { $("pcAviso").textContent = "Escreva o nome e o percentual."; return; }
     gravaPct({ porDentista: { ...(cfgCom().porDentista || {}), [n]: v } });
     $("pcDent").value = ""; $("pcVal").value = "";
+  };
+  if ($("apAdd")) $("apAdd").onclick = () => {
+    const n = $("apNome").value.trim(), e = $("apEmail").value.trim().toLowerCase();
+    if (!n || !e) { $("apAviso").textContent = "Preencha nome e e-mail."; return; }
+    gravaPct({ aprovadores: [...aprovadores(), { nome: n, email: e }] });
+    $("apNome").value = ""; $("apEmail").value = "";
+    $("apAviso").textContent = "Acrescentado. Ele passa a ver o botão de aprovar.";
   };
   if ($("pcExAdd")) $("pcExAdd").onclick = () => {
     const pr = $("pcExProc").value.trim(), v = valorNum($("pcExVal").value);

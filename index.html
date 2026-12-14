@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261214193649">
+<link rel="stylesheet" href="styles.css?v=20261214201443">
 </head>
 <body>
 
@@ -888,6 +888,22 @@
           </div>
         </div>
 
+        <div class="bloco" id="blocoAprov" hidden>
+          <div class="bloco-topo"><h3>Quem aprova valor fora da tabela</h3>
+            <span class="sub">só essas contas veem o botão de aprovar</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="apNome">Nome</label>
+                <input id="apNome" placeholder="Leandro, Rubens..." autocomplete="off"></div>
+              <div class="campo"><label for="apEmail">E-mail de acesso</label>
+                <input id="apEmail" type="email" placeholder="e-mail com que ele entra no sistema" autocomplete="off"></div>
+              <div class="campo campo-botao"><button class="btn" id="apAdd">Acrescentar</button></div>
+            </div>
+            <div class="rolagem"><table id="tabAprov"></table></div>
+            <p class="sub" id="apAviso"></p>
+          </div>
+        </div>
+
         <div class="bloco">
           <div class="bloco-topo"><h3>Procedimentos</h3><span class="sub" id="tabSub"></span></div>
           <div class="bloco-corpo">
@@ -935,9 +951,21 @@
                 </select></div>
               <div class="campo campo-botao"><button class="btn" id="ocSalvar">Salvar orçamento</button></div>
             </div>
+            <div class="linha-form" id="ocLinhaJust" hidden>
+              <div class="campo" style="flex:1 1 100%">
+                <label for="ocJust">Justificativa do valor fora da tabela</label>
+                <input id="ocJust" placeholder="caso difícil, dente com fratura, retratamento..." autocomplete="off">
+              </div>
+            </div>
             <p class="sub" id="ocAviso"></p>
           </div>
         </div>
+        <div class="bloco" id="blocoAnalise" hidden>
+          <div class="bloco-topo"><h3>Valores em análise</h3>
+            <span class="sub" id="anaSub"></span></div>
+          <div class="rolagem"><table id="tabAnalise"></table></div>
+        </div>
+
         <div class="bloco">
           <div class="bloco-topo"><h3>Propostas</h3><span class="sub" id="orcSub"></span></div>
           <div class="bloco-corpo">
@@ -1852,6 +1880,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=20261214193649"></script>
+<script type="module" src="app.js?v=20261214201443"></script>
 </body>
 </html>

@@ -912,3 +912,7 @@ td.acoes a.btn-icone{text-decoration:none}
 .pl-rodape{display:flex;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid var(--line);
   background:var(--surface-2)}
 .pl-rodape .btn-icone{margin-left:auto}
+
+/* valor fora da tabela esperando decisão dos donos */
+.kb-an{margin:4px 0 0;font-size:.74rem;font-weight:600;color:var(--warn)}
+.selo.crit{background:var(--crit-bg);color:var(--crit)}
