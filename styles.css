@@ -838,3 +838,33 @@ td.acoes a.btn-icone{text-decoration:none}
 .ag-lado-inteiro{z-index:7}
 .ag-bloco{padding:4px 7px;line-height:1.25}
 .ag-bloco.curto{padding:2px 7px}
+
+/* ---------- estoque no formato da tela que a clínica já usa ---------- */
+.est-topo{display:flex;align-items:center;gap:13px;flex-wrap:wrap;margin-bottom:16px}
+.est-topo h2{margin:0;font-size:1.5rem}
+.est-busca{position:relative;flex:1;min-width:230px;max-width:420px;margin-left:auto}
+.est-busca svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:18px;height:18px;
+  fill:none;stroke:var(--muted);stroke-width:1.8}
+.est-busca input{width:100%;padding:10px 13px 10px 38px;border:1px solid var(--line-forte);
+  border-radius:9px;font:inherit;background:var(--surface);color:var(--fg)}
+.est-exp{display:inline-flex;align-items:center;gap:7px;text-transform:uppercase;
+  font-size:.78rem;letter-spacing:.03em;font-weight:600}
+.est-exp svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.btn-verde{background:#1E8E4E;color:#fff;border:0;border-radius:8px;padding:11px 19px;
+  font:inherit;font-weight:600;font-size:.82rem;text-transform:uppercase;letter-spacing:.03em;cursor:pointer}
+.btn-verde:hover{background:#19753f}
+.est-alerta{display:flex;align-items:center;gap:11px;background:var(--warn-bg);
+  border:1px solid color-mix(in srgb, var(--warn) 30%, transparent);border-radius:10px;
+  padding:13px 16px;margin-bottom:16px;font-size:.9rem;color:var(--fg)}
+.est-alerta svg{width:21px;height:21px;flex:0 0 21px;fill:none;stroke:var(--warn);
+  stroke-width:1.7;stroke-linejoin:round}
+.btn-aviso{margin-left:auto;background:color-mix(in srgb, var(--warn) 24%, transparent);
+  border:0;border-radius:7px;padding:7px 15px;font:inherit;font-size:.84rem;font-weight:600;
+  color:var(--fg);cursor:pointer;white-space:nowrap}
+.btn-aviso:hover{background:color-mix(in srgb, var(--warn) 36%, transparent)}
+.est-abas{margin-bottom:14px}
+.est-tab tr.critico td:first-child strong{color:var(--crit)}
+.est-link{background:none;border:0;padding:0;font:inherit;font-size:.8rem;font-weight:600;
+  text-transform:uppercase;letter-spacing:.03em;color:var(--azul);cursor:pointer;white-space:nowrap}
+.est-link:hover{text-decoration:underline}
+.est-link.off{color:var(--muted);cursor:default}

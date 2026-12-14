@@ -56,7 +56,7 @@ const estado = {
   lim: [], limCarregado: false,
   aud: [], audCarregado: false, equipeAdmin: false, gerencia: false,
   sd: null, sdCarregado: false,
-  orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false,
+  orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false, ret2: [], ret2Carregado: false, esAba: "est",
   tar: [], tarCarregado: false, agd: [], ret: [], retCarregado: false,
   base: [], baseCarregado: false, baseEdit: null,
   retRegras: {},
@@ -335,7 +335,8 @@ function montaSeletores() {
 
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-pac","v-pac"],
   ["t-agenda","v-agenda"],["t-listas","v-listas"],
-  ["t-crm","v-dent"],["t-clinica","v-clinica"],["t-contratos","v-contratos"],["t-precos","v-precos"],
+  ["t-crm","v-dent"],["t-clinica","v-clinica"],["t-estoque","v-estoque"],
+  ["t-contratos","v-contratos"],["t-precos","v-precos"],
   ["t-config","v-config"]];
 
 /* Duas abas guardam várias telas dentro de si. Pacientes junta tudo que é
@@ -349,7 +350,7 @@ const GRUPOS = {
   "v-agenda": [["s-agEq", "v-agd-eq"], ["s-agDent", "v-agd-dent"], ["s-agTar", "v-agd-tar"]],
   "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
   "v-clinica": [["s-vendas", "v-vendas"], ["s-com", "v-com"], ["s-tab", "v-tab"],
-               ["s-orc", "v-orc"], ["s-prot", "v-prot"], ["s-est", "v-est"]],
+               ["s-orc", "v-orc"], ["s-prot", "v-prot"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
                ["s-rel", "v-rel"], ["s-pct", "v-pct"], ["s-bkp", "v-bkp"],
                ["s-imp", "v-importar"], ["s-sd", "v-sd"]],
@@ -770,7 +771,7 @@ function render() {
   if (!$("v-bkp").hidden) { carregaBkp(); renderBkp(); }
   if (emClin && !$("v-orc").hidden) { carregaOrc(); renderOrc(); }
   if (emClin && !$("v-prot").hidden) { carregaProt(); renderProt(); }
-  if (emClin && !$("v-est").hidden) { carregaEst(); renderEst(); }
+  if (!$("v-estoque").hidden) { carregaEst(); carregaRetiradas(); renderEst(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
   const emConfig = !$("v-config").hidden;
   if (emConfig && !$("v-equipe").hidden) renderEquipe();
@@ -788,7 +789,7 @@ function iniciar() {
   montaSeletores();
   ligaClinica();
   ligaVendas();
-  ligaCom(); ligaPct(); ligaCat(); carregaCat();
+  ligaCom(); ligaPct(); ligaCat(); carregaCat(); ligaEstoque();
   if ($("bkpGerar")) $("bkpGerar").onclick = () => geraBackup(false);
   if ($("bkpPlan")) $("bkpPlan").onclick = () => geraBackup(true);
   ligaExtras();
@@ -1926,6 +1927,7 @@ const ZERAR = {
   zerPc:    { col: "procedimentos", rot: "procedimentos com foto",   ids: () => estado.procs.map(x => String(x.id)) },
   zerOr:    { col: "orcamentos",  rot: "orçamentos",               ids: () => estado.orc.map(x => String(x.id)) },
   zerTp:    { col: "catalogo",    rot: "a tabela de procedimentos", ids: () => estado.cat.map(x => String(x.id)) },
+  zerEs:    { col: "estoque",     rot: "o estoque",                ids: () => estado.est.map(x => String(x.id)) },
 };
 async function apagaTudo(b) {
   const cfg = ZERAR[b.id];
@@ -5062,106 +5064,217 @@ async function carregaEst() {
   estado.estCarregado = true;
   onSnapshot(collection(db, "estoque"), snap => {
     estado.est = snap.docs.map(d => d.data()).filter(Boolean);
-    if (!$("v-est").hidden) renderEst();
+    if (!$("v-estoque").hidden) renderEst();
     if (!$("v-painel").hidden) renderPainel();
   }, () => toast("Não consegui ler o estoque"));
 }
 
 const noMinimo = x => Number(x.qtd || 0) <= Number(x.min || 0);
 
+/* ===================== estoque =====================
+   Mesma lógica da tela que a clínica já usa: lista do que tem, aviso em cima
+   quando algum produto está no nível crítico, e um histórico de retiradas que
+   registra quem tirou, quem autorizou e quando. A retirada não apaga nada,
+   ela desconta do saldo e deixa a linha no histórico. */
+
+async function carregaRetiradas() {
+  if (estado.ret2Carregado) return;
+  estado.ret2Carregado = true;
+  onSnapshot(collection(db, "retiradas"), snap => {
+    estado.ret2 = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-estoque").hidden) renderEst();
+  }, () => { estado.ret2 = []; });
+}
+
+const faltando = x => Math.max(0, (Number(x.min) || 0) - (Number(x.qtd) || 0));
+
 function renderEst() {
   const p = estado.est || [];
-  const baixos = p.filter(noMinimo);
-  $("estTiles").innerHTML =
-    tile("Produtos", p.length || "—", "itens cadastrados", "destaque") +
-    tile("No mínimo", baixos.length || "—", "precisam de reposição", "", baixos.length ? "crit" : "ok");
+  const criticos = p.filter(noMinimo);
+
+  const al = $("esAlerta");
+  if (criticos.length) {
+    al.hidden = false;
+    const falta = criticos.reduce((s2, x) => s2 + faltando(x), 0);
+    $("esAlertaTxt").innerHTML = `Há <strong>${criticos.length} produto${criticos.length > 1 ? "s" : ""} ` +
+      `com nível crítico</strong> no estoque. Confira na lista a <strong>quantidade faltante</strong> ` +
+      `para a reposição` + (falta ? `, são ${falta} unidades no total` : "") + `.`;
+  } else al.hidden = true;
+
+  $("esAbaEst").setAttribute("aria-selected", String(estado.esAba === "est"));
+  $("esAbaHist").setAttribute("aria-selected", String(estado.esAba === "hist"));
+  $("esBlocoLista").hidden = estado.esAba !== "est";
+  $("esBlocoHist").hidden = estado.esAba !== "hist";
+
+  let dl = $("listaProdutos");
+  if (dl) dl.innerHTML = p.map(x => `<option value="${esc(x.nome)}">`).join("");
+
+  if (estado.esAba === "hist") { renderHist(); return; }
 
   const t = $("tabEst");
   if (!p.length) {
     t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Estoque vazio</strong>` +
-      `Cadastre os produtos que vocês controlam de perto. Não precisa ser tudo, só o que falta e atrapalha.</div></td></tr></tbody>`;
-    $("estSub").textContent = "";
+      `Clique em Nova entrada para cadastrar um produto, ou suba o relatório do Simples Dental ` +
+      `em Configurações, Importar dados.</div></td></tr></tbody>`;
     return;
   }
   const q = normaliza($("eqBusca").value.trim());
   let itens = p.slice();
-  if ($("eqFiltro").value === "baixo") itens = itens.filter(noMinimo);
+  if (estado.esSoCriticos) itens = itens.filter(noMinimo);
   if (q) itens = itens.filter(x => normaliza(x.nome).includes(q));
-  itens.sort((a, b) => (noMinimo(b) ? 1 : 0) - (noMinimo(a) ? 1 : 0) ||
-    String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+  itens.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
 
-  $("estSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${p.length.toLocaleString("pt-BR")} produtos`;
-  t.innerHTML = `<thead><tr><th>Produto</th><th>Unidade</th><th>Quantidade</th><th>Mínimo</th>` +
-    `<th>Movimentar</th>${estado.admin ? "<th></th>" : ""}</tr></thead><tbody>` +
-    itens.map(x => `<tr><td><strong>${esc(x.nome)}</strong></td><td>${esc(x.unidade) || "—"}</td>` +
-      `<td class="${noMinimo(x) ? "crit" : ""}">${Number(x.qtd || 0).toLocaleString("pt-BR")}</td>` +
-      `<td>${Number(x.min || 0).toLocaleString("pt-BR")}</td>` +
-      `<td><button class="btn-icone" data-estmov="${esc(x.id)}" data-passo="-1">Saiu 1</button> ` +
-      `<button class="btn-icone" data-estmov="${esc(x.id)}" data-passo="1">Entrou 1</button></td>` +
-      (estado.admin ? `<td><button class="btn-icone" data-estdel="${esc(x.id)}">Remover</button></td>` : "") +
-      `</tr>`).join("") + "</tbody>";
+  t.innerHTML = `<thead><tr><th>Produto</th><th class="n">Em estoque</th>` +
+    `<th class="n">Mínimo</th><th class="n">Falta</th><th></th>${estado.admin ? "<th></th>" : ""}</tr></thead><tbody>` +
+    itens.map(x => {
+      const zero = (Number(x.qtd) || 0) <= 0;
+      const f = faltando(x);
+      return `<tr${noMinimo(x) ? ' class="critico"' : ""}><td><strong>${esc(x.nome)}</strong>` +
+        (x.unidade ? ` <span class="sub">${esc(x.unidade)}</span>` : "") + `</td>` +
+        `<td class="n ${zero ? "crit" : ""}">${Number(x.qtd || 0).toLocaleString("pt-BR")}</td>` +
+        `<td class="n">${Number(x.min || 0).toLocaleString("pt-BR")}</td>` +
+        `<td class="n ${f ? "crit" : ""}">${f || "—"}</td>` +
+        `<td class="acoes">${zero
+          ? `<span class="est-link off">Fazer retirada</span>`
+          : `<button class="est-link" data-esret="${esc(x.id)}">Fazer retirada</button>`}</td>` +
+        (estado.admin ? `<td class="acoes"><button class="btn-icone" data-estdel="${esc(x.id)}">Remover</button></td>` : "") +
+        `</tr>`;
+    }).join("") + "</tbody>";
+}
+
+function renderHist() {
+  const t = $("tabHist");
+  let l = (estado.ret2 || []).slice().sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+  const q = normaliza($("ehBusca")?.value.trim() || "");
+  if (q) l = l.filter(x => normaliza(x.produto).includes(q) || normaliza(x.porNome || "").includes(q));
+  if (!l.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhuma retirada registrada</strong>` +
+      `Toda vez que alguém usar Fazer retirada na aba Em estoque, a linha aparece aqui com ` +
+      `quem tirou, quem autorizou e a data.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Produto</th><th class="n">Quantidade retirada</th>` +
+    `<th>Retirado por</th><th>Autorizado por</th><th>Data</th></tr></thead><tbody>` +
+    l.slice(0, 400).map(x => `<tr><td><strong>${esc(x.produto)}</strong></td>` +
+      `<td class="n">${Number(x.qtd || 0).toLocaleString("pt-BR")}</td>` +
+      `<td>${esc(x.porNome) || esc(x.por)}</td><td>${esc(x.autorizadoPor) || "—"}</td>` +
+      `<td style="white-space:nowrap">${dataBr(x.data)}</td></tr>`).join("") +
+    (l.length > 400 ? `<tr><td colspan="5"><span class="sub">Mostrando as 400 mais recentes de ${l.length}.</span></td></tr>` : "") +
+    `</tbody>`;
+}
+
+function abreRetirada(id) {
+  const x = (estado.est || []).find(a => a.id === id);
+  const pop = $("esPop");
+  if (!x) { pop.hidden = true; return; }
+  pop.hidden = false;
+  pop.innerHTML =
+    `<div class="ag-pop-topo" style="background:#2E86C8"><div><h3>${esc(x.nome)}</h3>` +
+    `<p>Em estoque: ${Number(x.qtd || 0)}${x.unidade ? " " + esc(x.unidade) : ""}</p></div>` +
+    `<button class="ag-x" id="erFechar" aria-label="Fechar">✕</button></div>` +
+    `<div class="ag-pop-corpo">` +
+    `<div class="campo"><label for="erQtd">Quantidade retirada</label>` +
+    `<input id="erQtd" inputmode="numeric" value="1"></div>` +
+    `<div class="campo"><label for="erAut">Autorizado por</label>` +
+    `<input id="erAut" list="listaEquipe" placeholder="quem autorizou" autocomplete="off"></div>` +
+    `<p class="sub">Vai ficar registrado que foi ${esc(estado.nome || estado.email)} quem retirou, ` +
+    `com a data de hoje. Retirada não se apaga.</p>` +
+    `<button class="btn" id="erOk">Confirmar retirada</button></div>`;
+  $("erFechar").onclick = () => { pop.hidden = true; };
+  $("erOk").onclick = async () => {
+    const n = Math.max(1, Math.round(Number(String($("erQtd").value).replace(/\D/g, "")) || 0));
+    if (n > (Number(x.qtd) || 0)) { toast("Não tem essa quantidade em estoque"); return; }
+    const rid = novoId("rt");
+    try {
+      const lote = writeBatch(db);
+      lote.set(doc(db, "retiradas", rid), { id: rid, produtoId: x.id, produto: x.nome,
+        qtd: n, data: hojeIso(), por: estado.email, porNome: estado.nome || estado.email,
+        autorizadoPor: $("erAut").value.trim(), em: new Date().toISOString() });
+      lote.update(doc(db, "estoque", x.id), { qtd: (Number(x.qtd) || 0) - n, ...assina() });
+      await lote.commit();
+      await registra("Retirada de estoque", x.nome, n + " unidade" + (n > 1 ? "s" : ""));
+      pop.hidden = true;
+      toast("Retirada registrada");
+    } catch (e) { toast("Não consegui registrar: " + e.message); }
+  };
 }
 
 async function salvaEst() {
   const nome = $("esNome").value.trim();
-  if (!nome) { $("esAviso").textContent = "Falta o nome do produto."; return; }
-  const id = novoId("est");
-  const reg = {
-    id, nome, unidade: $("esUni").value.trim(),
-    qtd: parseInt($("esQtd").value, 10) || 0, min: parseInt($("esMin").value, 10) || 0,
-    ...assina()
-  };
+  if (!nome) { $("esAviso").textContent = "Escreva o nome do produto."; return; }
+  const entrou = Math.round(Number(String($("esQtd").value).replace(/\D/g, "")) || 0);
+  const min = Math.round(Number(String($("esMin").value).replace(/\D/g, "")) || 0);
+  const antigo = (estado.est || []).find(x => normaliza(x.nome) === normaliza(nome));
+  const id = antigo ? antigo.id : novoId("es");
   try {
-    await setDoc(doc(db, "estoque", id), reg);
-    ["esNome", "esUni", "esQtd", "esMin"].forEach(x => $(x).value = "");
-    $("esAviso").textContent = nome + " cadastrado.";
-    toast("Produto cadastrado");
-  } catch (e) { $("esAviso").textContent = "Não consegui gravar. Confira as regras do banco."; }
+    await setDoc(doc(db, "estoque", id), { id, nome,
+      unidade: $("esUni").value.trim() || (antigo?.unidade || ""),
+      qtd: (antigo ? Number(antigo.qtd) || 0 : 0) + entrou,
+      min: min || (antigo ? Number(antigo.min) || 0 : 1), ...assina() });
+    await registra(antigo ? "Entrada no estoque" : "Produto cadastrado no estoque", nome,
+      entrou ? "+" + entrou : "");
+    ["esNome","esUni","esQtd","esMin"].forEach(i => { if ($(i)) $(i).value = ""; });
+    $("esAviso").textContent = antigo ? "Entrada registrada em " + nome + "." : "Produto cadastrado.";
+  } catch (e) { $("esAviso").textContent = "Não consegui guardar: " + e.message; }
 }
 
-/* ---------- listas auxiliares e eventos ---------- */
-function preencheProfs() {
-  const nomes = new Set((estado.profs || []).map(p => p.nome || p).filter(Boolean));
-  (estado.orc || []).forEach(x => x.prof && nomes.add(x.prof));
-  (estado.prot || []).forEach(x => x.prof && nomes.add(x.prof));
-  const lista = [...nomes].sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
-  const dl = $("listaProfs");
-  if (dl) dl.innerHTML = lista.map(n => `<option value="${esc(n)}">`).join("");
-  ["oqProf", "vdProf"].forEach(id => {
-    const sel = $(id);
-    if (!sel) return;
-    const atual = sel.value;
-    sel.innerHTML = `<option value="">Todos</option>` +
-      lista.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
-    sel.value = atual;
-  });
+function exportaEstoque() {
+  const l = (estado.est || []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+  if (!l.length) { toast("Nada para exportar"); return; }
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(l.map(x => ({
+    "Produto": x.nome, "Nível crítico": noMinimo(x) ? "Sim" : "Não",
+    "Em estoque": Number(x.qtd) || 0, "Quantidade mínima": Number(x.min) || 0,
+    "Falta": faltando(x), "Unidade": x.unidade || "",
+  }))), "Estoque");
+  const ret = (estado.ret2 || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  if (ret.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ret.map(x => ({
+    "Produto": x.produto, "Quantidade retirada": x.qtd,
+    "Retirado por": x.porNome || x.por, "Autorizado por": x.autorizadoPor || "",
+    "Data": dataBr(x.data),
+  }))), "Histórico de retiradas");
+  XLSX.writeFile(wb, `estoque-altamed-${hojeIso()}.xlsx`);
+  toast("Planilha baixada");
 }
-function preencheLabs() {
-  const labs = [...new Set((estado.prot || []).map(x => x.lab).filter(Boolean))]
-    .sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
-  const dl = $("listaLabs");
-  if (dl) dl.innerHTML = labs.map(n => `<option value="${esc(n)}">`).join("");
-  const sel = $("pqLab");
-  if (sel) {
-    const atual = sel.value;
-    sel.innerHTML = `<option value="">Todos</option>` +
-      labs.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
-    sel.value = atual;
-  }
+
+function ligaEstoque() {
+  $("v-estoque").addEventListener("click", async ev => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    const r = b.getAttribute("data-esret");
+    if (r) { abreRetirada(r); return; }
+    const d = b.getAttribute("data-estdel");
+    if (d) {
+      if (!estado.admin) { toast("Só quem tem senha de gestão remove"); return; }
+      await deleteDoc(doc(db, "estoque", d));
+      await registra("Produto do estoque removido", d, "");
+      toast("Produto removido");
+    }
+  });
+  if ($("esNova")) $("esNova").onclick = () => {
+    const b = $("esBlocoNovo"); b.hidden = !b.hidden;
+    if (!b.hidden) $("esNome").focus();
+  };
+  if ($("esSalvar")) $("esSalvar").onclick = salvaEst;
+  if ($("esExportar")) $("esExportar").onclick = exportaEstoque;
+  if ($("esVer")) $("esVer").onclick = () => {
+    estado.esSoCriticos = !estado.esSoCriticos;
+    $("esVer").textContent = estado.esSoCriticos ? "Ver todos" : "Visualizar";
+    estado.esAba = "est"; renderEst();
+  };
+  if ($("esAbaEst")) $("esAbaEst").onclick = () => { estado.esAba = "est"; renderEst(); };
+  if ($("esAbaHist")) $("esAbaHist").onclick = () => { estado.esAba = "hist"; carregaRetiradas(); renderEst(); };
+  ["eqBusca", "ehBusca"].forEach(id => { const e = $(id); if (e) e.oninput = renderEst; });
 }
 
 function ligaClinica() {
   $("ocSalvar").onclick = salvaOrc;
   $("ptSalvar").onclick = salvaProt;
-  $("esSalvar").onclick = salvaEst;
   ["oqBusca", "oqSit", "oqProf", "oqDias"].forEach(id => {
     const e = $(id); if (e) e.oninput = e.onchange = renderOrc;
   });
   ["pqBusca", "pqSit", "pqLab"].forEach(id => {
     const e = $(id); if (e) e.oninput = e.onchange = renderProt;
-  });
-  ["eqBusca", "eqFiltro"].forEach(id => {
-    const e = $(id); if (e) e.oninput = e.onchange = renderEst;
   });
 
   $("v-clinica").addEventListener("change", async ev => {
@@ -5174,17 +5287,8 @@ function ligaClinica() {
   $("v-clinica").addEventListener("click", async ev => {
     const b = ev.target.closest("button");
     if (!b) return;
-    const mov = b.getAttribute("data-estmov");
-    if (mov) {
-      const item = (estado.est || []).find(x => x.id === mov);
-      if (!item) return;
-      const nova = Math.max(0, Number(item.qtd || 0) + Number(b.getAttribute("data-passo")));
-      await updateDoc(doc(db, "estoque", mov), { qtd: nova, ...assina() });
-      return;
-    }
     const alvo = [["data-orcdel", "orcamentos", "Orçamento"],
-                  ["data-protdel", "proteses", "Peça de prótese"],
-                  ["data-estdel", "estoque", "Produto do estoque"]]
+                  ["data-protdel", "proteses", "Peça de prótese"]]
       .map(([at, col, rot]) => [b.getAttribute(at), col, rot]).find(([id]) => id);
     if (!alvo) return;
     const [id, col, rot] = alvo;
@@ -7049,6 +7153,71 @@ $("impTpArq") && ($("impTpArq").onchange = async () => {
         `Sem piso, o sistema não consegue avisar quando alguém furar a tabela.</p>` : "") +
       `<button class="btn-primario" id="impTpOk">Gravar ${lista.length} procedimentos</button>`;
     $("impTpOk").onclick = () => gravaCatalogo(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+
+/* importação do relatório de estoque do Simples Dental */
+function extraiEstoque(wb) {
+  const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+  if (!linhas.length) return [];
+  const a = linhas[0];
+  const col = nomes => Object.keys(a).find(k => nomes.includes(normaliza(k)));
+  const cNome = col(["produto", "nome", "item", "descricao"]);
+  if (!cNome) return [];
+  const cQtd = col(["em estoque", "quantidade", "qtd", "saldo", "estoque"]);
+  const cMin = col(["quantidade minima", "minimo", "min", "estoque minimo"]);
+  const cUni = col(["unidade", "un"]);
+  const num = v => Math.round(Number(String(v ?? "").replace(/[^\d-]/g, "")) || 0);
+  const out = [];
+  for (const l of linhas) {
+    const nome = String(l[cNome] || "").trim();
+    if (!nome) continue;
+    out.push({ id: "es-" + slug(nome).slice(0, 48), nome,
+      unidade: cUni ? String(l[cUni] || "").trim() : "",
+      qtd: cQtd ? num(l[cQtd]) : 0, min: cMin ? num(l[cMin]) : 1 });
+  }
+  return out;
+}
+
+async function gravaEstoque(lista) {
+  const b = $("impEsOk");
+  b.disabled = true;
+  try {
+    for (let i = 0; i < lista.length; i += 300) {
+      const lote = writeBatch(db);
+      lista.slice(i, i + 300).forEach(x => lote.set(doc(db, "estoque", x.id), { ...x, ...assina() }));
+      await lote.commit();
+      b.textContent = `Gravando... ${Math.min(i + 300, lista.length)} de ${lista.length}`;
+    }
+    await registra("Estoque importado", "", lista.length + " produtos");
+    b.textContent = "Pronto, " + lista.length + " produtos no estoque";
+    toast("Estoque importado");
+  } catch (e) { b.disabled = false; toast("Não consegui gravar: " + e.message); }
+}
+
+$("impEsArq") && ($("impEsArq").onchange = async () => {
+  const alvo = $("impEsPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const lista = extraiEstoque(await lerArquivo($("impEsArq")));
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava pelo menos uma coluna PRODUTO.</p>`;
+      return;
+    }
+    const criticos = lista.filter(x => (x.qtd || 0) <= (x.min || 0));
+    const zerados = lista.filter(x => !x.qtd);
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Situação</th><th class="n">Produtos</th></tr></thead><tbody>` +
+      `<tr><td class="nome-prof">No nível crítico</td><td class="n">${criticos.length}</td></tr>` +
+      `<tr><td class="nome-prof">Zerados</td><td class="n">${zerados.length}</td></tr>` +
+      `<tr><td class="nome-prof">Total</td><td class="n">${lista.length}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">Reimportar atualiza o saldo dos mesmos produtos ` +
+      `em vez de duplicar, mas sobrescreve a quantidade pela da planilha.</p>` +
+      `<button class="btn-primario" id="impEsOk">Gravar ${lista.length} produtos</button>`;
+    $("impEsOk").onclick = () => gravaEstoque(lista);
   } catch (e) {
     alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
   }

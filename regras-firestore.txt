@@ -165,6 +165,14 @@ service cloud.firestore {
        so a gestao apaga, e a baixa fica registrada na auditoria. */
     /* catalogo: a tabela de precos da clinica. Todo mundo le, so a gestao mexe,
        porque e ela que define o piso que o dentista nao pode furar. */
+    /* retiradas: registro de quem tirou o que do estoque. Entra e fica,
+       porque e justamente isso que permite conferir depois. */
+    match /retiradas/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create: if equipe() || fundadora();
+      allow update, delete: if gestao() || fundadora();
+    }
+
     match /catalogo/{doc} {
       allow read: if equipe() || fundadora();
       allow create, update, delete: if gestao() || fundadora();
