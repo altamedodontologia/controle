@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612140944">
+<link rel="stylesheet" href="styles.css?v=202612140948">
 </head>
 <body>
 
@@ -213,22 +213,33 @@
 
       <section id="v-agd-dent" hidden>
         <div class="secao-tit">
-          <h2>Agenda dos dentistas</h2>
-          <p>Espelho da agenda de atendimento do Simples Dental, só para consultar. Marcação continua sendo feita lá, para não existirem dois horários diferentes para o mesmo paciente.</p>
+          <h2>Agenda de atendimento</h2>
+          <p>A grade da clínica, por profissional e por cadeira. Clique num horário vago para marcar, ou num atendimento para abrir, mudar a situação e falar com o paciente.</p>
         </div>
+
+        <div class="ag-barra">
+          <div class="campo"><label for="agProf">Profissional</label><select id="agProf"></select></div>
+          <div class="campo"><label for="agCadeira">Cadeira</label><select id="agCadeira"></select></div>
+          <div class="campo"><label for="agData">Data</label><input id="agData" type="date"></div>
+          <div class="campo"><label for="agVisao">Visão</label>
+            <select id="agVisao"><option value="semana">Semana</option><option value="dia">Dia</option></select></div>
+          <div class="ag-nav">
+            <button class="btn-icone" id="agHoje">Hoje</button>
+            <button class="btn-icone" id="agAnt" aria-label="Período anterior">‹</button>
+            <button class="btn-icone" id="agProx" aria-label="Próximo período">›</button>
+            <span class="ag-periodo" id="agPeriodo"></span>
+          </div>
+        </div>
+
         <div class="tiles" id="agdTiles"></div>
         <div class="bloco">
-          <div class="bloco-topo"><h3>Atendimentos</h3><span class="sub" id="agdSub"></span></div>
-          <div class="bloco-corpo">
-            <div class="linha-form">
-              <div class="campo"><label for="adData">Dia</label><input id="adData" type="date"></div>
-              <div class="campo"><label for="adProf">Profissional</label><select id="adProf"></select></div>
-              <div class="campo"><label for="adBusca">Buscar paciente</label>
-                <input id="adBusca" placeholder="nome do paciente" autocomplete="off"></div>
-            </div>
+          <div class="bloco-topo"><h3>Grade</h3><span class="sub" id="agdSub"></span></div>
+          <div class="bloco-corpo ag-corpo">
+            <div class="ag-grade" id="agGrade"></div>
           </div>
-          <div class="rolagem"><table id="tabAgd"></table></div>
         </div>
+
+        <div class="ag-pop" id="agPop" hidden role="dialog" aria-modal="true" aria-label="Atendimento"></div>
       </section>
 
       <section id="v-agd-tar" hidden>
@@ -1417,6 +1428,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612140944"></script>
+<script type="module" src="app.js?v=202612140948"></script>
 </body>
 </html>

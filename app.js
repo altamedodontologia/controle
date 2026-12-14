@@ -702,6 +702,7 @@ function iniciar() {
   montaSeletores();
   ligaClinica();
   ligaExtras();
+  ligaAgenda();
   setTimeout(leHash, 600);
   try {
     const salva = localStorage.getItem("altamed.aba");
@@ -4910,7 +4911,43 @@ async function salvaTarefa() {
   } catch (e) { $("trAviso").textContent = "Não consegui gravar. Confira as regras do banco."; }
 }
 
-/* ---------- agenda dos dentistas, espelho ---------- */
+/* ---------- agenda de atendimento ----------
+   A grade da clínica. Cada atendimento é um documento em agendaClinica,
+   com dia, hora, duração, paciente, profissional, cadeira e situação.
+   A cor do bloco vem do rótulo da consulta, não da situação, porque é
+   assim que a recepção lê a grade de longe: o rótulo diz o que é. */
+
+const AG_INI = 7, AG_FIM = 20, AG_PASSO = 15;       /* das 7h às 20h, de 15 em 15 */
+const AG_ALT = 15;                                   /* altura de cada 15 minutos */
+
+const SIT_AG = {
+  agendada:      ["Agendada", ""],
+  confirmada:    ["Confirmada", "ok"],
+  aguardando:    ["Paciente aguardando", "warn"],
+  atendimento:   ["Em atendimento", "warn"],
+  finalizada:    ["Finalizada", "ok"],
+  falta:         ["Falta", "crit"],
+  cancPaciente:  ["Cancelada pelo paciente", "crit"],
+  cancProf:      ["Cancelada pelo profissional", "crit"],
+};
+const AG_CORES = ["#5BAEE8","#8E6BD1","#4FB783","#F0A33C","#E3736B","#4C6EF5","#20B2AA","#B0BAC5"];
+
+let agSel = null;        /* id do atendimento aberto no cartão */
+let agBase = hojeIso();  /* dia de referência da visão */
+
+const hhmm = m => String(Math.floor(m / 60)).padStart(2, "0") + "h" + String(m % 60).padStart(2, "0");
+const minDe = h => { const [a, b] = String(h || "0:0").split(":"); return (+a || 0) * 60 + (+b || 0); };
+const DIAS_CURTO = ["Dom.","Seg.","Ter.","Qua.","Qui.","Sex.","Sáb."];
+
+function semanaDe(iso) {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));     /* volta para segunda */
+  return Array.from({ length: 7 }, (_, i) => {
+    const x = new Date(d); x.setDate(d.getDate() + i);
+    return x.toISOString().slice(0, 10);
+  });
+}
+
 async function carregaAgd() {
   if (estado.agdCarregado) return;
   estado.agdCarregado = true;
@@ -4922,52 +4959,264 @@ async function carregaAgd() {
 }
 
 function preencheProfAgd() {
-  const nomes = [...new Set((estado.agd || []).map(x => x.prof).filter(Boolean))]
-    .sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
-  const sel = $("adProf");
-  if (!sel) return;
-  const atual = sel.value;
-  sel.innerHTML = `<option value="">Todos</option>` +
-    nomes.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
-  sel.value = atual;
+  const nomes = new Set((estado.profs || []).map(p => p.nome || p).filter(Boolean));
+  (estado.agd || []).forEach(x => x.prof && nomes.add(x.prof));
+  const lista = [...nomes].sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
+  const sel = $("agProf");
+  if (sel) { const at = sel.value;
+    sel.innerHTML = `<option value="">Todos os profissionais</option>` +
+      lista.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    sel.value = at; }
+  const cad = [...new Set((estado.agd || []).map(x => x.cadeira).filter(Boolean))].sort();
+  const sc = $("agCadeira");
+  if (sc) { const at = sc.value;
+    sc.innerHTML = `<option value="">Todas as cadeiras</option>` +
+      cad.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    sc.value = at; }
+}
+
+function agFiltrados() {
+  const fp = $("agProf")?.value || "", fc = $("agCadeira")?.value || "";
+  return (estado.agd || []).filter(x =>
+    (!fp || x.prof === fp) && (!fc || x.cadeira === fc));
+}
+
+/* coloca lado a lado os atendimentos que se sobrepõem no mesmo horário */
+function distribui(itens) {
+  const ord = itens.slice().sort((a, b) => minDe(a.hora) - minDe(b.hora));
+  const col = [];
+  ord.forEach(x => {
+    x._ini = minDe(x.hora);
+    x._fim = x._ini + (parseInt(x.duracao, 10) || 30);
+    let i = 0;
+    while (col[i] && col[i] > x._ini) i++;
+    col[i] = x._fim; x._col = i;
+  });
+  const total = Math.max(1, col.length);
+  ord.forEach(x => { x._de = total; });
+  return ord;
+}
+
+function blocoAtendimento(x) {
+  const topo = ((x._ini - AG_INI * 60) / AG_PASSO) * AG_ALT;
+  const alt = Math.max(AG_ALT * 1.6, ((x._fim - x._ini) / AG_PASSO) * AG_ALT - 2);
+  const larg = 100 / x._de, esq = x._col * larg;
+  const cor = x.cor || AG_CORES[0];
+  const risco = /^canc/.test(x.situacao || "") || x.situacao === "falta";
+  return `<button class="ag-bloco${risco ? " riscado" : ""}" data-ag="${esc(x.id)}" ` +
+    `style="top:${topo}px;height:${alt}px;left:${esq}%;width:calc(${larg}% - 3px);background:${cor}" ` +
+    `aria-label="${esc(x.nome)}, ${hhmm(x._ini)} às ${hhmm(x._fim)}, ${SIT_AG[x.situacao]?.[0] || "agendada"}">` +
+    `<span class="ag-hora">${hhmm(x._ini)} - ${hhmm(x._fim)}</span>` +
+    `<span class="ag-nome">${esc(x.nome)}</span></button>`;
+}
+
+function colunaAgd(titulo, sub, itens, chaveVaga) {
+  const linhas = ((AG_FIM - AG_INI) * 60) / AG_PASSO;
+  return `<div class="ag-col">` +
+    `<div class="ag-cabe"><strong>${esc(titulo)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</div>` +
+    `<div class="ag-pista" data-vaga="${esc(chaveVaga)}" style="height:${linhas * AG_ALT}px">` +
+    Array.from({ length: linhas }, (_, i) =>
+      `<div class="ag-slot${(i % 4 === 0) ? " cheia" : ""}" style="top:${i * AG_ALT}px" ` +
+      `data-min="${AG_INI * 60 + i * AG_PASSO}"></div>`).join("") +
+    distribui(itens).map(blocoAtendimento).join("") +
+    `</div></div>`;
 }
 
 function renderAgd() {
-  const todos = estado.agd || [];
-  const dia = $("adData").value || hojeIso();
-  if (!$("adData").value) $("adData").value = dia;
-  const doDia = todos.filter(x => x.data === dia);
-  const compareceu = doDia.filter(x => x.situacao === "compareceu").length;
-  const faltou = doDia.filter(x => x.situacao === "faltou").length;
+  const visao = $("agVisao")?.value || "semana";
+  if ($("agData") && !$("agData").value) $("agData").value = agBase;
+  const todos = agFiltrados();
+  const dias = visao === "semana" ? semanaDe(agBase) : [agBase];
+
+  const doPeriodo = todos.filter(x => dias.includes(x.data));
+  const fin = doPeriodo.filter(x => x.situacao === "finalizada").length;
+  const faltou = doPeriodo.filter(x => x.situacao === "falta").length;
+  const canc = doPeriodo.filter(x => /^canc/.test(x.situacao || "")).length;
   $("agdTiles").innerHTML =
-    tile("Agendados no dia", doDia.length || "—", dataBr(dia), "destaque") +
-    tile("Compareceram", compareceu || "—", "", "", compareceu ? "ok" : "") +
-    tile("Faltaram", faltou || "—", "", "", faltou ? "crit" : "");
+    tile("Atendimentos", doPeriodo.length || "—", visao === "semana" ? "na semana" : "no dia", "destaque") +
+    tile("Finalizados", fin || "—", "", "", fin ? "ok" : "") +
+    tile("Faltas", faltou || "—", "", "", faltou ? "crit" : "") +
+    tile("Cancelados", canc || "—", "", "", canc ? "warn" : "");
 
-  const t = $("tabAgd");
-  if (!todos.length) {
-    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Espelho ainda vazio</strong>` +
-      `Esta tela mostra a agenda de atendimento do Simples Dental. Ela se enche sozinha quando a sincronização diária estiver ligada com o token oficial de integração.</div></td></tr></tbody>`;
-    $("agdSub").textContent = "";
-    return;
-  }
-  const fp = $("adProf").value, q = normaliza($("adBusca").value.trim());
-  let itens = doDia.slice();
-  if (fp) itens = itens.filter(x => x.prof === fp);
-  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q));
-  itens.sort((a, b) => String(a.hora || "").localeCompare(String(b.hora || "")));
+  const p1 = new Date(dias[0] + "T12:00:00"), p2 = new Date(dias[dias.length - 1] + "T12:00:00");
+  $("agPeriodo").textContent = visao === "semana"
+    ? `${p1.getDate()} a ${p2.getDate()} de ${p2.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}`
+    : p1.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+  $("agdSub").textContent = `${doPeriodo.length} atendimento${doPeriodo.length === 1 ? "" : "s"}`;
 
-  $("agdSub").textContent = `${itens.length.toLocaleString("pt-BR")} atendimentos em ${dataBr(dia)}`;
-  if (!itens.length) {
-    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada nesse dia</strong>Escolha outra data ou tire o filtro de profissional.</div></td></tr></tbody>`;
-    return;
+  const linhas = ((AG_FIM - AG_INI) * 60) / AG_PASSO;
+  const horas = `<div class="ag-horas" style="height:${linhas * AG_ALT}px">` +
+    Array.from({ length: AG_FIM - AG_INI }, (_, i) =>
+      `<span style="top:${i * 4 * AG_ALT}px">${String(AG_INI + i).padStart(2, "0")}h00</span>`).join("") +
+    `</div>`;
+
+  let cols;
+  if (visao === "semana") {
+    cols = dias.map(d => {
+      const dt = new Date(d + "T12:00:00");
+      return colunaAgd(DIAS_CURTO[dt.getDay()], dt.getDate() + "/" + String(dt.getMonth() + 1).padStart(2, "0"),
+        todos.filter(x => x.data === d), d);
+    }).join("");
+  } else {
+    const profs = [...new Set(todos.filter(x => x.data === agBase).map(x => x.prof || "Sem profissional"))].sort();
+    const lista = profs.length ? profs : ["Sem profissional"];
+    cols = lista.map(pr => colunaAgd(pr, "", 
+      todos.filter(x => x.data === agBase && (x.prof || "Sem profissional") === pr), agBase + "|" + pr)).join("");
   }
-  const SIT_AGD = { agendado: ["Agendado", ""], confirmado: ["Confirmado", "ok"],
-    compareceu: ["Compareceu", "ok"], faltou: ["Faltou", "crit"], cancelado: ["Cancelado", "warn"] };
-  t.innerHTML = `<thead><tr><th>Hora</th><th>Paciente</th><th>Profissional</th><th>Cadeira</th><th>Procedimento</th><th>Situação</th></tr></thead><tbody>` +
-    itens.map(x => `<tr><td><strong>${esc(x.hora) || "—"}</strong></td><td>${esc(x.nome)}</td>` +
-      `<td>${esc(x.prof) || "—"}</td><td>${esc(x.cadeira) || "—"}</td><td>${esc(x.proc) || "—"}</td>` +
-      `<td>${selo(SIT_AGD, x.situacao || "agendado")}</td></tr>`).join("") + "</tbody>";
+  $("agGrade").innerHTML =
+    `<div class="ag-lado"><div class="ag-lado-topo"></div>${horas}</div>` +
+    `<div class="ag-cols">${cols}</div>`;
+}
+
+/* ---------- cartão do atendimento ---------- */
+function abreCartaoAg(id) {
+  const x = (estado.agd || []).find(a => a.id === id);
+  const pop = $("agPop");
+  if (!x) { pop.hidden = true; return; }
+  agSel = id;
+  const cor = x.cor || AG_CORES[0];
+  const zap = soDigitos(x.telefone);
+  const dt = new Date(x.data + "T12:00:00");
+  pop.hidden = false;
+  pop.innerHTML =
+    `<div class="ag-pop-topo" style="background:${cor}">` +
+    `<div><h3>${esc(x.nome)}</h3>` +
+    (x.telefone ? `<p>${esc(x.telefone)}</p>` : "") +
+    `<p>${dt.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "short" })} · ` +
+    `${hhmm(minDe(x.hora))} - ${hhmm(minDe(x.hora) + (parseInt(x.duracao, 10) || 30))}</p></div>` +
+    `<button class="ag-x" id="agFechar" aria-label="Fechar">✕</button></div>` +
+    `<div class="ag-pop-corpo">` +
+    `<div class="campo"><label for="agSit">Situação</label><select id="agSit">` +
+    Object.entries(SIT_AG).map(([k, v]) =>
+      `<option value="${k}"${(x.situacao || "agendada") === k ? " selected" : ""}>${v[0]}</option>`).join("") +
+    `</select></div>` +
+    (zap ? `<a class="btn-zap" href="https://wa.me/55${zap.replace(/^55/, "")}" target="_blank" rel="noopener">` +
+      `Conversar por WhatsApp</a>` : `<p class="sub">Sem telefone no cadastro.</p>`) +
+    `<p class="sub">${esc(x.prof) || "Sem profissional"}${x.cadeira ? " · " + esc(x.cadeira) : ""}</p>` +
+    `<div class="campo"><label for="agRotulo">Rótulo da consulta</label>` +
+    `<input id="agRotulo" value="${esc(x.rotulo || "").replace(/"/g, "&quot;")}" placeholder="avaliação, faceta, retorno..."></div>` +
+    `<div class="ag-cores" role="group" aria-label="Cor do rótulo">` +
+    AG_CORES.map(c => `<button class="ag-cor${c === cor ? " ativo" : ""}" data-cor="${c}" ` +
+      `style="background:${c}" aria-label="Cor ${c}"></button>`).join("") + `</div>` +
+    `<div class="linha-form" style="margin-top:10px">` +
+    `<button class="btn" id="agSalvar">Salvar</button>` +
+    `<a class="btn-icone" href="#p-${encodeURIComponent(chaveDe(x.cpf, x.nome))}" data-abrepessoa="${esc(chaveDe(x.cpf, x.nome))}">Abrir ficha</a>` +
+    ((estado.admin || estado.dono) ? `<button class="btn-icone" id="agApagar" style="margin-left:auto">Apagar</button>` : "") +
+    `</div></div>`;
+
+  $("agFechar").onclick = () => { pop.hidden = true; agSel = null; };
+  pop.querySelectorAll("[data-cor]").forEach(b => b.onclick = () => {
+    pop.querySelectorAll("[data-cor]").forEach(y => y.classList.toggle("ativo", y === b));
+  });
+  $("agSalvar").onclick = async () => {
+    const corNova = pop.querySelector(".ag-cor.ativo")?.getAttribute("data-cor") || cor;
+    await updateDoc(doc(db, "agendaClinica", id), {
+      situacao: $("agSit").value, rotulo: $("agRotulo").value.trim(), cor: corNova, ...assina() });
+    await registra("Atendimento alterado", id, x.nome + " · " + (SIT_AG[$("agSit").value]?.[0] || ""));
+    toast("Atendimento atualizado");
+    pop.hidden = true; agSel = null;
+  };
+  if ($("agApagar")) $("agApagar").onclick = async () => {
+    const b = $("agApagar");
+    if (b.dataset.confirmar !== "1") { b.dataset.confirmar = "1"; b.textContent = "Confirmar";
+      b.classList.add("perigo"); return; }
+    await deleteDoc(doc(db, "agendaClinica", id));
+    await registra("Atendimento apagado", id, x.nome);
+    toast("Atendimento apagado"); pop.hidden = true; agSel = null;
+  };
+}
+
+/* ---------- marcar num horário vago ----------
+   Abre o mesmo cartão em modo de cadastro, em vez de uma caixa do
+   navegador, para a recepção preencher sem sair da grade. */
+function abreNovoAg(dia, prof, min) {
+  const pop = $("agPop");
+  pop.hidden = false;
+  const fim = min + 30;
+  pop.innerHTML =
+    `<div class="ag-pop-topo" style="background:${AG_CORES[0]}">` +
+    `<div><h3>Novo atendimento</h3>` +
+    `<p>${dataBr(dia)} · ${hhmm(min)} - ${hhmm(fim)}</p></div>` +
+    `<button class="ag-x" id="agFechar" aria-label="Fechar">✕</button></div>` +
+    `<div class="ag-pop-corpo">` +
+    `<div class="campo"><label for="agNome">Paciente</label>` +
+    `<input id="agNome" list="listaPacientes" placeholder="nome do paciente" autocomplete="off"></div>` +
+    `<div class="campo"><label for="agTel">Telefone</label><input id="agTel" placeholder="com DDD" autocomplete="off"></div>` +
+    `<div class="linha-form">` +
+    `<div class="campo"><label for="agDur">Duração</label>` +
+    `<select id="agDur"><option value="15">15 min</option><option value="30" selected>30 min</option>` +
+    `<option value="45">45 min</option><option value="60">1 hora</option><option value="90">1h30</option>` +
+    `<option value="120">2 horas</option></select></div>` +
+    `<div class="campo"><label for="agProfNovo">Profissional</label>` +
+    `<input id="agProfNovo" list="listaProfs" value="${esc(prof && prof !== "undefined" ? prof : ($("agProf")?.value || ""))}" autocomplete="off"></div>` +
+    `</div>` +
+    `<div class="campo"><label for="agRotuloNovo">Rótulo da consulta</label>` +
+    `<input id="agRotuloNovo" placeholder="avaliação, faceta, retorno..." autocomplete="off"></div>` +
+    `<div class="ag-cores" role="group" aria-label="Cor do rótulo">` +
+    AG_CORES.map((c, i) => `<button class="ag-cor${i === 0 ? " ativo" : ""}" data-cor="${c}" ` +
+      `style="background:${c}" aria-label="Cor ${i + 1}"></button>`).join("") + `</div>` +
+    `<p class="sub" id="agAviso"></p>` +
+    `<button class="btn" id="agCriar">Marcar atendimento</button></div>`;
+
+  /* lista de quem o sistema já conhece, para preencher telefone sozinho */
+  let dl = $("listaPacientes");
+  if (!dl) { dl = document.createElement("datalist"); dl.id = "listaPacientes"; document.body.appendChild(dl); }
+  const conhecidos = [...pessoasConhecidas().values()].slice(0, 1200);
+  dl.innerHTML = conhecidos.map(x => `<option value="${esc(x.nome)}">`).join("");
+
+  $("agNome").oninput = () => {
+    const achou = conhecidos.find(x => normaliza(x.nome) === normaliza($("agNome").value));
+    if (achou && achou.telefone && !$("agTel").value) $("agTel").value = achou.telefone;
+  };
+  $("agFechar").onclick = () => { pop.hidden = true; };
+  pop.querySelectorAll("[data-cor]").forEach(b => b.onclick = () => {
+    pop.querySelectorAll("[data-cor]").forEach(y => y.classList.toggle("ativo", y === b));
+  });
+  $("agCriar").onclick = async () => {
+    const nome = $("agNome").value.trim();
+    if (!nome) { $("agAviso").textContent = "Falta o nome do paciente."; return; }
+    const pes = conhecidos.find(x => normaliza(x.nome) === normaliza(nome));
+    const id = novoId("ag");
+    try {
+      await setDoc(doc(db, "agendaClinica", id), {
+        id, data: dia,
+        hora: String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0"),
+        duracao: parseInt($("agDur").value, 10) || 30,
+        nome, cpf: pes ? soDigitos(pes.cpf) : "",
+        telefone: $("agTel").value.trim() || (pes ? pes.telefone || "" : ""),
+        prof: $("agProfNovo").value.trim(), cadeira: $("agCadeira")?.value || "",
+        situacao: "agendada", rotulo: $("agRotuloNovo").value.trim(),
+        cor: pop.querySelector(".ag-cor.ativo")?.getAttribute("data-cor") || AG_CORES[0],
+        ...assina()
+      });
+      await registra("Atendimento marcado", id, nome + " · " + dataBr(dia) + " " + hhmm(min));
+      toast("Atendimento marcado");
+      pop.hidden = true;
+    } catch (e) { $("agAviso").textContent = "Não consegui marcar: " + e.message; }
+  };
+}
+
+function ligaAgenda() {
+  ["agProf", "agCadeira", "agVisao"].forEach(id => { const e = $(id); if (e) e.onchange = renderAgd; });
+  if ($("agData")) $("agData").onchange = () => { agBase = $("agData").value || hojeIso(); renderAgd(); };
+  if ($("agHoje")) $("agHoje").onclick = () => { agBase = hojeIso(); $("agData").value = agBase; renderAgd(); };
+  const anda = n => {
+    const passo = ($("agVisao").value === "semana") ? 7 * n : n;
+    const d = new Date(agBase + "T12:00:00"); d.setDate(d.getDate() + passo);
+    agBase = d.toISOString().slice(0, 10); $("agData").value = agBase; renderAgd();
+  };
+  if ($("agAnt")) $("agAnt").onclick = () => anda(-1);
+  if ($("agProx")) $("agProx").onclick = () => anda(1);
+
+  if ($("agGrade")) $("agGrade").addEventListener("click", ev => {
+    const bloco = ev.target.closest("[data-ag]");
+    if (bloco) { abreCartaoAg(bloco.getAttribute("data-ag")); return; }
+    const slot = ev.target.closest(".ag-slot");
+    if (!slot) return;
+    const pista = slot.closest(".ag-pista");
+    const [dia, prof] = String(pista.getAttribute("data-vaga")).split("|");
+    abreNovoAg(dia, prof, +slot.getAttribute("data-min"));
+  });
 }
 
 /* ---------- listas de retorno ---------- */

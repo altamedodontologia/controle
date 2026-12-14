@@ -138,12 +138,12 @@ service cloud.firestore {
       allow create, update: if equipe() || fundadora();
       allow delete: if gestao() || fundadora();
     }
-    // Espelho da agenda do Simples Dental. A equipe so le: quem grava e a
-    // sincronizacao, rodando na conta de quem tem gestao. Assim ninguem
-    // marca horario aqui e cria divergencia com o sistema oficial.
+    // Agenda de atendimento da clinica. A equipe marca, confirma e muda a
+    // situacao; apagar um horario fica com a gestao.
     match /agendaClinica/{doc} {
       allow read: if equipe() || fundadora();
-      allow write: if gestao() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
     }
     // Cadastro de pacientes vindo do Simples Dental. A equipe le e importa;
     // apagar a base inteira fica so com a conta dona.
