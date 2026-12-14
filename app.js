@@ -296,12 +296,13 @@ onAuthStateChanged(auth, async user => {
   $("s-fin").hidden = !estado.financeiro;
   $("s-rel").hidden = !(estado.admin || estado.financeiro);
   $("s-aud").hidden = !estado.dono;
+  $("s-bkp").hidden = !estado.dono;
   $("s-imp").hidden = !estado.dono;
   /* o mapa do Simples Dental fala de permissoes e de estrutura, entao fica
      com quem tem senha de gestao, igual a aba Equipe */
   $("s-sd").hidden = !estado.admin;
   $("t-config").hidden = $("s-equipe").hidden && $("s-fin").hidden
-    && $("s-rel").hidden && $("s-aud").hidden && $("s-imp").hidden
+    && $("s-rel").hidden && $("s-aud").hidden && $("s-imp").hidden && $("s-bkp").hidden
     && $("s-sd").hidden;
   if ($("blocoNovoUsuario")) $("blocoNovoUsuario").hidden = !estado.equipeAdmin;
   if ($("avisoEquipeLeitura")) $("avisoEquipeLeitura").hidden = estado.equipeAdmin;
@@ -345,7 +346,8 @@ const GRUPOS = {
   "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
   "v-clinica": [["s-vendas", "v-vendas"], ["s-orc", "v-orc"], ["s-prot", "v-prot"], ["s-est", "v-est"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
-               ["s-rel", "v-rel"], ["s-imp", "v-importar"], ["s-sd", "v-sd"]],
+               ["s-rel", "v-rel"], ["s-bkp", "v-bkp"], ["s-imp", "v-importar"],
+               ["s-sd", "v-sd"]],
 };
 const grupoDoBotao = b => Object.keys(GRUPOS).find(g => GRUPOS[g].some(([x]) => x === b));
 function abreSub(b) {
@@ -757,6 +759,7 @@ function render() {
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
   if (emClin && !$("v-vendas").hidden) { carregaOrc(); renderVendas(); }
+  if (!$("v-bkp").hidden) { carregaBkp(); renderBkp(); }
   if (emClin && !$("v-orc").hidden) { carregaOrc(); renderOrc(); }
   if (emClin && !$("v-prot").hidden) { carregaProt(); renderProt(); }
   if (emClin && !$("v-est").hidden) { carregaEst(); renderEst(); }
@@ -777,6 +780,8 @@ function iniciar() {
   montaSeletores();
   ligaClinica();
   ligaVendas();
+  if ($("bkpGerar")) $("bkpGerar").onclick = () => geraBackup(false);
+  if ($("bkpPlan")) $("bkpPlan").onclick = () => geraBackup(true);
   ligaExtras();
   ligaAgenda();
   setTimeout(leHash, 600);
@@ -6448,6 +6453,129 @@ $("impCoArq") && ($("impCoArq").onchange = async () => {
     alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
   }
 });
+
+/* ---------- backup ----------
+   Tudo o que o sistema guarda vive no Firebase. Enquanto era painel de
+   gestão, tudo bem. Agora que guarda prontuário, uma cópia fora daqui
+   deixou de ser precaução. O formato é JSON de propósito: é texto puro,
+   abre em qualquer lugar e não depende deste programa continuar existindo. */
+
+const COLECOES_BKP = [
+  ["cadastro", "Cadastro de pacientes"], ["contatos", "Fichas e interações"],
+  ["evolucoes", "Evolução clínica, o prontuário"], ["odontograma", "Odontogramas"],
+  ["procedimentos", "Procedimentos com foto"], ["consultas", "Histórico de consultas"],
+  ["agendaClinica", "Agenda de atendimento"], ["orcamentos", "Orçamentos"],
+  ["retornos", "Fila de retorno"], ["proteses", "Próteses"], ["estoque", "Estoque"],
+  ["financeiro", "Contas a receber"], ["limpezas", "Limpezas V+B"],
+  ["exames", "Exames por dentista"], ["leads", "Prospecção de dentistas"],
+  ["recuperacao", "Prospecção de perdidos"], ["precos", "Tabela de preços"],
+  ["equipe", "Equipe"], ["profissionais", "Profissionais"], ["agenda", "Agendamentos e faltas"],
+  ["compromissos", "Agenda da equipe"], ["tarefas", "Tarefas"], ["contratos", "Contratos"],
+  ["indicadores", "Indicadores importados"], ["listas", "Listas"],
+  ["auditoria", "Registro de alterações"], ["config", "Configurações"],
+];
+
+function baixaArquivo(nome, conteudo, tipo) {
+  const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
+  const a = document.createElement("a");
+  a.href = url; a.download = nome;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function geraBackup(comPlanilha) {
+  const alvo = $("bkpAndamento");
+  const b = comPlanilha ? $("bkpPlan") : $("bkpGerar");
+  b.disabled = true;
+  const dados = { gerado: new Date().toISOString(), por: estado.email,
+    sistema: "Altamed Odontologia", colecoes: {} };
+  const conta = [];
+  try {
+    for (const [col, rot] of COLECOES_BKP) {
+      alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo ${esc(rot)}...</p>`;
+      try {
+        const snap = await getDocs(collection(db, col));
+        dados.colecoes[col] = snap.docs.map(d => ({ _id: d.id, ...d.data() }));
+        conta.push([rot, col, dados.colecoes[col].length]);
+      } catch (e) { conta.push([rot, col, "sem acesso"]); }
+    }
+    const hoje = hojeIso();
+    const total = conta.reduce((s, x) => s + (Number(x[2]) || 0), 0);
+    baixaArquivo(`backup-altamed-${hoje}.json`, JSON.stringify(dados), "application/json");
+
+    if (comPlanilha) {
+      const wb = XLSX.utils.book_new();
+      for (const [col, rot] of COLECOES_BKP) {
+        const l = dados.colecoes[col];
+        if (!l || !l.length) continue;
+        const plano = l.map(x => {
+          const o = {};
+          for (const k of Object.keys(x)) {
+            const v = x[k];
+            if (v == null) { o[k] = ""; continue; }
+            if (typeof v === "object") { o[k] = JSON.stringify(v).slice(0, 2000); continue; }
+            /* foto em base64 não cabe e não serve numa planilha */
+            o[k] = typeof v === "string" && v.startsWith("data:") ? "[imagem]" : v;
+          }
+          return o;
+        });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(plano), rot.slice(0, 28));
+      }
+      XLSX.writeFile(wb, `backup-altamed-${hoje}.xlsx`);
+    }
+
+    await setDoc(doc(db, "config", "backup"),
+      { em: new Date().toISOString(), por: estado.email, porNome: estado.nome, registros: total });
+    await registra("Backup gerado", "", total + " registros");
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>O que</th><th class="n">Registros</th></tr></thead><tbody>` +
+      conta.filter(x => x[2] !== 0).map(x =>
+        `<tr><td class="nome-prof">${esc(x[0])}</td><td class="n">${esc(x[2])}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${total.toLocaleString("pt-BR")}</td></tr>` +
+      `</tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">Arquivo baixado. Guarde em dois lugares diferentes, ` +
+      `como explicado abaixo.</p>`;
+    toast("Backup gerado");
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui terminar: ${esc(e.message)}</p>`;
+  }
+  b.disabled = false;
+}
+
+function renderBkp() {
+  const c = estado.cfgBackup || {};
+  const dias = c.em ? Math.floor((Date.now() - new Date(c.em)) / 86400000) : null;
+  $("bkpTiles").innerHTML =
+    tile("Último backup", c.em ? dataBr(String(c.em).slice(0, 10)) : "nenhum",
+      c.porNome ? "por " + esc(c.porNome) : "ainda não foi gerado", "destaque",
+      dias == null || dias > 10 ? "crit" : dias > 7 ? "warn" : "ok") +
+    tile("Registros na última cópia", c.registros ? c.registros.toLocaleString("pt-BR") : "—", "") +
+    tile("Há quanto tempo", dias == null ? "—" : dias + (dias === 1 ? " dia" : " dias"),
+      "o ideal é no máximo 7", "", dias == null || dias > 7 ? "crit" : "ok");
+  $("bkpSub").textContent = dias == null ? "nunca foi feito"
+    : dias > 7 ? "está atrasado" : "em dia";
+  $("bkpOnde").innerHTML =
+    `<p>A regra que vale para prontuário é simples: <strong>três cópias, em dois tipos de lugar, ` +
+    `sendo uma fora da clínica</strong>. Hoje existe uma só, dentro do Firebase.</p>` +
+    `<ol><li><strong>No computador da clínica</strong>, numa pasta própria de backup. É a cópia ` +
+    `que você usa se precisar consultar alguma coisa rápido.</li>` +
+    `<li><strong>Num HD externo ou pendrive</strong> que fique guardado, de preferência não ` +
+    `na mesma sala do computador. Protege contra incêndio, roubo e sequestro de dados.</li>` +
+    `<li><strong>Numa nuvem que não seja a mesma do sistema</strong>, com acesso só da direção. ` +
+    `Aqui vale lembrar: é dado de saúde de paciente, então a conta não pode ser compartilhada ` +
+    `com a equipe nem ficar em computador de uso comum.</li></ol>` +
+    `<p class="sub">Gerar o backup lê o banco inteiro de uma vez, o que consome boa parte da cota ` +
+    `diária gratuita de leitura. Uma vez por semana está bom; todo dia não.</p>`;
+}
+
+async function carregaBkp() {
+  if (estado.bkpCarregado) return;
+  estado.bkpCarregado = true;
+  onSnapshot(doc(db, "config", "backup"), d => {
+    estado.cfgBackup = d.exists() ? d.data() : {};
+    if (!$("v-bkp").hidden) renderBkp();
+  }, () => { estado.cfgBackup = {}; });
+}
 
 /* ---------- importação dos orçamentos ---------- */
 

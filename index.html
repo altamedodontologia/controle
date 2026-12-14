@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612141207">
+<link rel="stylesheet" href="styles.css?v=202612141400">
 </head>
 <body>
 
@@ -1009,7 +1009,8 @@
         <button class="subaba" role="tab" id="s-equipe" aria-selected="false" hidden>Equipe</button>
         <button class="subaba" role="tab" id="s-fin" aria-selected="false" hidden>Financeiro</button>
         <button class="subaba" role="tab" id="s-rel" aria-selected="false" hidden>Relatórios</button>
-        <button class="subaba" role="tab" id="s-imp" aria-selected="false" hidden>Importar dados</button>
+        <button class="subaba" role="tab" id="s-bkp" aria-selected="false" hidden>Backup</button>
+              <button class="subaba" role="tab" id="s-imp" aria-selected="false" hidden>Importar dados</button>
         <button class="subaba" role="tab" id="s-sd" aria-selected="false" hidden>Simples Dental</button>
       </div>
       <section id="v-auditoria" hidden>
@@ -1118,6 +1119,29 @@
           <div class="rolagem"><table id="tabFin"></table></div>
         </div>
       </section>
+      <section id="v-bkp" hidden>
+        <div class="secao-tit">
+          <h2>Backup</h2>
+          <p>Uma cópia de tudo o que está no sistema, em um arquivo só, para guardar fora daqui. O sistema guarda o prontuário dos pacientes, então essa cópia deixou de ser precaução e virou obrigação.</p>
+        </div>
+        <div class="tiles" id="bkpTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Gerar a cópia</h3><span class="sub" id="bkpSub"></span></div>
+          <div class="bloco-corpo">
+            <p class="sub">O arquivo sai em formato JSON, que é texto puro e pode ser lido por qualquer sistema daqui a dez anos, sem depender do Firebase nem deste programa continuarem existindo. Junto sai uma planilha com as tabelas principais, para conferência rápida.</p>
+            <div class="linha-form" style="margin-top:12px">
+              <button class="btn" id="bkpGerar">Gerar backup completo</button>
+              <div class="campo campo-botao"><button class="btn-icone" id="bkpPlan">Baixar também em planilha</button></div>
+            </div>
+            <div id="bkpAndamento"></div>
+          </div>
+        </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Onde guardar</h3></div>
+          <div class="bloco-corpo" id="bkpOnde"></div>
+        </div>
+      </section>
+
       <section id="v-rel" hidden>
         <div class="secao-tit">
           <h2>Relatórios</h2>
@@ -1541,6 +1565,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612141207"></script>
+<script type="module" src="app.js?v=202612141400"></script>
 </body>
 </html>
