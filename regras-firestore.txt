@@ -153,6 +153,14 @@ service cloud.firestore {
     // reduzida dentro do proprio registro. Dado sensivel: so a equipe le.
     // Odontograma: um documento por paciente, com o estado de cada face.
     // E prontuario, entao apagar fica so com a conta dona.
+    /* evolucao clinica: e prontuario. A equipe escreve e le, ninguem apaga
+       a nao ser a fundadora, porque o Codigo de Etica obriga a conservar. */
+    match /evolucoes/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if fundadora();
+    }
+
     match /odontograma/{doc} {
       allow read: if equipe() || fundadora();
       allow create, update: if equipe() || fundadora();

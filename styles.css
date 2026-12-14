@@ -778,3 +778,13 @@ td.acoes a.btn-icone{text-decoration:none}
 .link-login{background:none;border:0;padding:2px;color:var(--azul);font:inherit;font-size:.84rem;
   cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .link-login:hover{color:var(--fg)}
+
+/* ---------- evolução clínica ---------- */
+.evol{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:10px}
+.evol li{background:var(--surface-2);border-left:3px solid var(--azul);border-radius:0 9px 9px 0;padding:10px 14px}
+.evol-topo{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:5px}
+.evol-topo strong{font-variant-numeric:tabular-nums}
+.evol li p{margin:0;white-space:pre-wrap}
+.bloco-form{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:4px}
+.bloco-form textarea{width:100%;padding:10px 12px;border:1px solid var(--line-forte);border-radius:8px;
+  font:inherit;background:var(--surface);color:var(--fg);resize:vertical}

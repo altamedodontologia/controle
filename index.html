@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612141152">
+<link rel="stylesheet" href="styles.css?v=202612141207">
 </head>
 <body>
 
@@ -1307,6 +1307,20 @@
 
         <div class="bloco">
           <div class="bloco-topo">
+            <h3>Evolução clínica do Simples Dental</h3>
+            <span class="sub">O prontuário. Entra na Ficha do paciente e não pode ser editado nem apagado depois. Colunas Paciente e Evolução, mais Data, Hora, Profissional e CRO quando houver.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impEvArq">Arquivo .xlsx</label>
+                <input type="file" id="impEvArq" accept=".xlsx,.xlsm,.xls,.csv"></div>
+            </div>
+            <div id="impEvPreview"></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
             <h3>Orçamentos do Simples Dental</h3>
             <span class="sub">Enche o funil da aba Vendas. Colunas Paciente, Data, Situação e Valor, mais Descrição, Procedimentos e Profissional quando houver.</span>
           </div>
@@ -1527,6 +1541,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612141152"></script>
+<script type="module" src="app.js?v=202612141207"></script>
 </body>
 </html>

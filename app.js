@@ -61,6 +61,7 @@ const estado = {
   base: [], baseCarregado: false, baseEdit: null,
   retRegras: {},
   consultas: {}, consultasCarregado: false,
+  evol: {}, evolCarregado: false,
   procs: [], procsCarregado: false,
   odo: {}, odoCarregado: false,
   compromissos: [], agCarregado: false,
@@ -751,7 +752,7 @@ function render() {
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (emAg && !$("v-agd-dent").hidden) { renderAgd(); }
   if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
-  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos();
+  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaEvol(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
@@ -1369,10 +1370,12 @@ function renderFichaAberta() {
     /* odontograma, procedimentos com antes e depois, e consultas */
     blocoOdontograma(p) +
     blocoProcedimentos(p) +
+    blocoEvolucao(p) +
     blocoConsultas(p) +
     `</div>`;
 
   if ($("pcSalvar")) $("pcSalvar").onclick = () => salvaProcedimento(p);
+  if ($("evSalvar")) $("evSalvar").onclick = () => salvaEvol(p);
   if ($("odoMapa")) {
     $("odoMapa").onclick = aplicaOdo;
     $("odoSalvar").onclick = () => salvaOdo(p);
@@ -6096,6 +6099,166 @@ function consultasDe(p) {
   return estado.consultas[n] || null;
 }
 
+/* ---------- evolução clínica ----------
+   É o prontuário: o texto que o profissional escreve depois de cada
+   atendimento. O Código de Ética Odontológica, no Art. 17, obriga a manter e
+   conservar o prontuário em arquivo próprio, físico ou digital, com registro
+   cronológico identificando data, hora, nome e CRO de quem atendeu. Por isso
+   aqui nada é editável nem apagável pela equipe: entra e fica. */
+
+async function carregaEvol() {
+  if (estado.evolCarregado) return;
+  estado.evolCarregado = true;
+  onSnapshot(collection(db, "evolucoes"), snap => {
+    const m = {};
+    snap.docs.forEach(d => { const x = d.data(); if (x && x.chave) m[x.chave] = x; });
+    estado.evol = m;
+    if (!$("v-ficha").hidden) renderFichaAberta();
+  }, () => { estado.evol = {}; });
+}
+
+const evolDe = p => estado.evol?.[p.chave] ||
+  Object.values(estado.evol || {}).find(x => x.cpf && p.cpf && x.cpf === p.cpf) || null;
+
+function blocoEvolucao(p) {
+  const e = evolDe(p);
+  const itens = (e?.itens || []).slice().sort((a, b) =>
+    String(b.data || "").localeCompare(String(a.data || "")));
+  if (!itens.length) {
+    return `<h4 style="margin:18px 0 8px">Evolução clínica</h4>` +
+      `<div class="vazio"><strong>Sem evolução registrada</strong>` +
+      `A evolução é o prontuário do paciente. A que veio do Simples Dental entra pela importação, ` +
+      `e a nova é escrita aqui pelo profissional que atendeu.</div>` + formEvol(p);
+  }
+  const profs = [...new Set(itens.map(x => x.prof).filter(Boolean))];
+  const mostra = itens.slice(0, 30);
+  return `<h4 style="margin:18px 0 8px">Evolução clínica</h4>` +
+    `<p class="sub" style="margin:0 0 10px">${itens.length} registro${itens.length > 1 ? "s" : ""}` +
+    `, de ${dataBr(itens[itens.length - 1].data)} a ${dataBr(itens[0].data)}` +
+    (profs.length ? ` · ${profs.length} profissional${profs.length > 1 ? "is" : ""}` : "") + `</p>` +
+    `<ul class="evol">` + mostra.map(x =>
+      `<li><div class="evol-topo"><strong>${dataBr(x.data)}</strong>` +
+      (x.hora ? `<span class="sub">${esc(x.hora)}</span>` : "") +
+      `<span class="sub">${esc(x.prof) || "profissional não identificado"}</span>` +
+      (x.cro ? `<span class="sub">CRO ${esc(x.cro)}</span>` : "") + `</div>` +
+      `<p>${esc(x.texto).replace(/\n/g, "<br>")}</p></li>`).join("") + `</ul>` +
+    (itens.length > mostra.length
+      ? `<p class="sub">Mostrando os 30 mais recentes de ${itens.length}.</p>` : "") +
+    formEvol(p);
+}
+
+function formEvol(p) {
+  return `<div class="bloco-form">` +
+    `<div class="campo"><label for="evTexto">Nova evolução</label>` +
+    `<textarea id="evTexto" rows="3" placeholder="o que foi feito no atendimento de hoje"></textarea></div>` +
+    `<div class="linha-form">` +
+    `<div class="campo"><label for="evCro">CRO de quem atendeu</label>` +
+    `<input id="evCro" placeholder="só números" autocomplete="off"></div>` +
+    `<div class="campo campo-botao"><button class="btn" id="evSalvar">Guardar evolução</button></div></div>` +
+    `<p class="sub">Uma vez guardada, a evolução não pode ser editada nem apagada pela equipe. ` +
+    `É prontuário.</p></div>`;
+}
+
+async function salvaEvol(p) {
+  const texto = $("evTexto").value.trim();
+  if (!texto) { toast("Escreva a evolução antes de guardar"); return; }
+  const e = evolDe(p) || { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, itens: [] };
+  const agora = new Date();
+  const item = {
+    id: novoId("ev"), data: hojeIso(), hora: agora.toTimeString().slice(0, 5),
+    texto: texto.slice(0, 4000), prof: estado.nome || estado.email,
+    cro: soDigitos($("evCro").value), em: agora.toISOString(), por: estado.email,
+  };
+  try {
+    await setDoc(doc(db, "evolucoes", p.chave),
+      { ...e, chave: p.chave, itens: [...(e.itens || []), item] });
+    await registra("Evolução clínica registrada", p.nome, "");
+    toast("Evolução guardada");
+  } catch (err) { toast("Não consegui guardar: " + err.message); }
+}
+
+function extraiEvolucoes(wb) {
+  const porPessoa = {};
+  wb.SheetNames.forEach(nome => {
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, defval: null, blankrows: false });
+    let hi = -1;
+    for (let i = 0; i < Math.min(linhas.length, 25); i++) {
+      const txt = normaliza((linhas[i] || []).join("|"));
+      if ((txt.includes("PACIENTE") || txt.includes("NOME")) &&
+          (txt.includes("EVOLUCAO") || txt.includes("TEXTO") || txt.includes("DESCRICAO"))) { hi = i; break; }
+    }
+    if (hi < 0) return;
+    const cab = (linhas[hi] || []).map(x => normaliza(x));
+    const ix = (...ks) => cab.findIndex(c => c && ks.some(k => c.includes(k)));
+    const iNome = ix("PACIENTE", "NOME DO"), iTexto = ix("EVOLUCAO", "TEXTO", "DESCRICAO");
+    const iData = ix("DATA"), iHora = ix("HORA"), iProf = ix("PROFISSIONAL", "DENTISTA");
+    const iCpf = ix("CPF", "DOCUMENTO"), iCro = ix("CRO");
+    if (iNome < 0 || iTexto < 0) return;
+    for (let i = hi + 1; i < linhas.length; i++) {
+      const L = linhas[i] || [];
+      const nm = String(L[iNome] ?? "").trim();
+      const txt = String(L[iTexto] ?? "").trim();
+      if (!nm || !txt) continue;
+      const cpf = iCpf >= 0 ? soDigitos(L[iCpf]) : "";
+      const chave = chaveDe(cpf, nm);
+      porPessoa[chave] = porPessoa[chave] || { chave, cpf, nome: nm, itens: [] };
+      porPessoa[chave].itens.push({
+        id: "sd-" + chave + "-" + i, data: dataIso(iData >= 0 ? L[iData] : ""),
+        hora: iHora >= 0 ? String(L[iHora] ?? "").trim().slice(0, 5) : "",
+        texto: txt.slice(0, 4000), prof: iProf >= 0 ? String(L[iProf] ?? "").trim() : "",
+        cro: iCro >= 0 ? soDigitos(L[iCro]) : "", origem: "Simples Dental",
+      });
+    }
+  });
+  return porPessoa;
+}
+
+async function gravaEvolucoes(mapa) {
+  const lista = Object.values(mapa);
+  const b = $("impEvOk");
+  b.disabled = true;
+  try {
+    for (let i = 0; i < lista.length; i += 300) {
+      const lote = writeBatch(db);
+      lista.slice(i, i + 300).forEach(x => lote.set(doc(db, "evolucoes", x.chave), x));
+      await lote.commit();
+      b.textContent = `Gravando... ${Math.min(i + 300, lista.length)} de ${lista.length}`;
+    }
+    await registra("Evolução clínica importada", "",
+      lista.length + " pacientes, " + lista.reduce((s, x) => s + x.itens.length, 0) + " registros");
+    b.textContent = "Pronto, prontuário de " + lista.length + " pacientes";
+    toast("Evolução clínica importada");
+  } catch (e) { b.disabled = false; toast("Não consegui gravar: " + e.message); }
+}
+
+$("impEvArq") && ($("impEvArq").onchange = async () => {
+  const alvo = $("impEvPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const mapa = extraiEvolucoes(await lerArquivo($("impEvArq")));
+    const lista = Object.values(mapa);
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava uma coluna de paciente e uma de evolução ou texto.</p>`;
+      return;
+    }
+    const total = lista.reduce((s, x) => s + x.itens.length, 0);
+    const anos = {};
+    lista.forEach(x => x.itens.forEach(i => { const a = (i.data || "").slice(0, 4) || "sem data";
+      anos[a] = (anos[a] || 0) + 1; }));
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Ano</th><th class="n">Registros</th></tr></thead><tbody>` +
+      Object.keys(anos).sort().map(a => `<tr><td class="nome-prof">${esc(a)}</td><td class="n">${anos[a]}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${total}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">${lista.length} pacientes, ${total} registros de evolução. ` +
+      `Fica um documento por paciente, então reimportar atualiza em vez de duplicar.</p>` +
+      `<button class="btn-primario" id="impEvOk">Gravar o prontuário de ${lista.length} pacientes</button>`;
+    $("impEvOk").onclick = () => gravaEvolucoes(mapa);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+
 function blocoConsultas(p) {
   const c = consultasDe(p);
   const itens = (c?.itens || []).slice().sort((a, b) =>
@@ -6129,7 +6292,7 @@ function blocoConsultas(p) {
 /* ---------- abrir a ficha de alguém a partir de outra tela ---------- */
 function abrePessoa(chave) {
   if (!chave) return;
-  carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaConsultas();
+  carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaConsultas(); carregaEvol();
   if (estado.financeiro) carregaFin();
   abre("t-pac");
   abreSub("s-ficha");
