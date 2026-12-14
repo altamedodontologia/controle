@@ -4546,6 +4546,16 @@ function ligaPonte() {
       try { await deleteDoc(doc(db, "contatos", "n:TESTE-DE-GRAVACAO-ALTAMED")); return { ok: true }; }
       catch (e) { return { ok: false, erro: e.code || e.message }; }
     },
+    /* conferência: quantos documentos existem mesmo numa coleção. Serve para
+       não confundir o que o navegador mostra de cache com o que foi gravado. */
+    async confere(colecao) {
+      try {
+        const snap = await getDocs(collection(db, String(colecao)));
+        let itens = 0;
+        snap.docs.forEach(d => { const x = d.data(); if (Array.isArray(x.itens)) itens += x.itens.length; });
+        return { ok: true, documentos: snap.size, itens };
+      } catch (e) { return { ok: false, erro: e.code || e.message }; }
+    },
     statusCanal() {
       if (!canalPonte) return { aberto: false };
       const { codigo, fecha, ...resto } = canalPonte;
