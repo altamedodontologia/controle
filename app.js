@@ -1907,6 +1907,7 @@ const ZERAR = {
   zerBa:    { col: "cadastro",    rot: "cadastro de pacientes",     ids: () => estado.base.map(x => String(x.id)) },
   zerCo:    { col: "consultas",   rot: "histórico de consultas",    ids: () => Object.keys(estado.consultas || {}) },
   zerPc:    { col: "procedimentos", rot: "procedimentos com foto",   ids: () => estado.procs.map(x => String(x.id)) },
+  zerOr:    { col: "orcamentos",  rot: "orçamentos",               ids: () => estado.orc.map(x => String(x.id)) },
 };
 async function apagaTudo(b) {
   const cfg = ZERAR[b.id];
@@ -6280,6 +6281,113 @@ $("impCoArq") && ($("impCoArq").onchange = async () => {
       `Fica um registro por paciente, então reimportar atualiza em vez de duplicar.</p>` +
       `<button class="btn-primario" id="impCoOk">Gravar o histórico de ${lista.length} pacientes</button>`;
     $("impCoOk").onclick = () => gravaConsultas(mapa);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
+
+/* ---------- importação dos orçamentos ---------- */
+
+/* a planilha pode trazer a data como texto brasileiro, como ISO, ou como o
+   objeto Date que o leitor de xlsx devolve */
+function dataIso(bruto) {
+  if (bruto instanceof Date) return bruto.toISOString().slice(0, 10);
+  const t = String(bruto ?? "").trim();
+  const m = t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  return "";
+}
+
+const SIT_IMPORT_ORC = {
+  EM_ABERTO: "aberto", ABERTO: "aberto", "EM ABERTO": "aberto",
+  EM_ANDAMENTO: "andamento", "EM ANDAMENTO": "andamento", ANDAMENTO: "andamento",
+  APROVADO: "ganha", APROVADA: "ganha", GANHA: "ganha", ACEITO: "ganha",
+  REPROVADO: "perdida", REPROVADA: "perdida", RECUSADO: "perdida",
+  RECUSADA: "perdida", PERDIDA: "perdida", CANCELADO: "perdida",
+};
+
+function extraiOrcamentos(wb) {
+  const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+  const achaCol = (l, nomes) => Object.keys(l).find(k => nomes.includes(normaliza(k)));
+  if (!linhas.length) return [];
+  const a = linhas[0];
+  const cNome = achaCol(a, ["paciente", "nome", "nome do paciente"]);
+  const cData = achaCol(a, ["data", "data do orcamento", "data da proposta"]);
+  if (!cNome || !cData) return [];
+  const cSit = achaCol(a, ["situacao", "status", "etapa"]);
+  const cVal = achaCol(a, ["valor", "total", "valor total"]);
+  const cDesc = achaCol(a, ["descricao", "tratamento", "plano"]);
+  const cProc = achaCol(a, ["procedimentos", "procedimento"]);
+  const cProf = achaCol(a, ["profissional", "dentista"]);
+  const cCpf = achaCol(a, ["cpf", "documento"]);
+  const cTel = achaCol(a, ["telefone", "celular"]);
+  const cId = achaCol(a, ["id", "codigo", "id do orcamento"]);
+
+  const out = [];
+  for (const l of linhas) {
+    const nome = String(l[cNome] || "").trim();
+    const data = dataIso(l[cData]);
+    if (!nome || !data) continue;
+    const bruto = normaliza(String(l[cSit] || "")).toUpperCase().replace(/ /g, "_");
+    const id = cId && l[cId] ? "sd-" + String(l[cId]).trim()
+      : "orc-" + data.replace(/-/g, "") + "-" + slug(nome).slice(0, 30);
+    out.push({
+      id, nome, cpf: cCpf ? soDigitos(l[cCpf]) : "", telefone: cTel ? String(l[cTel] || "").trim() : "",
+      data, situacao: SIT_IMPORT_ORC[bruto] || "aberto",
+      valor: cVal ? valorNum(l[cVal]) : null,
+      tratamento: String((cProc && l[cProc]) || (cDesc && l[cDesc]) || "").trim().slice(0, 220),
+      prof: cProf ? String(l[cProf] || "").trim() : "",
+      origem: "Simples Dental",
+    });
+  }
+  return out;
+}
+
+async function gravaOrcamentos(lista) {
+  const b = $("impOrOk");
+  const rot = b.textContent;
+  b.disabled = true;
+  try {
+    for (let i = 0; i < lista.length; i += 400) {
+      const lote = writeBatch(db);
+      lista.slice(i, i + 400).forEach(x => lote.set(doc(db, "orcamentos", x.id), { ...x, ...assina() }));
+      await lote.commit();
+      b.textContent = `Gravando... ${Math.min(i + 400, lista.length)} de ${lista.length}`;
+    }
+    await registra("Orçamentos importados", "", lista.length + " propostas");
+    b.textContent = "Pronto, " + lista.length + " orçamentos no funil";
+    toast("Orçamentos importados");
+  } catch (e) { b.disabled = false; b.textContent = rot; toast("Não consegui gravar: " + e.message); }
+}
+
+$("impOrArq") && ($("impOrArq").onchange = async () => {
+  const alvo = $("impOrPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const lista = extraiOrcamentos(await lerArquivo($("impOrArq")));
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava pelo menos uma coluna de paciente e uma de data.</p>`;
+      return;
+    }
+    const porSit = {};
+    lista.forEach(x => {
+      const k = x.situacao;
+      porSit[k] = porSit[k] || { n: 0, v: 0 };
+      porSit[k].n++; porSit[k].v += Number(x.valor) || 0;
+    });
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Etapa</th><th class="n">Propostas</th><th class="n">Valor</th></tr></thead><tbody>` +
+      Object.keys(SIT_ORC).filter(k => porSit[k]).map(k =>
+        `<tr><td class="nome-prof">${SIT_ORC[k][0]}</td><td class="n">${porSit[k].n}</td>` +
+        `<td class="n">${brl(porSit[k].v)}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${lista.length}</td>` +
+      `<td class="n">${brl(lista.reduce((s, x) => s + (Number(x.valor) || 0), 0))}</td></tr></tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">Reimportar atualiza as mesmas propostas em vez de duplicar, ` +
+      `mas devolve a etapa ao que está na planilha.</p>` +
+      `<button class="btn-primario" id="impOrOk">Gravar ${lista.length} orçamentos</button>`;
+    $("impOrOk").onclick = () => gravaOrcamentos(lista);
   } catch (e) {
     alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
   }
