@@ -734,3 +734,30 @@ td.acoes a.btn-icone{text-decoration:none}
 .ag-bloco.curto{padding:2px 6px;display:flex;align-items:center}
 .ag-bloco.curto .ag-nome{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ag-bloco .ag-nome{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+
+/* ---------- funil de vendas ---------- */
+.kanban{display:flex;gap:14px;overflow-x:auto;padding-bottom:6px;align-items:flex-start}
+.kb-col{flex:0 0 252px;min-width:0;background:var(--surface-2);border:1px solid var(--line);
+  border-radius:12px;display:flex;flex-direction:column;max-height:66vh}
+.kb-topo{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:11px 13px;
+  border-top:3px solid var(--line);border-top-left-radius:12px;border-top-right-radius:12px;
+  border-bottom:1px solid var(--line);background:var(--surface)}
+.kb-topo strong{font-size:.95rem}
+.kb-conta{font-size:.78rem;background:var(--line);border-radius:999px;padding:1px 9px;font-weight:600}
+.kb-soma{margin-left:auto;font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.kb-lista{padding:10px;display:flex;flex-direction:column;gap:9px;overflow-y:auto;min-height:72px;
+  border-bottom-left-radius:12px;border-bottom-right-radius:12px;transition:background .12s}
+.kb-lista.sobre{background:color-mix(in srgb, var(--azul) 11%, transparent)}
+.kb-vazia{margin:0;padding:12px 2px;color:var(--muted);font-size:.84rem;text-align:center}
+.kb-card{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--line);
+  border-radius:9px;padding:10px 12px;cursor:pointer;box-shadow:0 1px 2px rgba(16,32,52,.05)}
+.kb-card:hover{border-color:var(--azul)}
+.kb-card.arrastando{opacity:.45}
+.kb-card h4{margin:0 0 3px;font-size:.9rem;line-height:1.25}
+.kb-trat{margin:0;font-size:.82rem;color:var(--muted)}
+.kb-val{margin:5px 0 2px;font-weight:650;font-variant-numeric:tabular-nums}
+.kb-pe{margin:0;font-size:.78rem;color:var(--muted)}
+.kb-pe .crit{color:var(--crit);font-weight:600}
+.vd-notas{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+.vd-notas li{background:var(--surface-2);border-radius:8px;padding:8px 11px}
+.vd-notas p{margin:0 0 3px;font-size:.87rem}

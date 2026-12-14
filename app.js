@@ -271,7 +271,7 @@ const GRUPOS = {
             ["s-base", "v-base"], ["s-ret", "v-ret"]],
   "v-agenda": [["s-agEq", "v-agd-eq"], ["s-agDent", "v-agd-dent"], ["s-agTar", "v-agd-tar"]],
   "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
-  "v-clinica": [["s-orc", "v-orc"], ["s-prot", "v-prot"], ["s-est", "v-est"]],
+  "v-clinica": [["s-vendas", "v-vendas"], ["s-orc", "v-orc"], ["s-prot", "v-prot"], ["s-est", "v-est"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
                ["s-rel", "v-rel"], ["s-imp", "v-importar"], ["s-sd", "v-sd"]],
 };
@@ -684,6 +684,7 @@ function render() {
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
+  if (emClin && !$("v-vendas").hidden) { carregaOrc(); renderVendas(); }
   if (emClin && !$("v-orc").hidden) { carregaOrc(); renderOrc(); }
   if (emClin && !$("v-prot").hidden) { carregaProt(); renderProt(); }
   if (emClin && !$("v-est").hidden) { carregaEst(); renderEst(); }
@@ -703,6 +704,7 @@ function iniciar() {
   iniciado = true;
   montaSeletores();
   ligaClinica();
+  ligaVendas();
   ligaExtras();
   ligaAgenda();
   setTimeout(leHash, 600);
@@ -4482,7 +4484,15 @@ function renderSD() {
    A entrada é manual ou por planilha. Quando o token oficial de integração
    sair, a sincronização grava nas mesmas coleções, sem mudar as telas. */
 
-const SIT_ORC = { aberto: ["Em aberto", "warn"], aprovado: ["Aprovado", "ok"], recusado: ["Recusado", "crit"] };
+const SIT_ORC = {
+  aberto: ["Em aberto", "warn"], andamento: ["Em andamento", "warn"],
+  ganha: ["Ganha", "ok"], perdida: ["Perdida", "crit"],
+};
+/* os primeiros orcamentos foram gravados com aprovado/recusado */
+const ETAPA_ANTIGA = { aprovado: "ganha", recusado: "perdida" };
+const etapa = x => ETAPA_ANTIGA[x.situacao] || x.situacao || "aberto";
+const COR_VENDA = { aberto: "#5BAEE8", andamento: "#F0A33C", ganha: "#4FB783", perdida: "#A8B2BD" };
+const ROTULOS_VD = ["#2E86C8", "#8E6BD1", "#4FB783", "#F0A33C", "#E3514B", "#20B2AA"];
 const SIT_PROT = {
   laboratorio: ["No laboratório", "warn"], prova: ["Em prova", "warn"],
   pronta: ["Pronta", "ok"], instalada: ["Instalada", "ok"]
@@ -4512,17 +4522,18 @@ async function carregaOrc() {
     estado.orc = snap.docs.map(d => d.data()).filter(Boolean);
     preencheProfs();
     if (!$("v-orc").hidden) renderOrc();
+    if (!$("v-vendas").hidden) renderVendas();
     if (!$("v-painel").hidden) renderPainel();
   }, () => toast("Não consegui ler os orçamentos"));
 }
 
 function renderOrcTiles() {
   const o = estado.orc || [];
-  const abertos = o.filter(x => (x.situacao || "aberto") === "aberto");
+  const abertos = o.filter(x => etapa(x) === "aberto" || etapa(x) === "andamento");
   const soma = abertos.reduce((s, x) => s + (Number(x.valor) || 0), 0);
   const parados = abertos.filter(x => diasDesde(x.data) > 30);
-  const aprov = o.filter(x => x.situacao === "aprovado");
-  const decididos = o.filter(x => x.situacao === "aprovado" || x.situacao === "recusado");
+  const aprov = o.filter(x => etapa(x) === "ganha");
+  const decididos = o.filter(x => etapa(x) === "ganha" || etapa(x) === "perdida");
   const taxa = decididos.length ? (100 * aprov.length / decididos.length) : 0;
   $("orcTiles").innerHTML =
     tile("Em aberto", abertos.length || "—", "propostas sem resposta", "destaque") +
@@ -4549,7 +4560,7 @@ function renderOrc() {
   const fs = $("oqSit").value, fp = $("oqProf").value, fd = +$("oqDias").value || 0;
 
   let itens = todos.map(x => ({ ...x, _dias: diasDesde(x.data) }));
-  if (fs !== "__todos") itens = itens.filter(x => (x.situacao || "aberto") === fs);
+  if (fs !== "__todos") itens = itens.filter(x => etapa(x) === fs);
   if (fp) itens = itens.filter(x => x.prof === fp);
   if (fd) itens = itens.filter(x => x._dias > fd);
   if (q) itens = itens.filter(x => normaliza(x.nome).includes(q) ||
@@ -4567,7 +4578,7 @@ function renderOrc() {
   t.innerHTML = `<thead><tr><th>Paciente</th><th>Tratamento</th><th>Valor</th><th>Profissional</th>` +
     `<th>Proposta</th><th>Parado</th><th>Situação</th>${estado.admin ? "<th></th>" : ""}</tr></thead><tbody>` +
     itens.map(x => {
-      const alerta = (x.situacao || "aberto") === "aberto" && x._dias > 30 ? "crit" : "";
+      const alerta = etapa(x) === "aberto" && x._dias > 30 ? "crit" : "";
       return `<tr><td><strong>${esc(x.nome)}</strong>${x.telefone ? `<br><span class="sub">${esc(x.telefone)}</span>` : ""}</td>` +
         `<td>${esc(x.tratamento) || "—"}</td>` +
         `<td>${x.valor == null ? "—" : brl(x.valor)}</td>` +
@@ -4575,7 +4586,7 @@ function renderOrc() {
         `<td>${dataBr(x.data)}</td>` +
         `<td class="${alerta}">${x._dias} dias</td>` +
         `<td><select class="mini" data-orcsit="${esc(x.id)}">` +
-        Object.keys(SIT_ORC).map(k => `<option value="${k}"${(x.situacao || "aberto") === k ? " selected" : ""}>${SIT_ORC[k][0]}</option>`).join("") +
+        Object.keys(SIT_ORC).map(k => `<option value="${k}"${etapa(x) === k ? " selected" : ""}>${SIT_ORC[k][0]}</option>`).join("") +
         `</select></td>` +
         (estado.admin ? `<td><button class="btn-icone" data-orcdel="${esc(x.id)}">Remover</button></td>` : "") +
         `</tr>`;
@@ -4598,6 +4609,189 @@ async function salvaOrc() {
     $("ocAviso").textContent = "Orçamento de " + nome + " salvo.";
     toast("Orçamento salvo");
   } catch (e) { $("ocAviso").textContent = "Não consegui gravar. Confira as regras do banco."; }
+}
+
+/* ---------- vendas: o funil dos orçamentos em colunas ---------- */
+
+let vdArrastando = null;
+
+function orcFiltrados() {
+  let itens = (estado.orc || []).map(x => ({ ...x, _dias: diasDesde(x.data), _et: etapa(x) }));
+  const q = normaliza($("vdBusca").value.trim()), qd = soDigitos($("vdBusca").value);
+  const fp = $("vdProf").value, fd = +$("vdPeriodo").value || 0;
+  if (fp) itens = itens.filter(x => x.prof === fp);
+  if (fd) itens = itens.filter(x => x._dias <= fd);
+  if (q || qd.length >= 3) itens = itens.filter(x => (q && (normaliza(x.nome).includes(q) ||
+    normaliza(x.tratamento).includes(q))) || (qd.length >= 3 && soDigitos(x.cpf).includes(qd)));
+  return itens;
+}
+
+function renderVendas() {
+  const itens = orcFiltrados();
+  const soma = l => l.reduce((t, x) => t + (Number(x.valor) || 0), 0);
+  const porEtapa = k => itens.filter(x => x._et === k);
+  const ganhas = porEtapa("ganha"), perdidas = porEtapa("perdida");
+  const decididas = ganhas.length + perdidas.length;
+
+  $("vdTiles").innerHTML =
+    tile("Em negociação", porEtapa("aberto").length + porEtapa("andamento").length || "—",
+      "propostas ainda sem decisão", "destaque") +
+    tile("Valor em jogo", brl(soma(porEtapa("aberto")) + soma(porEtapa("andamento"))),
+      "soma do que está em negociação", "", "valor") +
+    tile("Ganhas", ganhas.length || "—", ganhas.length ? brl(soma(ganhas)) : "", "", "ok") +
+    tile("Taxa de fechamento", decididas ? Math.round(100 * ganhas.length / decididas) + "%" : "—",
+      "sobre as já decididas", "", decididas && ganhas.length / decididas >= 0.5 ? "ok" : "warn");
+
+  $("vdSub").textContent = `${itens.length.toLocaleString("pt-BR")} propostas · ${brl(soma(itens))}`;
+
+  if (!(estado.orc || []).length) {
+    $("vdFunil").innerHTML = `<div class="vazio"><strong>Nenhum orçamento ainda</strong>` +
+      `Cadastre o primeiro na aba Orçamentos, ao lado, e ele aparece aqui no funil.</div>`;
+    return;
+  }
+
+  $("vdFunil").innerHTML = Object.keys(SIT_ORC).map(k => {
+    const col = porEtapa(k).sort((a, b) => b._dias - a._dias);
+    return `<div class="kb-col" data-col="${k}">` +
+      `<div class="kb-topo" style="border-top-color:${COR_VENDA[k]}">` +
+      `<strong>${SIT_ORC[k][0]}</strong>` +
+      `<span class="kb-conta">${col.length}</span>` +
+      `<span class="kb-soma">${col.length ? brl(soma(col)) : "—"}</span></div>` +
+      `<div class="kb-lista" data-alvo="${k}">` +
+      (col.length ? col.map(x => cartaoVenda(x, k)).join("")
+        : `<p class="kb-vazia">Nada aqui</p>`) +
+      `</div></div>`;
+  }).join("");
+}
+
+function cartaoVenda(x, k) {
+  const parado = k === "aberto" || k === "andamento";
+  return `<article class="kb-card" draggable="true" data-vd="${esc(x.id)}"` +
+    (x.rotulo ? ` style="border-left-color:${esc(x.rotulo)}"` : "") + `>` +
+    `<h4>${esc(x.nome)}</h4>` +
+    `<p class="kb-trat">${esc(x.tratamento) || "sem tratamento descrito"}</p>` +
+    `<p class="kb-val">${x.valor == null ? "—" : brl(x.valor)}</p>` +
+    `<p class="kb-pe">${esc(x.prof) || "sem profissional"} · ` +
+    `<span class="${parado && x._dias > 30 ? "crit" : ""}">${x._dias} dias</span>` +
+    ((x.comentarios || []).length ? ` · ${x.comentarios.length} nota${x.comentarios.length > 1 ? "s" : ""}` : "") +
+    `</p></article>`;
+}
+
+/* ---------- cartão aberto ---------- */
+function abreCartaoVenda(id) {
+  const x = (estado.orc || []).find(a => a.id === id);
+  const pop = $("vdPop");
+  if (!x) { pop.hidden = true; return; }
+  const et = etapa(x);
+  const zap = soDigitos(x.telefone);
+  const notas = (x.comentarios || []).slice().reverse();
+  const modelo = `Oi, ${String(x.nome || "").split(" ")[0]}! Aqui é da Altamed Odontologia. ` +
+    `Passando para saber se ficou alguma dúvida sobre o orçamento` +
+    (x.tratamento ? ` de ${x.tratamento}` : "") + `. Posso ajudar?`;
+
+  pop.hidden = false;
+  pop.innerHTML =
+    `<div class="ag-pop-topo" style="background:${COR_VENDA[et]}">` +
+    `<div><h3>${esc(x.nome)}</h3>` +
+    `<p>${esc(x.tratamento) || "sem tratamento descrito"}</p>` +
+    `<p>${x.valor == null ? "sem valor" : brl(x.valor)} · proposta de ${dataBr(x.data)}</p></div>` +
+    `<button class="ag-x" id="vdFechar" aria-label="Fechar">✕</button></div>` +
+    `<div class="ag-pop-corpo">` +
+    `<div class="linha-form">` +
+    `<div class="campo"><label for="vdEtapa">Etapa</label><select id="vdEtapa">` +
+    Object.keys(SIT_ORC).map(k => `<option value="${k}"${et === k ? " selected" : ""}>${SIT_ORC[k][0]}</option>`).join("") +
+    `</select></div>` +
+    `<div class="campo"><label for="vdValor">Valor</label>` +
+    `<input id="vdValor" inputmode="decimal" value="${x.valor == null ? "" : String(x.valor).replace(".", ",")}"></div>` +
+    `</div>` +
+    `<div class="campo"><label>Rótulo</label><div class="odo-paleta">` +
+    ROTULOS_VD.map(c => `<button class="odo-tinta${x.rotulo === c ? " on" : ""}" data-vdrot="${c}" ` +
+      `style="background:${c}" aria-label="Rótulo"></button>`).join("") +
+    `<button class="odo-tinta${x.rotulo ? "" : " on"}" data-vdrot="" style="background:#FFFFFF" aria-label="Sem rótulo"></button>` +
+    `</div></div>` +
+    (zap ? `<a class="btn-zap" href="https://wa.me/55${zap.replace(/^55/, "")}?text=${encodeURIComponent(modelo)}" ` +
+      `target="_blank" rel="noopener">Chamar no WhatsApp</a>`
+      : `<p class="sub">Sem telefone nesta proposta.</p>`) +
+    `<div class="campo"><label for="vdNota">Anotar o que foi conversado</label>` +
+    `<textarea id="vdNota" rows="2" placeholder="paciente pediu para retomar em janeiro..."></textarea></div>` +
+    `<div class="linha-form"><button class="btn" id="vdAddNota">Guardar anotação</button>` +
+    `<a class="btn-icone" href="#p-${encodeURIComponent(soDigitos(x.cpf) || normaliza(x.nome))}" ` +
+    `data-abrepessoa="${esc(soDigitos(x.cpf) || normaliza(x.nome))}">Abrir ficha</a></div>` +
+    (notas.length ? `<ul class="vd-notas">` + notas.map(c =>
+      `<li><p>${esc(c.texto)}</p><span class="sub">${esc(c.porNome) || esc(c.por)} · ${quandoFoi(c.em)}</span></li>`).join("") + `</ul>` : "") +
+    `</div>`;
+
+  const grava = async campos => {
+    try { await updateDoc(doc(db, "orcamentos", id), campos); }
+    catch (e) { toast("Não consegui gravar"); }
+  };
+  $("vdFechar").onclick = () => { pop.hidden = true; };
+  $("vdEtapa").onchange = async () => {
+    await grava({ situacao: $("vdEtapa").value, ...assina() });
+    await registra("Etapa do orçamento alterada", x.nome, SIT_ORC[$("vdEtapa").value][0]);
+    abreCartaoVenda(id);
+  };
+  $("vdValor").onchange = () => grava({ valor: valorNum($("vdValor").value), ...assina() });
+  pop.querySelectorAll("[data-vdrot]").forEach(b => b.onclick = async () => {
+    await grava({ rotulo: b.getAttribute("data-vdrot"), ...assina() });
+    abreCartaoVenda(id);
+  });
+  $("vdAddNota").onclick = async () => {
+    const txt = $("vdNota").value.trim();
+    if (!txt) return;
+    const lista = [...(x.comentarios || []), { texto: txt.slice(0, 500), em: new Date().toISOString(),
+      por: estado.email, porNome: estado.nome || estado.email }].slice(-60);
+    await grava({ comentarios: lista, ...assina() });
+    toast("Anotação guardada");
+    abreCartaoVenda(id);
+  };
+}
+
+function ligaVendas() {
+  ["vdBusca", "vdProf", "vdPeriodo"].forEach(id => {
+    const e = $(id); if (e) e.oninput = e.onchange = renderVendas;
+  });
+  const f = $("vdFunil");
+  if (!f) return;
+  f.addEventListener("click", e => {
+    const c = e.target.closest("[data-vd]");
+    if (c) abreCartaoVenda(c.getAttribute("data-vd"));
+  });
+  /* arrastar o cartão de uma coluna para a outra */
+  f.addEventListener("dragstart", e => {
+    const c = e.target.closest("[data-vd]");
+    if (!c) return;
+    vdArrastando = c.getAttribute("data-vd");
+    c.classList.add("arrastando");
+  });
+  f.addEventListener("dragend", e => {
+    const c = e.target.closest("[data-vd]");
+    if (c) c.classList.remove("arrastando");
+    f.querySelectorAll(".kb-lista.sobre").forEach(l => l.classList.remove("sobre"));
+    vdArrastando = null;
+  });
+  f.addEventListener("dragover", e => {
+    const l = e.target.closest("[data-alvo]");
+    if (!l || !vdArrastando) return;
+    e.preventDefault();
+    f.querySelectorAll(".kb-lista.sobre").forEach(o => o.classList.remove("sobre"));
+    l.classList.add("sobre");
+  });
+  f.addEventListener("drop", async e => {
+    const l = e.target.closest("[data-alvo]");
+    if (!l || !vdArrastando) return;
+    e.preventDefault();
+    const id = vdArrastando, nova = l.getAttribute("data-alvo");
+    vdArrastando = null;
+    f.querySelectorAll(".kb-lista.sobre").forEach(o => o.classList.remove("sobre"));
+    const x = (estado.orc || []).find(a => a.id === id);
+    if (!x || etapa(x) === nova) return;
+    try {
+      await updateDoc(doc(db, "orcamentos", id), { situacao: nova, ...assina() });
+      await registra("Etapa do orçamento alterada", x.nome, SIT_ORC[nova][0]);
+      toast(x.nome + " → " + SIT_ORC[nova][0]);
+    } catch (err) { toast("Não consegui mover"); }
+  });
 }
 
 /* ---------- próteses ---------- */
@@ -4760,13 +4954,14 @@ function preencheProfs() {
   const lista = [...nomes].sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
   const dl = $("listaProfs");
   if (dl) dl.innerHTML = lista.map(n => `<option value="${esc(n)}">`).join("");
-  const sel = $("oqProf");
-  if (sel) {
+  ["oqProf", "vdProf"].forEach(id => {
+    const sel = $(id);
+    if (!sel) return;
     const atual = sel.value;
     sel.innerHTML = `<option value="">Todos</option>` +
       lista.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
     sel.value = atual;
-  }
+  });
 }
 function preencheLabs() {
   const labs = [...new Set((estado.prot || []).map(x => x.lab).filter(Boolean))]

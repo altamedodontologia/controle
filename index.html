@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612141053">
+<link rel="stylesheet" href="styles.css?v=202612141116">
 </head>
 <body>
 
@@ -735,10 +735,38 @@
       <datalist id="listaProfs"></datalist>
       <datalist id="listaLabs"></datalist>
       <div class="subabas" role="tablist" aria-label="Seções da clínica">
-        <button class="subaba" role="tab" id="s-orc" aria-selected="true">Orçamentos</button>
+        <button class="subaba" role="tab" id="s-vendas" aria-selected="true">Vendas</button>
+              <button class="subaba" role="tab" id="s-orc" aria-selected="false">Orçamentos</button>
         <button class="subaba" role="tab" id="s-prot" aria-selected="false">Próteses</button>
         <button class="subaba" role="tab" id="s-est" aria-selected="false">Estoque</button>
       </div>
+
+      <section id="v-vendas" hidden>
+        <div class="secao-tit">
+          <h2>Vendas</h2>
+          <p>O funil dos orçamentos em colunas. Arraste o cartão de uma coluna para a outra conforme a conversa com o paciente anda, ou abra o cartão para mudar a etapa, anotar o que foi dito e chamar no WhatsApp.</p>
+        </div>
+        <div class="tiles" id="vdTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Funil</h3><span class="sub" id="vdSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="vdBusca">Buscar</label>
+                <input id="vdBusca" placeholder="paciente, CPF ou tratamento" autocomplete="off"></div>
+              <div class="campo"><label for="vdProf">Profissional</label><select id="vdProf"></select></div>
+              <div class="campo"><label for="vdPeriodo">Proposta</label>
+                <select id="vdPeriodo">
+                  <option value="0">Qualquer data</option>
+                  <option value="30">Últimos 30 dias</option>
+                  <option value="90">Últimos 90 dias</option>
+                  <option value="365">Último ano</option>
+                </select></div>
+            </div>
+          </div>
+          <div class="bloco-corpo"><div class="kanban" id="vdFunil"></div></div>
+        </div>
+        <div class="ag-pop" id="vdPop" hidden role="dialog" aria-modal="true" aria-label="Orçamento"></div>
+      </section>
 
       <section id="v-orc" hidden>
         <div class="secao-tit">
@@ -767,8 +795,9 @@
               <div class="campo"><label for="ocSit">Situação</label>
                 <select id="ocSit">
                   <option value="aberto">Em aberto</option>
-                  <option value="aprovado">Aprovado</option>
-                  <option value="recusado">Recusado</option>
+                  <option value="andamento">Em andamento</option>
+                  <option value="ganha">Ganha</option>
+                  <option value="perdida">Perdida</option>
                 </select></div>
               <div class="campo campo-botao"><button class="btn" id="ocSalvar">Salvar orçamento</button></div>
             </div>
@@ -784,8 +813,9 @@
               <div class="campo"><label for="oqSit">Situação</label>
                 <select id="oqSit">
                   <option value="aberto">Em aberto</option>
-                  <option value="aprovado">Aprovados</option>
-                  <option value="recusado">Recusados</option>
+                  <option value="andamento">Em andamento</option>
+                  <option value="ganha">Ganhas</option>
+                  <option value="perdida">Perdidas</option>
                   <option value="__todos">Todas</option>
                 </select></div>
               <div class="campo"><label for="oqProf">Profissional</label><select id="oqProf"></select></div>
@@ -1466,6 +1496,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612141053"></script>
+<script type="module" src="app.js?v=202612141116"></script>
 </body>
 </html>
