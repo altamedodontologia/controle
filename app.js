@@ -56,6 +56,7 @@ const estado = {
   sd: null, sdCarregado: false,
   orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false,
   tar: [], tarCarregado: false, agd: [], agdCarregado: false, ret: [], retCarregado: false,
+  base: [], baseCarregado: false,
   compromissos: [], agCarregado: false,
   contatos: [], contatosCarregado: false,
   marca: null, marcaCarregada: false,
@@ -261,7 +262,8 @@ const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-pac","v-pac"],
    trabalha o dia todo e por isso precisa ficar curta. */
 const GRUPOS = {
   "v-pac": [["s-ficha", "v-ficha"], ["s-perdidos", "v-recup"],
-            ["s-novos", "v-pacientes"], ["s-limp", "v-limpezas"], ["s-ret", "v-ret"]],
+            ["s-novos", "v-pacientes"], ["s-limp", "v-limpezas"],
+            ["s-base", "v-base"], ["s-ret", "v-ret"]],
   "v-agenda": [["s-agEq", "v-agd-eq"], ["s-agDent", "v-agd-dent"], ["s-agTar", "v-agd-tar"]],
   "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
   "v-clinica": [["s-orc", "v-orc"], ["s-prot", "v-prot"], ["s-est", "v-est"]],
@@ -668,11 +670,12 @@ function render() {
   if (emPac && !$("v-recup").hidden) { carregaRecup(); renderRecup(); }
   if (emPac && !$("v-limpezas").hidden) { carregaLimpezas(); renderLimpezas(); }
   if (emPac && !$("v-ret").hidden) { carregaRet(); renderRet(); }
+  if (emPac && !$("v-base").hidden) { carregaBase(); renderBase(); }
   const emAg = !$("v-agenda").hidden;
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (emAg && !$("v-agd-dent").hidden) { carregaAgd(); renderAgd(); }
   if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
-  if (emPac && !$("v-ficha").hidden) { carregaLimpezas(); carregaRecup(); carregaContatos();
+  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
@@ -1075,6 +1078,7 @@ function pessoasConhecidas() {
   (estado.fin || []).forEach(f => põe(f.cpf, f.nome, f.telefone, "Financeiro"));
   (estado.recup || []).forEach(r => põe(r.cpf, r.nome, r.telefone, "Recuperação"));
   (estado.pacientes || []).forEach(x => põe(x.cpf, x.nome, x.telefone, "Prospecção"));
+  (estado.base || []).forEach(x => põe(x.cpf, x.nome, x.telefone, "Cadastro"));
   (estado.contatos || []).forEach(c => põe(c.cpf, c.nome, c.telefone, "Ficha"));
   return mapa;
 }
@@ -1797,6 +1801,7 @@ const ZERAR = {
   zerEx:    { col: "exames",      rot: "exames por dentista",      ids: () => estado.exames.map(x => String(x.id)) },
   zerEx2:   { col: "exames",      rot: "exames por dentista",      ids: () => estado.exames.map(x => String(x.id)) },
   zerLe:    { col: "leads",       rot: "dentistas da prospecção",   ids: () => estado.leads.map(x => String(x.id)) },
+  zerBa:    { col: "cadastro",    rot: "cadastro de pacientes",     ids: () => estado.base.map(x => String(x.id)) },
 };
 async function apagaTudo(b) {
   const cfg = ZERAR[b.id];
@@ -5027,3 +5032,154 @@ function ligaExtras() {
     }
   });
 }
+
+/* ===================== cadastro de pacientes =====================
+   A base inteira exportada do Simples Dental. Antes, a Ficha do paciente
+   só conhecia quem tivesse aparecido numa planilha de limpeza, de débito
+   ou de recuperação. Com a base carregada ela reconhece qualquer pessoa
+   da clínica, e o CPF vira a chave que liga tudo o mais. */
+
+async function carregaBase() {
+  if (estado.baseCarregado) return;
+  estado.baseCarregado = true;
+  onSnapshot(collection(db, "cadastro"), snap => {
+    estado.base = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-base").hidden) renderBase();
+    if (!$("v-ficha").hidden) renderFicha();
+  }, () => toast("Não consegui ler o cadastro de pacientes"));
+}
+
+function renderBase() {
+  const b = estado.base || [];
+  const semCpf = b.filter(x => !soDigitos(x.cpf)).length;
+  const semCel = b.filter(x => !soDigitos(x.telefone)).length;
+  const semIdade = b.filter(x => !x.idade).length;
+  $("baseTiles").innerHTML =
+    tile("Pacientes", b.length ? b.length.toLocaleString("pt-BR") : "—", "cadastrados na clínica", "destaque") +
+    tile("Sem CPF", semCpf ? semCpf.toLocaleString("pt-BR") : "—",
+         b.length ? (100 * semCpf / b.length).toFixed(0) + "% da base" : "", "", semCpf ? "crit" : "ok") +
+    tile("Sem celular", semCel ? semCel.toLocaleString("pt-BR") : "—", "não dá para contatar", "", semCel ? "warn" : "ok") +
+    tile("Sem idade", semIdade ? semIdade.toLocaleString("pt-BR") : "—", "cadastro incompleto");
+
+  const t = $("tabBase");
+  if (!b.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Cadastro vazio</strong>` +
+      `Exporte a listagem de pacientes do Simples Dental e importe pela aba Configurações, em Importar dados.</div></td></tr></tbody>`;
+    $("baseSub").textContent = "";
+    return;
+  }
+  const q = normaliza($("bqBusca").value.trim());
+  const qd = soDigitos($("bqBusca").value);
+  const ff = $("bqFalta").value;
+  let itens = b.slice();
+  if (ff === "semcpf") itens = itens.filter(x => !soDigitos(x.cpf));
+  else if (ff === "semcel") itens = itens.filter(x => !soDigitos(x.telefone));
+  else if (ff === "semidade") itens = itens.filter(x => !x.idade);
+  if (q || qd.length >= 3) itens = itens.filter(x => (q && normaliza(x.nome).includes(q)) ||
+    (qd.length >= 3 && (soDigitos(x.cpf).includes(qd) || soDigitos(x.telefone).includes(qd))));
+  itens.sort((a, c) => String(a.nome).localeCompare(String(c.nome), "pt-BR"));
+
+  $("baseSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${b.length.toLocaleString("pt-BR")} pacientes`;
+  const mostra = itens.slice(0, 300);
+  t.innerHTML = `<thead><tr><th>Paciente</th><th>Idade</th><th>CPF</th><th>Celular</th></tr></thead><tbody>` +
+    mostra.map(x => `<tr><td><strong>${esc(x.nome)}</strong></td>` +
+      `<td>${x.idade ? x.idade + " anos" : "—"}</td>` +
+      `<td class="${soDigitos(x.cpf) ? "" : "crit"}">${soDigitos(x.cpf) || "sem CPF"}</td>` +
+      `<td>${esc(x.telefone) || "—"}</td></tr>`).join("") +
+    (itens.length > mostra.length
+      ? `<tr><td colspan="4"><span class="sub">Mostrando os primeiros ${mostra.length}. Refine a busca para ver o resto.</span></td></tr>`
+      : "") + "</tbody>";
+}
+
+/* lê a listagem exportada do Simples Dental. Aceita a planilha como ela
+   sai de lá, com Paciente, Prontuário, Idade, Documento e Celular, e
+   também uma planilha só com NOME e CPF. */
+function extraiBase(wb) {
+  const achados = {};
+  wb.SheetNames.forEach(nome => {
+    const linhas = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, defval: null, blankrows: false });
+    let hi = -1;
+    for (let i = 0; i < Math.min(linhas.length, 20); i++) {
+      const txt = normaliza((linhas[i] || []).join("|"));
+      if (txt.includes("PACIENTE") || txt.includes("NOME")) { hi = i; break; }
+    }
+    if (hi < 0) return;
+    const cab = (linhas[hi] || []).map(x => normaliza(x));
+    const ix = (...chaves) => cab.findIndex(c => c && chaves.some(k => c.includes(k)));
+    const iNome = ix("PACIENTE", "NOME");
+    const iDoc = ix("DOCUMENTO", "CPF");
+    const iCel = ix("CELULAR", "TELEFONE", "FONE");
+    const iIdade = ix("IDADE");
+    const iPront = ix("PRONTUARIO");
+    if (iNome < 0) return;
+    for (let i = hi + 1; i < linhas.length; i++) {
+      const L = linhas[i] || [];
+      const nm = String(L[iNome] ?? "").trim();
+      if (!nm) continue;
+      const cpf = iDoc >= 0 ? soDigitos(L[iDoc]) : "";
+      const id = cpf ? "cpf-" + cpf : "n-" + slug(nm).slice(0, 60);
+      const m = iIdade >= 0 ? String(L[iIdade] ?? "").match(/(\d+)/) : null;
+      achados[id] = {
+        id, nome: nm, cpf,
+        telefone: iCel >= 0 ? soDigitos(L[iCel]) : "",
+        idade: m ? parseInt(m[1], 10) : null,
+        prontuario: iPront >= 0 ? String(L[iPront] ?? "").trim() : "",
+        origem: "listagem do Simples Dental"
+      };
+    }
+  });
+  return achados;
+}
+
+async function gravaBase(lista) {
+  const btn = $("impBaOk");
+  if (btn) { btn.disabled = true; btn.textContent = "Gravando..."; }
+  try {
+    let lote = writeBatch(db), n = 0, feitos = 0;
+    for (const x of lista) {
+      lote.set(doc(db, "cadastro", x.id), { ...x, em: new Date().toISOString(), por: estado.email });
+      n++; feitos++;
+      if (n >= 400) {
+        await lote.commit(); lote = writeBatch(db); n = 0;
+        if (btn) btn.textContent = `Gravando... ${feitos} de ${lista.length}`;
+      }
+    }
+    if (n) await lote.commit();
+    await registra("Cadastro de pacientes importado", "", `${lista.length} pacientes`);
+    toast(`${lista.length} pacientes no cadastro`);
+    if (btn) { btn.textContent = "Gravado"; }
+  } catch (e) {
+    toast("Não consegui gravar o cadastro");
+    if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo"; }
+  }
+}
+
+$("impBaArq") && ($("impBaArq").onchange = async () => {
+  const alvo = $("impBaPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const wb = await lerArquivo($("impBaArq"));
+    const lista = Object.values(extraiBase(wb));
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava uma coluna Paciente ou Nome, e de preferência Documento e Celular ao lado.</p>`;
+      return;
+    }
+    const semCpf = lista.filter(x => !x.cpf).length;
+    const semCel = lista.filter(x => !x.telefone).length;
+    const semIdade = lista.filter(x => !x.idade).length;
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Conferência</th><th class="n">Pacientes</th></tr></thead><tbody>` +
+      `<tr><td class="nome-prof">Total na planilha</td><td class="n">${lista.length}</td></tr>` +
+      `<tr><td class="nome-prof">Sem CPF</td><td class="n">${semCpf}</td></tr>` +
+      `<tr><td class="nome-prof">Sem celular</td><td class="n">${semCel}</td></tr>` +
+      `<tr><td class="nome-prof">Sem idade</td><td class="n">${semIdade}</td></tr>` +
+      `</tbody></table></div>` +
+      `<p class="pe" style="margin:12px 0">Quem tem CPF entra pelo CPF, quem não tem entra pelo nome. ` +
+      `Reimportar a mesma planilha atualiza os cadastros em vez de duplicar.</p>` +
+      `<button class="btn-primario" id="impBaOk">Gravar ${lista.length} pacientes</button>`;
+    $("impBaOk").onclick = () => gravaBase(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});

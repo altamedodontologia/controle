@@ -145,6 +145,13 @@ service cloud.firestore {
       allow read: if equipe() || fundadora();
       allow write: if gestao() || fundadora();
     }
+    // Cadastro de pacientes vindo do Simples Dental. A equipe le e importa;
+    // apagar a base inteira fica so com a conta dona.
+    match /cadastro/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if fundadora();
+    }
     match /indicadores/{doc} {
       allow read: if equipe() || fundadora();
       allow write: if gestao() || fundadora();

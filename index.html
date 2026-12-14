@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612132253">
+<link rel="stylesheet" href="styles.css?v=202612132315">
 </head>
 <body>
 
@@ -331,6 +331,7 @@
         <button class="subaba" role="tab" id="s-perdidos" aria-selected="false">Prospecção de perdidos</button>
         <button class="subaba" role="tab" id="s-novos" aria-selected="false">Prospecção novos pacientes</button>
         <button class="subaba" role="tab" id="s-limp" aria-selected="false">Limpezas V+B</button>
+        <button class="subaba" role="tab" id="s-base" aria-selected="false">Cadastro</button>
         <button class="subaba" role="tab" id="s-ret" aria-selected="false">Listas de retorno</button>
       </div>
       <section id="v-ficha" hidden>
@@ -451,6 +452,31 @@
           <div class="rolagem"><table id="tabPacientes"></table></div>
         </div>
       </section>
+      <section id="v-base" hidden>
+        <div class="secao-tit">
+          <h2>Cadastro de pacientes</h2>
+          <p>A base inteira de pacientes do Simples Dental. É daqui que a Ficha do paciente passa a reconhecer qualquer pessoa da clínica, e não só quem apareceu numa planilha de limpeza ou de débito.</p>
+        </div>
+        <div class="tiles" id="baseTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Pacientes</h3><span class="sub" id="baseSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="bqBusca">Buscar</label>
+                <input id="bqBusca" placeholder="nome, CPF ou celular" autocomplete="off"></div>
+              <div class="campo"><label for="bqFalta">Mostrar</label>
+                <select id="bqFalta">
+                  <option value="">Todos</option>
+                  <option value="semcpf">Sem CPF</option>
+                  <option value="semcel">Sem celular</option>
+                  <option value="semidade">Sem idade</option>
+                </select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabBase"></table></div>
+        </div>
+      </section>
+
       <section id="v-ret" hidden>
         <div class="secao-tit">
           <h2>Listas de retorno</h2>
@@ -1169,6 +1195,21 @@
 
         <div class="bloco">
           <div class="bloco-topo">
+            <h3>Cadastro de pacientes do Simples Dental</h3>
+            <span class="sub">Vira a base da subaba Cadastro e alimenta a busca da Ficha do paciente. Colunas Paciente, Documento, Celular, Idade e Prontuário.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impBaArq">Arquivo .xlsx</label>
+                <input type="file" id="impBaArq" accept=".xlsx,.xlsm,.xls"></div>
+            </div>
+            <div id="impBaPreview"></div>
+            <div style="margin-top:12px"><button class="btn zerar" id="zerBa" data-rotulo="o cadastro de pacientes" hidden>Selecionar todos e apagar</button></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
             <h3>Exames solicitados por dentista</h3>
             <span class="sub">Vira o ranking da subaba Exames solicitados. Colunas DENTISTA e QUANTIDADE, mais ANO ou DATA.</span>
           </div>
@@ -1359,6 +1400,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612132253"></script>
+<script type="module" src="app.js?v=202612132315"></script>
 </body>
 </html>
