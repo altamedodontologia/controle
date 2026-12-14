@@ -109,6 +109,24 @@ service cloud.firestore {
     // Panorama do Simples Dental mostrado no Painel. Guarda so numeros
     // somados, nunca nome de paciente. Quem tem gestao pode gravar porque a
     // ponte de sincronizacao roda na conta de quem esta logado.
+    // Modulos da aba Clinica. Toda a equipe le e registra, porque sao
+    // controles do dia a dia do atendimento. Apagar fica com a gestao, para
+    // ninguem sumir com uma peca ou com uma proposta sem deixar rastro.
+    match /orcamentos/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
+    match /proteses/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
+    match /estoque/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
     match /indicadores/{doc} {
       allow read: if equipe() || fundadora();
       allow write: if gestao() || fundadora();

@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612132109">
+<link rel="stylesheet" href="styles.css?v=202612132212">
 </head>
 <body>
 
@@ -74,6 +74,7 @@
     <button class="aba" role="tab" id="t-agenda" aria-selected="false">Agenda da equipe</button>
     <button class="aba" role="tab" id="t-listas" aria-selected="false" hidden>Listas de trabalho</button>
     <button class="aba" role="tab" id="t-crm" aria-selected="false">Prospecção de dentistas</button>
+    <button class="aba" role="tab" id="t-clinica" aria-selected="false">Clínica</button>
     <button class="aba" role="tab" id="t-contratos" aria-selected="false">Contratos</button>
     <button class="aba" role="tab" id="t-precos" aria-selected="false">Tabela valores Radiologia Odontológica</button>
     <button class="aba" role="tab" id="t-config" aria-selected="false" hidden>Configurações</button>
@@ -556,6 +557,178 @@
 
 
 
+
+    <section id="v-clinica" hidden>
+      <div class="secao-tit">
+        <h2>Clínica</h2>
+        <p>Orçamentos, próteses e estoque. O que o atendimento precisa acompanhar no dia a dia e hoje vive em caderno ou na memória de alguém.</p>
+      </div>
+      <datalist id="listaProfs"></datalist>
+      <datalist id="listaLabs"></datalist>
+      <div class="subabas" role="tablist" aria-label="Seções da clínica">
+        <button class="subaba" role="tab" id="s-orc" aria-selected="true">Orçamentos</button>
+        <button class="subaba" role="tab" id="s-prot" aria-selected="false">Próteses</button>
+        <button class="subaba" role="tab" id="s-est" aria-selected="false">Estoque</button>
+      </div>
+
+      <section id="v-orc" hidden>
+        <div class="secao-tit">
+          <h2>Orçamentos</h2>
+          <p>Proposta feita ao paciente, com valor e situação. A fila de contato mostra quem recebeu orçamento, não respondeu e está parado há tempo demais.</p>
+        </div>
+        <div class="tiles" id="orcTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Novo orçamento</h3><span class="sub">preenchimento rápido</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="ocNome">Paciente</label>
+                <input id="ocNome" placeholder="nome completo" autocomplete="off"></div>
+              <div class="campo"><label for="ocCpf">CPF</label>
+                <input id="ocCpf" placeholder="só números" autocomplete="off" inputmode="numeric"></div>
+              <div class="campo"><label for="ocTel">Telefone</label>
+                <input id="ocTel" placeholder="com DDD" autocomplete="off"></div>
+              <div class="campo"><label for="ocProf">Profissional</label><input id="ocProf" list="listaProfs" autocomplete="off"></div>
+            </div>
+            <div class="linha-form">
+              <div class="campo"><label for="ocTrat">Tratamento</label>
+                <input id="ocTrat" placeholder="implante, prótese..." autocomplete="off"></div>
+              <div class="campo"><label for="ocValor">Valor</label>
+                <input id="ocValor" placeholder="0,00" autocomplete="off" inputmode="decimal"></div>
+              <div class="campo"><label for="ocData">Data da proposta</label><input id="ocData" type="date"></div>
+              <div class="campo"><label for="ocSit">Situação</label>
+                <select id="ocSit">
+                  <option value="aberto">Em aberto</option>
+                  <option value="aprovado">Aprovado</option>
+                  <option value="recusado">Recusado</option>
+                </select></div>
+              <div class="campo campo-botao"><button class="btn" id="ocSalvar">Salvar orçamento</button></div>
+            </div>
+            <p class="sub" id="ocAviso"></p>
+          </div>
+        </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Propostas</h3><span class="sub" id="orcSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="oqBusca">Buscar</label>
+                <input id="oqBusca" placeholder="paciente, CPF ou tratamento" autocomplete="off"></div>
+              <div class="campo"><label for="oqSit">Situação</label>
+                <select id="oqSit">
+                  <option value="aberto">Em aberto</option>
+                  <option value="aprovado">Aprovados</option>
+                  <option value="recusado">Recusados</option>
+                  <option value="__todos">Todas</option>
+                </select></div>
+              <div class="campo"><label for="oqProf">Profissional</label><select id="oqProf"></select></div>
+              <div class="campo"><label for="oqDias">Parados há</label>
+                <select id="oqDias">
+                  <option value="0">Qualquer tempo</option>
+                  <option value="15">mais de 15 dias</option>
+                  <option value="30" selected>mais de 30 dias</option>
+                  <option value="90">mais de 90 dias</option>
+                </select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabOrc"></table></div>
+        </div>
+      </section>
+
+      <section id="v-prot" hidden>
+        <div class="secao-tit">
+          <h2>Controle de prótese</h2>
+          <p>Cada peça enviada ao laboratório, com dente, prazo e situação. O alerta de atraso aparece sozinho quando o prazo passa e a peça não voltou.</p>
+        </div>
+        <div class="tiles" id="protTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Nova peça</h3><span class="sub">registre no momento do envio</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="ptNome">Paciente</label>
+                <input id="ptNome" placeholder="nome completo" autocomplete="off"></div>
+              <div class="campo"><label for="ptProf">Dentista</label><input id="ptProf" list="listaProfs" autocomplete="off"></div>
+              <div class="campo"><label for="ptPeca">Peça</label>
+                <input id="ptPeca" placeholder="coroa, PPR, protocolo..." autocomplete="off"></div>
+              <div class="campo"><label for="ptDente">Dente ou região</label>
+                <input id="ptDente" placeholder="11, 36, superior total" autocomplete="off"></div>
+            </div>
+            <div class="linha-form">
+              <div class="campo"><label for="ptLab">Laboratório</label><input id="ptLab" list="listaLabs" autocomplete="off"></div>
+              <div class="campo"><label for="ptEnvio">Enviada em</label><input id="ptEnvio" type="date"></div>
+              <div class="campo"><label for="ptPrazo">Prazo prometido</label><input id="ptPrazo" type="date"></div>
+              <div class="campo"><label for="ptSit">Situação</label>
+                <select id="ptSit">
+                  <option value="laboratorio">No laboratório</option>
+                  <option value="prova">Em prova</option>
+                  <option value="pronta">Pronta, aguardando paciente</option>
+                  <option value="instalada">Instalada</option>
+                </select></div>
+              <div class="campo campo-botao"><button class="btn" id="ptSalvar">Salvar peça</button></div>
+            </div>
+            <p class="sub" id="ptAviso"></p>
+          </div>
+        </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Peças</h3><span class="sub" id="protSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="pqBusca">Buscar</label>
+                <input id="pqBusca" placeholder="paciente, peça ou laboratório" autocomplete="off"></div>
+              <div class="campo"><label for="pqSit">Situação</label>
+                <select id="pqSit">
+                  <option value="__abertas">Em andamento</option>
+                  <option value="laboratorio">No laboratório</option>
+                  <option value="prova">Em prova</option>
+                  <option value="pronta">Prontas</option>
+                  <option value="instalada">Instaladas</option>
+                  <option value="__todos">Todas</option>
+                </select></div>
+              <div class="campo"><label for="pqLab">Laboratório</label><select id="pqLab"></select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabProt"></table></div>
+        </div>
+      </section>
+
+      <section id="v-est" hidden>
+        <div class="secao-tit">
+          <h2>Estoque</h2>
+          <p>Produto, quantidade atual e mínimo. Quando a quantidade encosta no mínimo o item sobe para o topo da lista, marcado em vermelho.</p>
+        </div>
+        <div class="tiles" id="estTiles"></div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Novo produto</h3></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="esNome">Produto</label>
+                <input id="esNome" placeholder="anestésico, luva, resina..." autocomplete="off"></div>
+              <div class="campo"><label for="esUni">Unidade</label>
+                <input id="esUni" placeholder="caixa, frasco, unidade" autocomplete="off"></div>
+              <div class="campo"><label for="esQtd">Quantidade atual</label>
+                <input id="esQtd" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+              <div class="campo"><label for="esMin">Mínimo</label>
+                <input id="esMin" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+              <div class="campo campo-botao"><button class="btn" id="esSalvar">Salvar produto</button></div>
+            </div>
+            <p class="sub" id="esAviso"></p>
+          </div>
+        </div>
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Produtos</h3><span class="sub" id="estSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="eqBusca">Buscar</label>
+                <input id="eqBusca" placeholder="nome do produto" autocomplete="off"></div>
+              <div class="campo"><label for="eqFiltro">Mostrar</label>
+                <select id="eqFiltro">
+                  <option value="">Tudo</option>
+                  <option value="baixo">Só o que está no mínimo</option>
+                </select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabEst"></table></div>
+        </div>
+      </section>
+    </section>
 
     <section id="v-contratos" hidden>
       <div class="secao-tit">
@@ -1080,6 +1253,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=202612132109"></script>
+<script type="module" src="app.js?v=202612132212"></script>
 </body>
 </html>

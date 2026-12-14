@@ -54,6 +54,7 @@ const estado = {
   lim: [], limCarregado: false,
   aud: [], audCarregado: false, equipeAdmin: false, gerencia: false,
   sd: null, sdCarregado: false,
+  orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false,
   compromissos: [], agCarregado: false,
   contatos: [], contatosCarregado: false,
   marca: null, marcaCarregada: false,
@@ -250,7 +251,7 @@ function montaSeletores() {
 
 const VIEWS = [["t-painel","v-painel"],["t-lanc","v-lanc"],["t-pac","v-pac"],
   ["t-agenda","v-agenda"],["t-listas","v-listas"],
-  ["t-crm","v-dent"],["t-contratos","v-contratos"],["t-precos","v-precos"],
+  ["t-crm","v-dent"],["t-clinica","v-clinica"],["t-contratos","v-contratos"],["t-precos","v-precos"],
   ["t-config","v-config"]];
 
 /* Duas abas guardam várias telas dentro de si. Pacientes junta tudo que é
@@ -261,6 +262,7 @@ const GRUPOS = {
   "v-pac": [["s-ficha", "v-ficha"], ["s-perdidos", "v-recup"],
             ["s-novos", "v-pacientes"], ["s-limp", "v-limpezas"]],
   "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
+  "v-clinica": [["s-orc", "v-orc"], ["s-prot", "v-prot"], ["s-est", "v-est"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
                ["s-rel", "v-rel"], ["s-imp", "v-importar"], ["s-sd", "v-sd"]],
 };
@@ -667,6 +669,10 @@ function render() {
   if (emPac && !$("v-ficha").hidden) { carregaLimpezas(); carregaRecup(); carregaContatos();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
+  const emClin = !$("v-clinica").hidden;
+  if (emClin && !$("v-orc").hidden) { carregaOrc(); renderOrc(); }
+  if (emClin && !$("v-prot").hidden) { carregaProt(); renderProt(); }
+  if (emClin && !$("v-est").hidden) { carregaEst(); renderEst(); }
   if (!$("v-contratos").hidden) { carregaContratos(); renderContratos(); }
   const emConfig = !$("v-config").hidden;
   if (emConfig && !$("v-equipe").hidden) renderEquipe();
@@ -682,6 +688,7 @@ function iniciar() {
   if (iniciado) return;
   iniciado = true;
   montaSeletores();
+  ligaClinica();
   try {
     const salva = localStorage.getItem("altamed.aba");
     if (salva && VIEWS.some(([t]) => t === salva) && !$(salva).hidden) {
@@ -4376,4 +4383,356 @@ function renderSD() {
     ? "Fonte: " + (d.fonte || "sincronização") + "."
     : "Ainda sem leitura automática. Estes são os números do " + (d.fonte || "levantamento inicial")
       + ", e eles só mudam quando a sincronização com o Simples Dental gravar uma leitura nova.";
+}
+
+/* ===================== Clínica: orçamentos, próteses e estoque =====================
+   Três controles que a clínica faz hoje no papel. Ficam aqui, e não no
+   Simples Dental, porque é aqui que a gestão acompanha o que está parado:
+   proposta sem resposta, peça atrasada no laboratório e produto acabando.
+   A entrada é manual ou por planilha. Quando o token oficial de integração
+   sair, a sincronização grava nas mesmas coleções, sem mudar as telas. */
+
+const SIT_ORC = { aberto: ["Em aberto", "warn"], aprovado: ["Aprovado", "ok"], recusado: ["Recusado", "crit"] };
+const SIT_PROT = {
+  laboratorio: ["No laboratório", "warn"], prova: ["Em prova", "warn"],
+  pronta: ["Pronta", "ok"], instalada: ["Instalada", "ok"]
+};
+const PROT_ABERTAS = new Set(["laboratorio", "prova", "pronta"]);
+
+const novoId = p => p + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+function valorNum(t) {
+  const s = String(t || "").replace(/[R$\s.]/g, "").replace(",", ".");
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+const hojeIso = () => new Date().toISOString().slice(0, 10);
+function assina() {
+  return { por: estado.email, porNome: estado.nome || estado.email, em: new Date().toISOString() };
+}
+function selo(mapa, chave) {
+  const [rot, cor] = mapa[chave] || [chave || "—", ""];
+  return `<span class="selo ${cor}">${esc(rot)}</span>`;
+}
+
+/* ---------- orçamentos ---------- */
+async function carregaOrc() {
+  if (estado.orcCarregado) return;
+  estado.orcCarregado = true;
+  onSnapshot(collection(db, "orcamentos"), snap => {
+    estado.orc = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheProfs();
+    if (!$("v-orc").hidden) renderOrc();
+    if (!$("v-painel").hidden) renderPainel();
+  }, () => toast("Não consegui ler os orçamentos"));
+}
+
+function renderOrcTiles() {
+  const o = estado.orc || [];
+  const abertos = o.filter(x => (x.situacao || "aberto") === "aberto");
+  const soma = abertos.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  const parados = abertos.filter(x => diasDesde(x.data) > 30);
+  const aprov = o.filter(x => x.situacao === "aprovado");
+  const decididos = o.filter(x => x.situacao === "aprovado" || x.situacao === "recusado");
+  const taxa = decididos.length ? (100 * aprov.length / decididos.length) : 0;
+  $("orcTiles").innerHTML =
+    tile("Em aberto", abertos.length || "—", "propostas sem resposta", "destaque") +
+    tile("Valor parado", soma ? brl(soma) : "—", "soma do que está em aberto", "", "valor") +
+    tile("Parados +30 dias", parados.length || "—", "prioridade de contato", "",
+         parados.length ? "crit" : "") +
+    tile("Aprovados", aprov.length || "—", aprov.length ? brl(aprov.reduce((s, x) => s + (Number(x.valor) || 0), 0)) : "", "", "ok") +
+    tile("Taxa de aprovação", decididos.length ? taxa.toFixed(0) + "%" : "—", "sobre os já decididos", "",
+         taxa >= 50 ? "ok" : taxa >= 30 ? "warn" : "");
+}
+
+function renderOrc() {
+  renderOrcTiles();
+  const t = $("tabOrc");
+  const todos = estado.orc || [];
+  if (!todos.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhum orçamento ainda</strong>` +
+      `Cadastre o primeiro no formulário acima, ou importe a planilha de orçamentos pela aba Configurações.</div></td></tr></tbody>`;
+    $("orcSub").textContent = "";
+    return;
+  }
+  const q = normaliza($("oqBusca").value.trim());
+  const qd = soDigitos($("oqBusca").value);
+  const fs = $("oqSit").value, fp = $("oqProf").value, fd = +$("oqDias").value || 0;
+
+  let itens = todos.map(x => ({ ...x, _dias: diasDesde(x.data) }));
+  if (fs !== "__todos") itens = itens.filter(x => (x.situacao || "aberto") === fs);
+  if (fp) itens = itens.filter(x => x.prof === fp);
+  if (fd) itens = itens.filter(x => x._dias > fd);
+  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q) ||
+    normaliza(x.tratamento).includes(q) || (qd && soDigitos(x.cpf).includes(qd)));
+  itens.sort((a, b) => b._dias - a._dias || String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+
+  const soma = itens.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  $("orcSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${todos.length.toLocaleString("pt-BR")} propostas` +
+    (soma ? ` · ${brl(soma)}` : "");
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>` +
+      `Troque a situação ou o tempo de parada.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Paciente</th><th>Tratamento</th><th>Valor</th><th>Profissional</th>` +
+    `<th>Proposta</th><th>Parado</th><th>Situação</th>${estado.admin ? "<th></th>" : ""}</tr></thead><tbody>` +
+    itens.map(x => {
+      const alerta = (x.situacao || "aberto") === "aberto" && x._dias > 30 ? "crit" : "";
+      return `<tr><td><strong>${esc(x.nome)}</strong>${x.telefone ? `<br><span class="sub">${esc(x.telefone)}</span>` : ""}</td>` +
+        `<td>${esc(x.tratamento) || "—"}</td>` +
+        `<td>${x.valor == null ? "—" : brl(x.valor)}</td>` +
+        `<td>${esc(x.prof) || "—"}</td>` +
+        `<td>${dataBr(x.data)}</td>` +
+        `<td class="${alerta}">${x._dias} dias</td>` +
+        `<td><select class="mini" data-orcsit="${esc(x.id)}">` +
+        Object.keys(SIT_ORC).map(k => `<option value="${k}"${(x.situacao || "aberto") === k ? " selected" : ""}>${SIT_ORC[k][0]}</option>`).join("") +
+        `</select></td>` +
+        (estado.admin ? `<td><button class="btn-icone" data-orcdel="${esc(x.id)}">Remover</button></td>` : "") +
+        `</tr>`;
+    }).join("") + "</tbody>";
+}
+
+async function salvaOrc() {
+  const nome = $("ocNome").value.trim();
+  if (!nome) { $("ocAviso").textContent = "Falta o nome do paciente."; return; }
+  const id = novoId("orc");
+  const reg = {
+    id, nome, cpf: soDigitos($("ocCpf").value), telefone: $("ocTel").value.trim(),
+    prof: $("ocProf").value.trim(), tratamento: $("ocTrat").value.trim(),
+    valor: valorNum($("ocValor").value), data: $("ocData").value || hojeIso(),
+    situacao: $("ocSit").value, origem: "cadastro manual", ...assina()
+  };
+  try {
+    await setDoc(doc(db, "orcamentos", id), reg);
+    ["ocNome", "ocCpf", "ocTel", "ocTrat", "ocValor"].forEach(x => $(x).value = "");
+    $("ocAviso").textContent = "Orçamento de " + nome + " salvo.";
+    toast("Orçamento salvo");
+  } catch (e) { $("ocAviso").textContent = "Não consegui gravar. Confira as regras do banco."; }
+}
+
+/* ---------- próteses ---------- */
+async function carregaProt() {
+  if (estado.protCarregado) return;
+  estado.protCarregado = true;
+  onSnapshot(collection(db, "proteses"), snap => {
+    estado.prot = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheLabs();
+    if (!$("v-prot").hidden) renderProt();
+    if (!$("v-painel").hidden) renderPainel();
+  }, () => toast("Não consegui ler o controle de prótese"));
+}
+
+const atrasada = x => PROT_ABERTAS.has(x.situacao || "laboratorio") && x.prazo && x.prazo < hojeIso();
+
+function renderProtTiles() {
+  const p = estado.prot || [];
+  const andamento = p.filter(x => PROT_ABERTAS.has(x.situacao || "laboratorio"));
+  const atraso = andamento.filter(atrasada);
+  const prontas = p.filter(x => x.situacao === "pronta");
+  const mes = hojeIso().slice(0, 7);
+  const instaladas = p.filter(x => x.situacao === "instalada" && String(x.em || "").slice(0, 7) === mes);
+  $("protTiles").innerHTML =
+    tile("Em andamento", andamento.length || "—", "peças fora da clínica ou aguardando", "destaque") +
+    tile("Atrasadas", atraso.length || "—", "prazo venceu e não voltou", "", atraso.length ? "crit" : "ok") +
+    tile("Prontas", prontas.length || "—", "aguardando o paciente", "", prontas.length ? "warn" : "") +
+    tile("Instaladas no mês", instaladas.length || "—", "concluídas");
+}
+
+function renderProt() {
+  renderProtTiles();
+  const t = $("tabProt");
+  const todos = estado.prot || [];
+  if (!todos.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nenhuma peça registrada</strong>` +
+      `Cadastre a primeira no formulário acima, no momento em que ela for para o laboratório.</div></td></tr></tbody>`;
+    $("protSub").textContent = "";
+    return;
+  }
+  const q = normaliza($("pqBusca").value.trim());
+  const fs = $("pqSit").value, fl = $("pqLab").value;
+  let itens = todos.slice();
+  if (fs === "__abertas") itens = itens.filter(x => PROT_ABERTAS.has(x.situacao || "laboratorio"));
+  else if (fs !== "__todos") itens = itens.filter(x => (x.situacao || "laboratorio") === fs);
+  if (fl) itens = itens.filter(x => x.lab === fl);
+  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q) ||
+    normaliza(x.peca).includes(q) || normaliza(x.lab).includes(q));
+  itens.sort((a, b) => (atrasada(b) ? 1 : 0) - (atrasada(a) ? 1 : 0) ||
+    String(a.prazo || "9999").localeCompare(String(b.prazo || "9999")));
+
+  $("protSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${todos.length.toLocaleString("pt-BR")} peças`;
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada com esses filtros</strong>Troque a situação ou o laboratório.</div></td></tr></tbody>`;
+    return;
+  }
+  t.innerHTML = `<thead><tr><th>Paciente</th><th>Peça</th><th>Dente</th><th>Dentista</th>` +
+    `<th>Laboratório</th><th>Enviada</th><th>Prazo</th><th>Situação</th>${estado.admin ? "<th></th>" : ""}</tr></thead><tbody>` +
+    itens.map(x => {
+      const atr = atrasada(x);
+      const dias = atr ? diasDesde(x.prazo) : 0;
+      return `<tr><td><strong>${esc(x.nome)}</strong></td>` +
+        `<td>${esc(x.peca) || "—"}</td><td>${esc(x.dente) || "—"}</td><td>${esc(x.prof) || "—"}</td>` +
+        `<td>${esc(x.lab) || "—"}</td><td>${dataBr(x.envio)}</td>` +
+        `<td class="${atr ? "crit" : ""}">${dataBr(x.prazo)}${atr ? `<br><span class="sub">${dias} dias de atraso</span>` : ""}</td>` +
+        `<td><select class="mini" data-protsit="${esc(x.id)}">` +
+        Object.keys(SIT_PROT).map(k => `<option value="${k}"${(x.situacao || "laboratorio") === k ? " selected" : ""}>${SIT_PROT[k][0]}</option>`).join("") +
+        `</select></td>` +
+        (estado.admin ? `<td><button class="btn-icone" data-protdel="${esc(x.id)}">Remover</button></td>` : "") +
+        `</tr>`;
+    }).join("") + "</tbody>";
+}
+
+async function salvaProt() {
+  const nome = $("ptNome").value.trim();
+  if (!nome) { $("ptAviso").textContent = "Falta o nome do paciente."; return; }
+  const id = novoId("prot");
+  const reg = {
+    id, nome, prof: $("ptProf").value.trim(), peca: $("ptPeca").value.trim(),
+    dente: $("ptDente").value.trim(), lab: $("ptLab").value.trim(),
+    envio: $("ptEnvio").value || hojeIso(), prazo: $("ptPrazo").value || "",
+    situacao: $("ptSit").value, ...assina()
+  };
+  try {
+    await setDoc(doc(db, "proteses", id), reg);
+    ["ptNome", "ptPeca", "ptDente"].forEach(x => $(x).value = "");
+    $("ptAviso").textContent = "Peça de " + nome + " registrada.";
+    toast("Peça registrada");
+  } catch (e) { $("ptAviso").textContent = "Não consegui gravar. Confira as regras do banco."; }
+}
+
+/* ---------- estoque ---------- */
+async function carregaEst() {
+  if (estado.estCarregado) return;
+  estado.estCarregado = true;
+  onSnapshot(collection(db, "estoque"), snap => {
+    estado.est = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-est").hidden) renderEst();
+    if (!$("v-painel").hidden) renderPainel();
+  }, () => toast("Não consegui ler o estoque"));
+}
+
+const noMinimo = x => Number(x.qtd || 0) <= Number(x.min || 0);
+
+function renderEst() {
+  const p = estado.est || [];
+  const baixos = p.filter(noMinimo);
+  $("estTiles").innerHTML =
+    tile("Produtos", p.length || "—", "itens cadastrados", "destaque") +
+    tile("No mínimo", baixos.length || "—", "precisam de reposição", "", baixos.length ? "crit" : "ok");
+
+  const t = $("tabEst");
+  if (!p.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Estoque vazio</strong>` +
+      `Cadastre os produtos que vocês controlam de perto. Não precisa ser tudo, só o que falta e atrapalha.</div></td></tr></tbody>`;
+    $("estSub").textContent = "";
+    return;
+  }
+  const q = normaliza($("eqBusca").value.trim());
+  let itens = p.slice();
+  if ($("eqFiltro").value === "baixo") itens = itens.filter(noMinimo);
+  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q));
+  itens.sort((a, b) => (noMinimo(b) ? 1 : 0) - (noMinimo(a) ? 1 : 0) ||
+    String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+
+  $("estSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${p.length.toLocaleString("pt-BR")} produtos`;
+  t.innerHTML = `<thead><tr><th>Produto</th><th>Unidade</th><th>Quantidade</th><th>Mínimo</th>` +
+    `<th>Movimentar</th>${estado.admin ? "<th></th>" : ""}</tr></thead><tbody>` +
+    itens.map(x => `<tr><td><strong>${esc(x.nome)}</strong></td><td>${esc(x.unidade) || "—"}</td>` +
+      `<td class="${noMinimo(x) ? "crit" : ""}">${Number(x.qtd || 0).toLocaleString("pt-BR")}</td>` +
+      `<td>${Number(x.min || 0).toLocaleString("pt-BR")}</td>` +
+      `<td><button class="btn-icone" data-estmov="${esc(x.id)}" data-passo="-1">Saiu 1</button> ` +
+      `<button class="btn-icone" data-estmov="${esc(x.id)}" data-passo="1">Entrou 1</button></td>` +
+      (estado.admin ? `<td><button class="btn-icone" data-estdel="${esc(x.id)}">Remover</button></td>` : "") +
+      `</tr>`).join("") + "</tbody>";
+}
+
+async function salvaEst() {
+  const nome = $("esNome").value.trim();
+  if (!nome) { $("esAviso").textContent = "Falta o nome do produto."; return; }
+  const id = novoId("est");
+  const reg = {
+    id, nome, unidade: $("esUni").value.trim(),
+    qtd: parseInt($("esQtd").value, 10) || 0, min: parseInt($("esMin").value, 10) || 0,
+    ...assina()
+  };
+  try {
+    await setDoc(doc(db, "estoque", id), reg);
+    ["esNome", "esUni", "esQtd", "esMin"].forEach(x => $(x).value = "");
+    $("esAviso").textContent = nome + " cadastrado.";
+    toast("Produto cadastrado");
+  } catch (e) { $("esAviso").textContent = "Não consegui gravar. Confira as regras do banco."; }
+}
+
+/* ---------- listas auxiliares e eventos ---------- */
+function preencheProfs() {
+  const nomes = new Set((estado.profs || []).map(p => p.nome || p).filter(Boolean));
+  (estado.orc || []).forEach(x => x.prof && nomes.add(x.prof));
+  (estado.prot || []).forEach(x => x.prof && nomes.add(x.prof));
+  const lista = [...nomes].sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
+  const dl = $("listaProfs");
+  if (dl) dl.innerHTML = lista.map(n => `<option value="${esc(n)}">`).join("");
+  const sel = $("oqProf");
+  if (sel) {
+    const atual = sel.value;
+    sel.innerHTML = `<option value="">Todos</option>` +
+      lista.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    sel.value = atual;
+  }
+}
+function preencheLabs() {
+  const labs = [...new Set((estado.prot || []).map(x => x.lab).filter(Boolean))]
+    .sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
+  const dl = $("listaLabs");
+  if (dl) dl.innerHTML = labs.map(n => `<option value="${esc(n)}">`).join("");
+  const sel = $("pqLab");
+  if (sel) {
+    const atual = sel.value;
+    sel.innerHTML = `<option value="">Todos</option>` +
+      labs.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    sel.value = atual;
+  }
+}
+
+function ligaClinica() {
+  $("ocSalvar").onclick = salvaOrc;
+  $("ptSalvar").onclick = salvaProt;
+  $("esSalvar").onclick = salvaEst;
+  ["oqBusca", "oqSit", "oqProf", "oqDias"].forEach(id => {
+    const e = $(id); if (e) e.oninput = e.onchange = renderOrc;
+  });
+  ["pqBusca", "pqSit", "pqLab"].forEach(id => {
+    const e = $(id); if (e) e.oninput = e.onchange = renderProt;
+  });
+  ["eqBusca", "eqFiltro"].forEach(id => {
+    const e = $(id); if (e) e.oninput = e.onchange = renderEst;
+  });
+
+  $("v-clinica").addEventListener("change", async ev => {
+    const o = ev.target.getAttribute("data-orcsit");
+    if (o) { await updateDoc(doc(db, "orcamentos", o), { situacao: ev.target.value, ...assina() }); return; }
+    const p = ev.target.getAttribute("data-protsit");
+    if (p) { await updateDoc(doc(db, "proteses", p), { situacao: ev.target.value, ...assina() }); }
+  });
+
+  $("v-clinica").addEventListener("click", async ev => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    const mov = b.getAttribute("data-estmov");
+    if (mov) {
+      const item = (estado.est || []).find(x => x.id === mov);
+      if (!item) return;
+      const nova = Math.max(0, Number(item.qtd || 0) + Number(b.getAttribute("data-passo")));
+      await updateDoc(doc(db, "estoque", mov), { qtd: nova, ...assina() });
+      return;
+    }
+    const alvo = [["data-orcdel", "orcamentos", "Orçamento"],
+                  ["data-protdel", "proteses", "Peça de prótese"],
+                  ["data-estdel", "estoque", "Produto do estoque"]]
+      .map(([at, col, rot]) => [b.getAttribute(at), col, rot]).find(([id]) => id);
+    if (!alvo) return;
+    const [id, col, rot] = alvo;
+    if (!estado.admin) { toast("Só quem tem senha de gestão remove"); return; }
+    await deleteDoc(doc(db, col, id));
+    await registra(rot + " removido", id, "");
+    toast(rot + " removido");
+  });
 }
