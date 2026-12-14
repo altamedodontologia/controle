@@ -634,3 +634,20 @@ a.nome-link:hover{text-decoration:underline}
 .btn-icone.zap:hover{border-color:#25D366}
 td.acoes .btn-icone{padding:6px 8px}
 td.acoes a.btn-icone{text-decoration:none}
+
+/* Faixa de alerta no topo da ficha: o que a equipe precisa ver antes de
+   encostar no paciente, como alergia ou gestação. */
+.faixa-alerta{display:flex;gap:10px;align-items:baseline;margin:-2px 0 14px;padding:11px 14px;
+  border-radius:12px;background:color-mix(in srgb,var(--crit) 12%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--crit) 45%,var(--line));color:var(--crit);font-size:14px}
+.faixa-alerta strong{font-weight:700;letter-spacing:.02em}
+
+/* Procedimentos com antes e depois. */
+.procs{display:grid;gap:12px}
+.proc-card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--surface-2)}
+.proc-topo{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.proc-fotos{display:flex;gap:12px;margin-top:10px;flex-wrap:wrap}
+.proc-fotos figure{margin:0;min-width:0}
+.proc-fotos img{max-width:220px;max-height:220px;width:auto;height:auto;border-radius:10px;
+  border:1px solid var(--line);display:block}
+.proc-fotos figcaption{font-size:11.5px;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.06em}

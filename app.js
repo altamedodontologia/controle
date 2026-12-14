@@ -58,6 +58,7 @@ const estado = {
   tar: [], tarCarregado: false, agd: [], agdCarregado: false, ret: [], retCarregado: false,
   base: [], baseCarregado: false, baseEdit: null,
   consultas: {}, consultasCarregado: false,
+  procs: [], procsCarregado: false,
   compromissos: [], agCarregado: false,
   contatos: [], contatosCarregado: false,
   marca: null, marcaCarregada: false,
@@ -676,7 +677,7 @@ function render() {
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (emAg && !$("v-agd-dent").hidden) { carregaAgd(); renderAgd(); }
   if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
-  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaLimpezas(); carregaRecup(); carregaContatos();
+  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaProcs(); carregaLimpezas(); carregaRecup(); carregaContatos();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
@@ -1226,6 +1227,7 @@ function renderFichaAberta() {
   const hist = [...(f?.interacoes || [])].sort((a, b) => String(b.em).localeCompare(String(a.em)));
   cx.hidden = false;
   cx.innerHTML =
+    (f?.alerta ? `<div class="faixa-alerta" role="alert"><strong>Atenção</strong>${esc(f.alerta)}</div>` : "") +
     `<div class="bloco-topo"><h3>${esc(p.nome)}</h3>` +
     `<span class="sub">${esc(cpfBr(p.cpf) || "sem CPF")}${p.telefone ? " · " + esc(p.telefone) : ""}</span>` +
     `<button class="btn-icone" id="fiFechar" style="margin-left:auto">Fechar ficha</button></div>` +
@@ -1252,6 +1254,9 @@ function renderFichaAberta() {
     `</select></div>` +
     `<div class="campo"><label for="fiResp">Responsável</label>` +
     `<input id="fiResp" list="listaEquipe" value="${esc(f?.responsavel || estado.nome || "")}"></div>` +
+    `<div class="campo" style="min-width:260px"><label for="fiAlerta">Alerta clínico</label>` +
+    `<input id="fiAlerta" placeholder="alergia, gestante, uso de anticoagulante" ` +
+    `value="${esc(f?.alerta || "").replace(/"/g, "&quot;")}"></div>` +
     `<div class="campo"><label for="fiOrigem">Como chegou</label>` +
     `<input id="fiOrigem" list="listaOrigens" value="${esc(f?.origem || "")}" placeholder="Instagram, indicação, Vida Mais..."></div>` +
     `<div class="campo"><label for="fiPassoData">Próximo passo em</label>` +
@@ -1284,10 +1289,12 @@ function renderFichaAberta() {
         `</tbody></table></div>`
       : `<div class="vazio"><strong>Nada registrado ainda</strong>Todo contato que a equipe registrar aparece aqui, com data e nome de quem fez.</div>`) +
 
-    /* histórico de consultas vindo do Simples Dental, só leitura */
+    /* procedimentos com antes e depois, e histórico de consultas */
+    blocoProcedimentos(p) +
     blocoConsultas(p) +
     `</div>`;
 
+  if ($("pcSalvar")) $("pcSalvar").onclick = () => salvaProcedimento(p);
   $("fiFechar").onclick = () => { fiAtual = null; renderFichaAberta(); };
   $("fiSalvar").onclick = () => salvaFicha(p);
   $("fiAddInt").onclick = () => addInteracao(p);
@@ -1304,6 +1311,7 @@ async function salvaFicha(p) {
     origem: $("fiOrigem").value.trim(),
     passoData: $("fiPassoData").value || "",
     passoOque: $("fiPassoOque").value.trim(),
+    alerta: ($("fiAlerta")?.value || "").trim(),
     interacoes: f?.interacoes || [],
     criadoPor: f?.criadoPor || estado.email, criadoEm: f?.criadoEm || new Date().toISOString(),
     porNome: estado.nome, por: estado.email, em: new Date().toISOString() };
@@ -1808,6 +1816,7 @@ const ZERAR = {
   zerLe:    { col: "leads",       rot: "dentistas da prospecção",   ids: () => estado.leads.map(x => String(x.id)) },
   zerBa:    { col: "cadastro",    rot: "cadastro de pacientes",     ids: () => estado.base.map(x => String(x.id)) },
   zerCo:    { col: "consultas",   rot: "histórico de consultas",    ids: () => Object.keys(estado.consultas || {}) },
+  zerPc:    { col: "procedimentos", rot: "procedimentos com foto",   ids: () => estado.procs.map(x => String(x.id)) },
 };
 async function apagaTudo(b) {
   const cfg = ZERAR[b.id];
@@ -5072,6 +5081,20 @@ function ligaExtras() {
       toast("Cadastro apagado");
       return;
     }
+    const pd = b.getAttribute("data-procdel");
+    if (pd) {
+      if (!(estado.admin || estado.dono)) { toast("Só quem tem senha de gestão apaga procedimento"); return; }
+      if (b.dataset.confirmar !== "1") {
+        b.dataset.confirmar = "1"; b.textContent = "Confirmar"; b.classList.add("perigo");
+        setTimeout(() => { if (b.isConnected && b.dataset.confirmar === "1") {
+          b.dataset.confirmar = ""; b.textContent = "Apagar"; b.classList.remove("perigo"); } }, 5000);
+        return;
+      }
+      await deleteDoc(doc(db, "procedimentos", pd));
+      await registra("Procedimento apagado", pd, "");
+      toast("Procedimento apagado");
+      return;
+    }
     const rk = b.getAttribute("data-retok");
     if (rk) {
       const x = (estado.ret || []).find(t => t.id === rk);
@@ -5511,3 +5534,96 @@ $("impCoArq") && ($("impCoArq").onchange = async () => {
     alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
   }
 });
+
+/* ===================== procedimentos do paciente, com antes e depois =====
+   Um documento por procedimento, não por paciente, para a foto caber: o
+   Firestore limita cada documento a 1 MB e duas fotos comprimidas ocupam
+   cerca de 120 KB. Enquanto o armazenamento de arquivos do Firebase não
+   estiver ligado, a imagem vai reduzida para dentro do próprio registro.
+   Serve para a equipe comparar, não como documentação clínica. */
+
+const FOTO_LADO = 900;      /* maior lado da imagem guardada */
+const FOTO_QUALIDADE = 0.62;
+
+async function comprimeFoto(file) {
+  if (!file) return "";
+  if (!/^image\//.test(file.type)) throw new Error("Isso não é uma imagem.");
+  const bmp = await createImageBitmap(file);
+  const escala = Math.min(1, FOTO_LADO / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * escala);
+  c.height = Math.round(bmp.height * escala);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close && bmp.close();
+  return c.toDataURL("image/jpeg", FOTO_QUALIDADE);
+}
+
+async function carregaProcs() {
+  if (estado.procsCarregado) return;
+  estado.procsCarregado = true;
+  onSnapshot(collection(db, "procedimentos"), snap => {
+    estado.procs = snap.docs.map(d => d.data()).filter(Boolean);
+    if (!$("v-ficha").hidden) renderFichaAberta();
+  }, () => { estado.procs = []; });
+}
+
+const procsDe = p => (estado.procs || [])
+  .filter(x => x.chave === chaveDe(p.cpf, p.nome))
+  .sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+
+function blocoProcedimentos(p) {
+  const lista = procsDe(p);
+  const pode = estado.admin || estado.dono || estado.lancamento !== false;
+  return `<h4 style="margin:18px 0 8px">Procedimentos</h4>` +
+    (pode ? `<div class="linha-form" style="margin-bottom:12px">` +
+      `<div class="campo"><label for="pcNome">Procedimento</label>` +
+      `<input id="pcNome" placeholder="limpeza, clareamento, implante..." autocomplete="off"></div>` +
+      `<div class="campo"><label for="pcData">Data</label><input id="pcData" type="date" value="${hojeIso()}"></div>` +
+      `<div class="campo"><label for="pcProf">Profissional</label><input id="pcProf" list="listaProfs" autocomplete="off"></div>` +
+      `<div class="campo"><label for="pcValor">Valor</label><input id="pcValor" placeholder="0,00" inputmode="decimal" autocomplete="off"></div>` +
+      `</div>` +
+      `<div class="linha-form" style="margin-bottom:6px">` +
+      `<div class="campo"><label for="pcAntes">Foto antes</label><input id="pcAntes" type="file" accept="image/*"></div>` +
+      `<div class="campo"><label for="pcDepois">Foto depois</label><input id="pcDepois" type="file" accept="image/*"></div>` +
+      `<div class="campo campo-botao"><button class="btn" id="pcSalvar">Salvar procedimento</button></div>` +
+      `</div><p class="sub" id="pcAviso" style="margin:0 0 14px">As fotos são reduzidas antes de salvar. ` +
+      `Use só com o consentimento do paciente, e lembre que imagem de antes e depois tem regra própria do CFO para divulgação.</p>` : "") +
+    (lista.length
+      ? `<div class="procs">` + lista.map(x => `<div class="proc-card">` +
+          `<div class="proc-topo"><strong>${esc(x.nome)}</strong>` +
+          `<span class="sub">${dataBr(x.data)}${x.prof ? " · " + esc(x.prof) : ""}` +
+          `${x.valor != null ? " · " + brl(x.valor) : ""}</span>` +
+          ((estado.admin || estado.dono) ? `<button class="btn-icone" data-procdel="${esc(x.id)}" style="margin-left:auto">Apagar</button>` : "") +
+          `</div>` +
+          ((x.antes || x.depois) ? `<div class="proc-fotos">` +
+            (x.antes ? `<figure><img src="${x.antes}" alt="Antes do procedimento ${esc(x.nome)}"><figcaption>Antes</figcaption></figure>` : "") +
+            (x.depois ? `<figure><img src="${x.depois}" alt="Depois do procedimento ${esc(x.nome)}"><figcaption>Depois</figcaption></figure>` : "") +
+            `</div>` : "") +
+          `</div>`).join("") + `</div>`
+      : `<div class="vazio"><strong>Nenhum procedimento registrado</strong>` +
+        `Registre aqui o que foi feito, com foto de antes e depois quando fizer sentido.</div>`);
+}
+
+async function salvaProcedimento(p) {
+  const av = $("pcAviso");
+  const nome = $("pcNome").value.trim();
+  if (!nome) { av.textContent = "Falta o nome do procedimento."; return; }
+  av.textContent = "Preparando as fotos...";
+  try {
+    const antes = await comprimeFoto($("pcAntes").files[0]);
+    const depois = await comprimeFoto($("pcDepois").files[0]);
+    const id = novoId("proc");
+    await setDoc(doc(db, "procedimentos", id), {
+      id, chave: chaveDe(p.cpf, p.nome), cpf: soDigitos(p.cpf), paciente: p.nome,
+      nome, data: $("pcData").value || hojeIso(), prof: $("pcProf").value.trim(),
+      valor: valorNum($("pcValor").value), antes, depois, ...assina()
+    });
+    await registra("Procedimento registrado", id, p.nome + " · " + nome);
+    av.textContent = "Procedimento salvo.";
+    toast("Procedimento salvo");
+  } catch (e) {
+    av.textContent = /1048576|longer than|exceeds/i.test(String(e.message))
+      ? "A foto ficou grande demais para o banco. Tente uma imagem menor."
+      : "Não consegui salvar: " + e.message;
+  }
+}

@@ -149,6 +149,13 @@ service cloud.firestore {
     // apagar a base inteira fica so com a conta dona.
     // Historico de consultas vindo do Simples Dental: um documento por
     // paciente. A equipe le e importa; apagar tudo fica com a conta dona.
+    // Procedimentos do paciente, com foto de antes e depois guardada
+    // reduzida dentro do proprio registro. Dado sensivel: so a equipe le.
+    match /procedimentos/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update: if equipe() || fundadora();
+      allow delete: if gestao() || fundadora();
+    }
     match /consultas/{doc} {
       allow read: if equipe() || fundadora();
       allow create, update: if equipe() || fundadora();
