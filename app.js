@@ -5390,12 +5390,14 @@ function distribui(itens) {
 
 function blocoAtendimento(x) {
   const topo = ((x._ini - AG_INI * 60) / AG_PASSO) * AG_ALT;
-  const alt = Math.max(AG_ALT * 1.6, ((x._fim - x._ini) / AG_PASSO) * AG_ALT - 2);
+  /* altura mínima que ainda cabe horário e nome em duas linhas, como na
+     agenda que a clínica já usa. Abaixo disso o bloco mostra só o nome. */
+  const alt = Math.max(36, ((x._fim - x._ini) / AG_PASSO) * AG_ALT - 2);
   const larg = 100 / x._de, esq = x._col * larg;
   const cor = corDoBloco(x);
   const risco = /^canc/.test(x.situacao || "") || x.situacao === "falta";
   /* bloco curto mostra só o nome: horário e nome juntos não cabem */
-  const curto = alt < 34;
+  const curto = alt < 36;
   const passada = (x.data || "") < hojeIso();
   return `<button class="ag-bloco${risco ? " riscado" : ""}${curto ? " curto" : ""}` +
     `${passada ? " passada" : ""}" data-ag="${esc(x.id)}" ` +

@@ -829,3 +829,12 @@ td.acoes a.btn-icone{text-decoration:none}
 .ag-nav{position:relative}
 .ag-grade.compacta .ag-bloco .ag-hora{display:none}
 .ag-grade.apaga-passadas .ag-bloco.passada{opacity:.45}
+
+/* ajustes finos da grade, para o bloco respirar como no modelo */
+.ag-bloco .ag-nome{padding-right:15px}
+.ag-bloco .ag-hora{padding-right:15px;display:block;font-size:.7rem;opacity:.92;line-height:1.2}
+.ag-horas{padding-top:2px}
+.ag-horas span{transform:translateY(-1px)}
+.ag-lado-inteiro{z-index:7}
+.ag-bloco{padding:4px 7px;line-height:1.25}
+.ag-bloco.curto{padding:2px 7px}
