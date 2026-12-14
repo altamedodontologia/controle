@@ -4522,7 +4522,15 @@ function ligaPonte() {
             }
             if (k) await lote.commit();
             c.gravados += n;
-          } catch (e) { c.erros++; c.aviso = e.code || e.message; }
+            /* avisa quem mandou que este lote já está no servidor, para ele
+               só então mandar o próximo. É o que impede a fila de crescer. */
+            try { ev.source.postMessage({ tipo: "ok", lote: d.seq, gravados: c.gravados },
+              "https://app.simplesdental.com"); } catch (e2) {}
+          } catch (e) {
+            c.erros++; c.aviso = e.code || e.message;
+            try { ev.source.postMessage({ tipo: "erro", lote: d.seq, motivo: c.aviso },
+              "https://app.simplesdental.com"); } catch (e2) {}
+          }
           c.fila--;
         });
       };
