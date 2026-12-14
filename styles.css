@@ -793,3 +793,39 @@ td.acoes a.btn-icone{text-decoration:none}
 /* total do extrato de comissões */
 .r-total{margin:10px 0 0;padding:9px 13px;background:color-mix(in srgb, var(--r-cor) 7%, transparent);
   border-left:3px solid var(--r-cor);border-radius:0 6px 6px 0;font-size:13px}
+
+/* aviso de valor abaixo do piso da tabela */
+.piso-furado{color:var(--crit);font-weight:600}
+
+/* ---------- agenda no formato que a clínica já conhece ---------- */
+.ag-ponto{position:absolute;top:5px;right:5px;width:9px;height:9px;border-radius:50%;
+  box-shadow:0 0 0 1.5px rgba(255,255,255,.85)}
+.ag-bloco{position:relative}
+.ag-cabe{flex-direction:row;align-items:baseline;gap:5px}
+.ag-cabe .ag-sem{font-size:.74rem;text-transform:none;color:var(--muted);font-weight:600}
+.ag-cabe strong{font-size:1.15rem;line-height:1;font-weight:650}
+.ag-cabe .ag-mes{font-size:.74rem;color:var(--muted)}
+.ag-col.hoje{box-shadow:inset 2px 0 0 var(--azul)}
+.ag-col.hoje .ag-cabe strong{color:var(--azul)}
+.ag-lado-inteiro{height:30px;display:flex;align-items:center;justify-content:flex-end;
+  padding-right:7px;font-size:.68rem;color:var(--muted);border-bottom:1px solid var(--line);
+  position:sticky;top:42px;background:var(--surface);z-index:6;text-align:right;line-height:1.1}
+.ag-inteiro{min-height:30px;border-bottom:1px solid var(--line);padding:3px;
+  display:flex;flex-direction:column;gap:2px;position:sticky;top:42px;background:var(--surface);z-index:4}
+.ag-todo{border:0;border-radius:4px;padding:3px 7px;font:inherit;font-size:.74rem;
+  text-align:left;cursor:pointer;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-mais{margin-left:auto;width:34px;height:34px;border-radius:50%;border:0;cursor:pointer;
+  background:#3FB68B;color:#fff;font-size:21px;line-height:1;font-weight:400;
+  box-shadow:0 2px 6px rgba(63,182,139,.4)}
+.ag-mais:hover{background:#34a37b}
+.ag-olho{margin-left:4px}
+.ag-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:290px;
+  background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:13px 15px;
+  box-shadow:0 10px 32px rgba(16,32,52,.17)}
+.ag-menu h4{margin:0 0 10px;font-size:.82rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.ag-menu label{display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:6px 0;font-size:.88rem;cursor:pointer}
+.ag-menu input{width:17px;height:17px;accent-color:var(--azul);cursor:pointer}
+.ag-nav{position:relative}
+.ag-grade.compacta .ag-bloco .ag-hora{display:none}
+.ag-grade.apaga-passadas .ag-bloco.passada{opacity:.45}

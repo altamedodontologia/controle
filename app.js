@@ -61,6 +61,7 @@ const estado = {
   base: [], baseCarregado: false, baseEdit: null,
   retRegras: {},
   com: [], comCarregado: false, pctCom: {}, pctCarregado: false,
+  cat: [], catCarregado: false,
   consultas: {}, consultasCarregado: false,
   evol: {}, evolCarregado: false,
   procs: [], procsCarregado: false,
@@ -347,8 +348,8 @@ const GRUPOS = {
             ["s-base", "v-base"], ["s-ret", "v-ret"]],
   "v-agenda": [["s-agEq", "v-agd-eq"], ["s-agDent", "v-agd-dent"], ["s-agTar", "v-agd-tar"]],
   "v-dent": [["s-prosp", "v-crm"], ["s-exames", "v-exames"]],
-  "v-clinica": [["s-vendas", "v-vendas"], ["s-com", "v-com"], ["s-orc", "v-orc"],
-               ["s-prot", "v-prot"], ["s-est", "v-est"]],
+  "v-clinica": [["s-vendas", "v-vendas"], ["s-com", "v-com"], ["s-tab", "v-tab"],
+               ["s-orc", "v-orc"], ["s-prot", "v-prot"], ["s-est", "v-est"]],
   "v-config": [["s-aud", "v-auditoria"], ["s-equipe", "v-equipe"], ["s-fin", "v-fin"],
                ["s-rel", "v-rel"], ["s-pct", "v-pct"], ["s-bkp", "v-bkp"],
                ["s-imp", "v-importar"], ["s-sd", "v-sd"]],
@@ -764,6 +765,7 @@ function render() {
   const emClin = !$("v-clinica").hidden;
   if (emClin && !$("v-vendas").hidden) { carregaOrc(); renderVendas(); }
   if (emClin && !$("v-com").hidden) { carregaCom(); carregaPct(); renderCom(); previaCom(); }
+  if (emClin && !$("v-tab").hidden) { carregaCat(); renderCat(); }
   if (!$("v-pct").hidden) { carregaPct(); renderPct(); }
   if (!$("v-bkp").hidden) { carregaBkp(); renderBkp(); }
   if (emClin && !$("v-orc").hidden) { carregaOrc(); renderOrc(); }
@@ -786,7 +788,7 @@ function iniciar() {
   montaSeletores();
   ligaClinica();
   ligaVendas();
-  ligaCom(); ligaPct();
+  ligaCom(); ligaPct(); ligaCat(); carregaCat();
   if ($("bkpGerar")) $("bkpGerar").onclick = () => geraBackup(false);
   if ($("bkpPlan")) $("bkpPlan").onclick = () => geraBackup(true);
   ligaExtras();
@@ -1923,6 +1925,7 @@ const ZERAR = {
   zerCo:    { col: "consultas",   rot: "histórico de consultas",    ids: () => Object.keys(estado.consultas || {}) },
   zerPc:    { col: "procedimentos", rot: "procedimentos com foto",   ids: () => estado.procs.map(x => String(x.id)) },
   zerOr:    { col: "orcamentos",  rot: "orçamentos",               ids: () => estado.orc.map(x => String(x.id)) },
+  zerTp:    { col: "catalogo",    rot: "a tabela de procedimentos", ids: () => estado.cat.map(x => String(x.id)) },
 };
 async function apagaTudo(b) {
   const cfg = ZERAR[b.id];
@@ -5393,33 +5396,67 @@ function blocoAtendimento(x) {
   const risco = /^canc/.test(x.situacao || "") || x.situacao === "falta";
   /* bloco curto mostra só o nome: horário e nome juntos não cabem */
   const curto = alt < 34;
-  return `<button class="ag-bloco${risco ? " riscado" : ""}${curto ? " curto" : ""}" data-ag="${esc(x.id)}" ` +
+  const passada = (x.data || "") < hojeIso();
+  return `<button class="ag-bloco${risco ? " riscado" : ""}${curto ? " curto" : ""}` +
+    `${passada ? " passada" : ""}" data-ag="${esc(x.id)}" ` +
     `style="top:${topo}px;height:${alt}px;left:${esq}%;width:calc(${larg}% - 3px);background:${cor}" ` +
     `title="${esc(x.nome)} · ${hhmm(x._ini)} - ${hhmm(x._fim)}${x.prof ? " · " + esc(x.prof) : ""}" ` +
     `aria-label="${esc(x.nome)}, ${hhmm(x._ini)} às ${hhmm(x._fim)}, ${SIT_AG[x.situacao]?.[0] || "agendada"}">` +
+    `<span class="ag-ponto" style="background:${COR_SIT[x.situacao] || "#B0BAC5"}"></span>` +
     (curto ? "" : `<span class="ag-hora">${hhmm(x._ini)} - ${hhmm(x._fim)}</span>`) +
     `<span class="ag-nome">${esc(x.nome)}</span></button>`;
 }
 
-function colunaAgd(titulo, sub, itens, chaveVaga) {
+function colunaAgd(titulo, sub, itens, chaveVaga, dia) {
   const linhas = ((AG_FIM - AG_INI) * 60) / AG_PASSO;
-  return `<div class="ag-col">` +
-    `<div class="ag-cabe"><strong>${esc(titulo)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}</div>` +
+  const ehHoje = dia === hojeIso();
+  const diaInteiro = itens.filter(x => x._diaInteiro);
+  const normais = itens.filter(x => !x._diaInteiro);
+  return `<div class="ag-col${ehHoje ? " hoje" : ""}">` +
+    `<div class="ag-cabe">${sub
+      ? `<span class="ag-sem">${esc(titulo)}</span><strong>${esc(sub.split("/")[0])}</strong>` +
+        `<span class="ag-mes">/${esc(sub.split("/")[1] || "")}</span>`
+      : `<strong>${esc(titulo)}</strong>`}</div>` +
+    `<div class="ag-inteiro">` + diaInteiro.map(x =>
+      `<button class="ag-todo" data-ag="${esc(x.id)}" style="background:${corDoBloco(x)}22;` +
+      `border-left:3px solid ${corDoBloco(x)}">${esc(x.nome)}</button>`).join("") + `</div>` +
     `<div class="ag-pista" data-vaga="${esc(chaveVaga)}" style="height:${linhas * AG_ALT}px">` +
     Array.from({ length: linhas }, (_, i) =>
       `<div class="ag-slot${(i % 4 === 0) ? " cheia" : ""}" style="top:${i * AG_ALT}px" ` +
       `data-min="${AG_INI * 60 + i * AG_PASSO}"></div>`).join("") +
-    distribui(itens).map(blocoAtendimento).join("") +
+    distribui(normais).map(blocoAtendimento).join("") +
     `</div></div>`;
 }
+
+/* preferências de visualização, como no menu da agenda do Simples Dental.
+   Ficam no navegador de cada pessoa: é escolha de quem olha, não da clínica. */
+const AG_PREF_PADRAO = { compacta: false, semSabado: false, semDomingo: true,
+  apagarPassadas: true, semCanceladas: false };
+let agPref = { ...AG_PREF_PADRAO };
+try { agPref = { ...AG_PREF_PADRAO, ...JSON.parse(localStorage.getItem("altamed_agenda") || "{}") }; }
+catch (e) { }
+const salvaPref = () => { try { localStorage.setItem("altamed_agenda", JSON.stringify(agPref)); } catch (e) {} };
 
 function renderAgd() {
   const visao = $("agVisao")?.value || "semana";
   if ($("agData") && !$("agData").value) $("agData").value = agBase;
-  const dias = visao === "semana" ? semanaDe(agBase) : [agBase];
+  let dias = visao === "semana" ? semanaDe(agBase) : [agBase];
+  if (visao === "semana") dias = dias.filter(d => {
+    const w = new Date(d + "T12:00:00").getDay();
+    return !(agPref.semSabado && w === 6) && !(agPref.semDomingo && w === 0);
+  });
+  $("agGrade").classList.toggle("compacta", !!agPref.compacta);
+  $("agGrade").classList.toggle("apaga-passadas", !!agPref.apagarPassadas);
   carregaAgd(dias[0], dias[dias.length - 1]);
-  const todos = agFiltrados();
+  let todos = agFiltrados();
+  if (agPref.semCanceladas) todos = todos.filter(x => !/^canc/.test(x.situacao || ""));
 
+  /* bloqueio que cobre o expediente inteiro vira faixa de dia inteiro, como
+     o "Não disponível" e o "NÃO AGENDAR" da agenda que a clínica já usa */
+  todos.forEach(x => {
+    const dur = (x._fim || 0) - (x._ini || 0);
+    x._diaInteiro = dur >= (AG_FIM - AG_INI) * 60 * 0.9;
+  });
   const doPeriodo = todos.filter(x => dias.includes(x.data));
   const fin = doPeriodo.filter(x => x.situacao === "finalizada").length;
   const faltou = doPeriodo.filter(x => x.situacao === "falta").length;
@@ -5447,16 +5484,18 @@ function renderAgd() {
     cols = dias.map(d => {
       const dt = new Date(d + "T12:00:00");
       return colunaAgd(DIAS_CURTO[dt.getDay()], dt.getDate() + "/" + String(dt.getMonth() + 1).padStart(2, "0"),
-        todos.filter(x => x.data === d), d);
+        todos.filter(x => x.data === d), d, d);
     }).join("");
   } else {
     const profs = [...new Set(todos.filter(x => x.data === agBase).map(x => x.prof || "Sem profissional"))].sort();
     const lista = profs.length ? profs : ["Sem profissional"];
-    cols = lista.map(pr => colunaAgd(pr, "", 
-      todos.filter(x => x.data === agBase && (x.prof || "Sem profissional") === pr), agBase + "|" + pr)).join("");
+    cols = lista.map(pr => colunaAgd(pr, "",
+      todos.filter(x => x.data === agBase && (x.prof || "Sem profissional") === pr),
+      agBase + "|" + pr, agBase)).join("");
   }
   $("agGrade").innerHTML =
-    `<div class="ag-lado"><div class="ag-lado-topo"></div>${horas}</div>` +
+    `<div class="ag-lado"><div class="ag-lado-topo"></div>` +
+    `<div class="ag-lado-inteiro">Dia inteiro</div>${horas}</div>` +
     `<div class="ag-cols">${cols}</div>`;
 }
 
@@ -5588,7 +5627,33 @@ function abreNovoAg(dia, prof, min) {
   };
 }
 
+function ligaVisualizacao() {
+  const pares = [["agpCompacta", "compacta"], ["agpSab", "semSabado"], ["agpDom", "semDomingo"],
+    ["agpPassadas", "apagarPassadas"], ["agpCanc", "semCanceladas"]];
+  pares.forEach(([id, k]) => {
+    const e = $(id); if (!e) return;
+    e.checked = !!agPref[k];
+    e.onchange = () => { agPref[k] = e.checked; salvaPref(); renderAgd(); };
+  });
+  const bt = $("agVer"), menu = $("agMenu");
+  if (bt && menu) {
+    bt.onclick = ev => { ev.stopPropagation();
+      menu.hidden = !menu.hidden; bt.setAttribute("aria-expanded", String(!menu.hidden)); };
+    document.addEventListener("click", ev => {
+      if (menu.hidden) return;
+      if (menu.contains(ev.target) || bt.contains(ev.target)) return;
+      menu.hidden = true; bt.setAttribute("aria-expanded", "false");
+    });
+  }
+  if ($("agNovo")) $("agNovo").onclick = () => {
+    const d = ($("agVisao")?.value || "semana") === "dia" ? agBase : hojeIso();
+    abreNovoAg(dias0(d), $("agProf")?.value || "", 9 * 60);
+  };
+}
+const dias0 = d => (d && d >= (semanaDe(agBase)[0] || d)) ? d : agBase;
+
 function ligaAgenda() {
+  ligaVisualizacao();
   ["agProf", "agCadeira", "agVisao"].forEach(id => { const e = $(id); if (e) e.onchange = renderAgd; });
   if ($("agData")) $("agData").onchange = () => { agBase = $("agData").value || hojeIso(); renderAgd(); };
   if ($("agHoje")) $("agHoje").onclick = () => { agBase = hojeIso(); $("agData").value = agBase; renderAgd(); };
@@ -5947,6 +6012,9 @@ function ligaExtras() {
     }
     const rm = b.getAttribute("data-retmsg");
     if (rm) { abrePainelMsg(rm); return; }
+    const tpd = b.getAttribute("data-tpdel");
+    if (tpd) { await deleteDoc(doc(db, "catalogo", tpd));
+      await registra("Procedimento removido da tabela", "", tpd); return; }
     const cd = b.getAttribute("data-cmdel");
     if (cd) { await deleteDoc(doc(db, "comissoes", cd));
       await registra("Comissão apagada", "", cd); return; }
@@ -6753,6 +6821,235 @@ async function baixaCom() {
   } catch (e) { toast("Não consegui dar baixa: " + e.message); }
   b.disabled = false; b.textContent = "Dar baixa no que está a pagar";
 }
+
+/* ===================== tabela de procedimentos =====================
+   O que a clínica faz e por quanto. Três valores por procedimento: o mínimo,
+   que é o piso que o dentista não pode furar, o sugerido, que entra sozinho no
+   orçamento, e o máximo, para caso difícil. O custo direto serve para saber a
+   margem, e o valor Vida Mais fica à parte porque o desconto do plano é
+   combinado, não é desconto que o dentista dá na hora. */
+
+async function carregaCat() {
+  if (estado.catCarregado) return;
+  estado.catCarregado = true;
+  onSnapshot(collection(db, "catalogo"), snap => {
+    estado.cat = snap.docs.map(d => d.data()).filter(Boolean);
+    preencheCat();
+    if (!$("v-tab").hidden) renderCat();
+  }, () => { estado.cat = []; });
+}
+
+const achaProc = nome => {
+  const n = normaliza(nome || "");
+  if (!n) return null;
+  return (estado.cat || []).find(x => normaliza(x.nome) === n) ||
+    (estado.cat || []).find(x => n.length > 5 && normaliza(x.nome).includes(n)) || null;
+};
+
+/* alimenta as listas de sugestão dos formulários que pedem procedimento */
+function preencheCat() {
+  const nomes = (estado.cat || []).map(x => x.nome).filter(Boolean).sort();
+  let dl = $("listaProcedimentos");
+  if (!dl) { dl = document.createElement("datalist"); dl.id = "listaProcedimentos"; document.body.appendChild(dl); }
+  dl.innerHTML = nomes.map(n => `<option value="${esc(n)}">`).join("");
+  ["cmProc", "ocTrat", "rcProc", "tpNome"].forEach(id => {
+    const e = $(id); if (e) e.setAttribute("list", "listaProcedimentos");
+  });
+  const gr = [...new Set((estado.cat || []).map(x => x.grupo).filter(Boolean))].sort();
+  const dg = $("listaGrupos");
+  if (dg) dg.innerHTML = gr.map(g => `<option value="${esc(g)}">`).join("");
+  const sg = $("tfGrupo");
+  if (sg) { const at = sg.value;
+    sg.innerHTML = `<option value="">Todas as especialidades</option>` +
+      gr.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
+    sg.value = at; }
+}
+
+function renderCat() {
+  const todos = estado.cat || [];
+  $("tabForm").hidden = !(estado.admin || estado.dono);
+  const comMin = todos.filter(x => Number(x.minimo) > 0);
+  const margem = todos.filter(x => Number(x.custo) > 0 && Number(x.sugerido) > 0);
+  const mediaMargem = margem.length
+    ? Math.round(margem.reduce((s, x) => s + (1 - x.custo / x.sugerido), 0) / margem.length * 100) : null;
+  $("tabTiles").innerHTML =
+    tile("Procedimentos", todos.length || "—", "na tabela da clínica", "destaque") +
+    tile("Com piso definido", comMin.length || "—",
+      todos.length ? Math.round(100 * comMin.length / todos.length) + "% da tabela" : "",
+      "", comMin.length === todos.length && todos.length ? "ok" : "warn") +
+    tile("Especialidades", [...new Set(todos.map(x => x.grupo).filter(Boolean))].length || "—", "") +
+    tile("Margem média", mediaMargem == null ? "—" : mediaMargem + "%",
+      "sobre o valor sugerido, onde há custo", "", mediaMargem != null && mediaMargem < 40 ? "warn" : "");
+
+  let itens = todos.slice();
+  const q = normaliza($("tfBusca").value.trim()), g = $("tfGrupo").value;
+  if (g) itens = itens.filter(x => x.grupo === g);
+  if (q) itens = itens.filter(x => normaliza(x.nome).includes(q));
+  itens.sort((a, b) => (a.grupo || "").localeCompare(b.grupo || "") || a.nome.localeCompare(b.nome));
+  $("tabSub").textContent = `${itens.length} procedimentos`;
+
+  const t = $("tabProc");
+  if (!todos.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Tabela vazia</strong>` +
+      `Acrescente um procedimento acima, ou suba a pesquisa de preço de uma vez em ` +
+      `Configurações, Importar dados, Tabela de procedimentos.</div></td></tr></tbody>`;
+    return;
+  }
+  if (!itens.length) {
+    t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Nada neste filtro</strong>Tire a busca ou troque a especialidade.</div></td></tr></tbody>`;
+    return;
+  }
+  const podeEditar = estado.admin || estado.dono;
+  t.innerHTML = `<thead><tr><th>Especialidade</th><th>Procedimento</th>` +
+    `<th class="n">Mínimo</th><th class="n">Sugerido</th><th class="n">Máximo</th>` +
+    `<th class="n">Custo</th><th class="n">Margem</th><th class="n">Vida Mais</th><th></th></tr></thead><tbody>` +
+    itens.map(x => {
+      const mg = Number(x.custo) > 0 && Number(x.sugerido) > 0
+        ? Math.round((1 - x.custo / x.sugerido) * 100) : null;
+      return `<tr><td><span class="sub">${esc(x.grupo) || "—"}</span></td>` +
+        `<td style="white-space:normal"><strong>${esc(x.nome)}</strong></td>` +
+        `<td class="n ${Number(x.minimo) ? "" : "crit"}">${Number(x.minimo) ? brl(x.minimo) : "sem piso"}</td>` +
+        `<td class="n"><strong>${Number(x.sugerido) ? brl(x.sugerido) : "—"}</strong></td>` +
+        `<td class="n">${Number(x.maximo) ? brl(x.maximo) : "—"}</td>` +
+        `<td class="n">${Number(x.custo) ? brl(x.custo) : "—"}</td>` +
+        `<td class="n ${mg != null && mg < 40 ? "crit" : ""}">${mg == null ? "—" : mg + "%"}</td>` +
+        `<td class="n">${Number(x.vb) ? brl(x.vb) : "—"}</td>` +
+        `<td class="acoes">${podeEditar ? `<button class="btn-icone" data-tpdel="${esc(x.id)}">Apagar</button>` : ""}</td></tr>`;
+    }).join("") + `</tbody>`;
+}
+
+async function salvaProcCat() {
+  const nome = $("tpNome").value.trim();
+  if (!nome) { $("tpAviso").textContent = "Escreva o nome do procedimento."; return; }
+  const min = valorNum($("tpMin").value), sug = valorNum($("tpSug").value), max = valorNum($("tpMax").value);
+  if (min && sug && sug < min) { $("tpAviso").textContent = "O valor sugerido não pode ser menor que o mínimo."; return; }
+  if (max && sug && sug > max) { $("tpAviso").textContent = "O valor sugerido não pode ser maior que o máximo."; return; }
+  const antigo = achaProc(nome);
+  const id = antigo ? antigo.id : novoId("pr");
+  try {
+    await setDoc(doc(db, "catalogo", id), { id, nome, grupo: $("tpGrupo").value.trim(),
+      minimo: min, sugerido: sug, maximo: max, custo: valorNum($("tpCusto").value),
+      vb: valorNum($("tpVB").value), ...assina() });
+    await registra(antigo ? "Procedimento da tabela alterado" : "Procedimento acrescentado à tabela", nome, "");
+    ["tpNome","tpMin","tpSug","tpMax","tpCusto","tpVB"].forEach(i => { if ($(i)) $(i).value = ""; });
+    $("tpAviso").textContent = antigo ? "Procedimento atualizado." : "Procedimento guardado.";
+  } catch (e) { $("tpAviso").textContent = "Não consegui guardar: " + e.message; }
+}
+
+/* avisa quando o valor digitado fura o piso da tabela */
+function conferePiso(idProc, idValor, idAviso) {
+  const p = achaProc($(idProc)?.value);
+  const el = $(idAviso);
+  if (!el) return;
+  if (!p) { el.textContent = ""; el.classList.remove("piso-furado"); return; }
+  const v = valorNum($(idValor)?.value);
+  if (!v) {
+    el.textContent = `Tabela: mínimo ${brl(p.minimo)}, sugerido ${brl(p.sugerido)}` +
+      (Number(p.maximo) ? `, máximo ${brl(p.maximo)}` : "");
+    el.classList.remove("piso-furado");
+    return;
+  }
+  if (Number(p.minimo) && v < p.minimo) {
+    el.innerHTML = `<strong>Abaixo do mínimo da tabela.</strong> O piso de ${esc(p.nome)} é ${brl(p.minimo)}.`;
+    el.classList.add("piso-furado");
+  } else {
+    el.textContent = `Dentro da tabela. Sugerido ${brl(p.sugerido)}.`;
+    el.classList.remove("piso-furado");
+  }
+}
+
+function ligaCat() {
+  if ($("tpSalvar")) $("tpSalvar").onclick = salvaProcCat;
+  ["tfBusca", "tfGrupo"].forEach(id => { const e = $(id); if (e) e.oninput = e.onchange = renderCat; });
+  /* no formulário de orçamento, o valor sugerido entra sozinho */
+  const tr = $("ocTrat"), vl = $("ocValor");
+  if (tr && vl) {
+    tr.addEventListener("change", () => {
+      const p = achaProc(tr.value);
+      if (p && Number(p.sugerido) && !valorNum(vl.value)) vl.value = String(p.sugerido).replace(".", ",");
+      conferePiso("ocTrat", "ocValor", "ocAviso");
+    });
+    vl.addEventListener("input", () => conferePiso("ocTrat", "ocValor", "ocAviso"));
+  }
+  /* no lançamento de comissão o piso também aparece */
+  const cp = $("cmProc"), cv = $("cmValor");
+  if (cp && cv) {
+    cp.addEventListener("change", () => {
+      const p = achaProc(cp.value);
+      if (p && Number(p.sugerido) && !valorNum(cv.value)) cv.value = String(p.sugerido).replace(".", ",");
+      previaCom();
+    });
+  }
+}
+
+/* importação da tabela de procedimentos, para subir a pesquisa de preço */
+function extraiCatalogo(wb) {
+  const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+  if (!linhas.length) return [];
+  const a = linhas[0];
+  const col = nomes => Object.keys(a).find(k => nomes.includes(normaliza(k)));
+  const cNome = col(["procedimento", "nome", "nome do procedimento", "descricao"]);
+  if (!cNome) return [];
+  const cGr = col(["especialidade", "grupo", "categoria", "area"]);
+  const cMin = col(["minimo", "valor minimo", "piso", "min"]);
+  const cSug = col(["sugerido", "valor sugerido", "valor", "medio", "valor medio", "preco"]);
+  const cMax = col(["maximo", "valor maximo", "teto", "max"]);
+  const cCus = col(["custo", "custo direto", "laboratorio"]);
+  const cVB = col(["vida mais", "vb", "valor vida mais", "convenio"]);
+  const out = [];
+  for (const l of linhas) {
+    const nome = String(l[cNome] || "").trim();
+    if (!nome) continue;
+    out.push({ id: "pr-" + slug(nome).slice(0, 48), nome,
+      grupo: cGr ? String(l[cGr] || "").trim() : "",
+      minimo: cMin ? valorNum(l[cMin]) : 0, sugerido: cSug ? valorNum(l[cSug]) : 0,
+      maximo: cMax ? valorNum(l[cMax]) : 0, custo: cCus ? valorNum(l[cCus]) : 0,
+      vb: cVB ? valorNum(l[cVB]) : 0 });
+  }
+  return out;
+}
+
+async function gravaCatalogo(lista) {
+  const b = $("impTpOk");
+  b.disabled = true;
+  try {
+    for (let i = 0; i < lista.length; i += 300) {
+      const lote = writeBatch(db);
+      lista.slice(i, i + 300).forEach(x => lote.set(doc(db, "catalogo", x.id), { ...x, ...assina() }));
+      await lote.commit();
+      b.textContent = `Gravando... ${Math.min(i + 300, lista.length)} de ${lista.length}`;
+    }
+    await registra("Tabela de procedimentos importada", "", lista.length + " procedimentos");
+    b.textContent = "Pronto, " + lista.length + " procedimentos na tabela";
+    toast("Tabela importada");
+  } catch (e) { b.disabled = false; toast("Não consegui gravar: " + e.message); }
+}
+
+$("impTpArq") && ($("impTpArq").onchange = async () => {
+  const alvo = $("impTpPreview");
+  alvo.innerHTML = `<p class="pe" style="margin-top:12px">Lendo o arquivo...</p>`;
+  try {
+    const lista = extraiCatalogo(await lerArquivo($("impTpArq")));
+    if (!lista.length) {
+      alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não reconheci o formato. ` +
+        `Esperava pelo menos uma coluna PROCEDIMENTO.</p>`;
+      return;
+    }
+    const gr = {};
+    lista.forEach(x => { const k = x.grupo || "sem especialidade"; gr[k] = (gr[k] || 0) + 1; });
+    const semPiso = lista.filter(x => !x.minimo).length;
+    alvo.innerHTML = `<div class="rolagem" style="margin-top:14px"><table>` +
+      `<thead><tr><th>Especialidade</th><th class="n">Procedimentos</th></tr></thead><tbody>` +
+      Object.keys(gr).sort().map(k => `<tr><td class="nome-prof">${esc(k)}</td><td class="n">${gr[k]}</td></tr>`).join("") +
+      `<tr><td class="nome-prof">Total</td><td class="n">${lista.length}</td></tr></tbody></table></div>` +
+      (semPiso ? `<p class="pe" style="margin:12px 0"><strong>${semPiso}</strong> sem valor mínimo. ` +
+        `Sem piso, o sistema não consegue avisar quando alguém furar a tabela.</p>` : "") +
+      `<button class="btn-primario" id="impTpOk">Gravar ${lista.length} procedimentos</button>`;
+    $("impTpOk").onclick = () => gravaCatalogo(lista);
+  } catch (e) {
+    alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
+  }
+});
 
 /* ---------- tabela de percentuais ---------- */
 

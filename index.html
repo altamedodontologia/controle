@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261214185807">
+<link rel="stylesheet" href="styles.css?v=20261214191255">
 </head>
 <body>
 
@@ -249,7 +249,8 @@
 
         <div class="tiles" id="agdTiles"></div>
         <div class="bloco">
-          <div class="bloco-topo"><h3>Grade</h3><span class="sub" id="agdSub"></span></div>
+          <div class="bloco-topo"><h3>Grade</h3><span class="sub" id="agdSub"></span>
+            <button class="ag-mais" id="agNovo" aria-label="Novo atendimento">+</button></div>
           <div class="bloco-corpo ag-corpo">
             <div class="ag-grade" id="agGrade"></div>
           </div>
@@ -753,6 +754,7 @@
       <div class="subabas" role="tablist" aria-label="Seções da clínica">
         <button class="subaba" role="tab" id="s-vendas" aria-selected="true">Vendas</button>
               <button class="subaba" role="tab" id="s-com" aria-selected="false">Comissões</button>
+              <button class="subaba" role="tab" id="s-tab" aria-selected="false">Tabela de procedimentos</button>
               <button class="subaba" role="tab" id="s-orc" aria-selected="false">Orçamentos</button>
         <button class="subaba" role="tab" id="s-prot" aria-selected="false">Próteses</button>
         <button class="subaba" role="tab" id="s-est" aria-selected="false">Estoque</button>
@@ -849,6 +851,55 @@
           <div class="rolagem"><table id="tabCom"></table></div>
         </div>
         <div id="comExtrato" hidden></div>
+      </section>
+
+      <section id="v-tab" hidden>
+        <div class="secao-tit">
+          <h2>Tabela de procedimentos</h2>
+          <p>O que a clínica faz e por quanto. Cada procedimento tem um valor mínimo, que é o piso que ninguém pode furar, um valor sugerido, que é o que entra sozinho no orçamento, e um valor máximo, para os casos mais difíceis.</p>
+        </div>
+        <div class="tiles" id="tabTiles"></div>
+
+        <div class="bloco" id="tabForm" hidden>
+          <div class="bloco-topo"><h3>Acrescentar procedimento</h3></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="tpNome">Procedimento</label>
+                <input id="tpNome" placeholder="restauração de resina fotopolimerizável, uma face" autocomplete="off"></div>
+              <div class="campo"><label for="tpGrupo">Especialidade</label>
+                <input id="tpGrupo" list="listaGrupos" placeholder="dentística, prótese, ortodontia..." autocomplete="off"></div>
+            </div>
+            <div class="linha-form">
+              <div class="campo"><label for="tpMin">Valor mínimo</label>
+                <input id="tpMin" inputmode="decimal" placeholder="0,00"></div>
+              <div class="campo"><label for="tpSug">Valor sugerido</label>
+                <input id="tpSug" inputmode="decimal" placeholder="0,00"></div>
+              <div class="campo"><label for="tpMax">Valor máximo</label>
+                <input id="tpMax" inputmode="decimal" placeholder="0,00"></div>
+              <div class="campo"><label for="tpCusto">Custo direto</label>
+                <input id="tpCusto" inputmode="decimal" placeholder="laboratório, material"></div>
+            </div>
+            <div class="linha-form">
+              <div class="campo"><label for="tpVB">Valor Vida Mais Benefícios</label>
+                <input id="tpVB" inputmode="decimal" placeholder="opcional"></div>
+              <div class="campo campo-botao"><button class="btn" id="tpSalvar">Guardar procedimento</button></div>
+            </div>
+            <p class="sub" id="tpAviso"></p>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo"><h3>Procedimentos</h3><span class="sub" id="tabSub"></span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="tfBusca">Buscar</label>
+                <input id="tfBusca" placeholder="nome do procedimento" autocomplete="off"></div>
+              <div class="campo"><label for="tfGrupo">Especialidade</label><select id="tfGrupo"></select></div>
+            </div>
+          </div>
+          <div class="rolagem"><table id="tabProc"></table></div>
+        </div>
+        <datalist id="listaGrupos"></datalist>
       </section>
 
       <section id="v-orc" hidden>
@@ -1450,6 +1501,21 @@
 
         <div class="bloco">
           <div class="bloco-topo">
+            <h3>Tabela de procedimentos</h3>
+            <span class="sub">Para subir de uma vez a pesquisa de preço. Colunas PROCEDIMENTO e, quando houver, ESPECIALIDADE, MINIMO, SUGERIDO, MAXIMO, CUSTO e VIDA MAIS.</span>
+          </div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="impTpArq">Arquivo .xlsx</label>
+                <input type="file" id="impTpArq" accept=".xlsx,.xlsm,.xls,.csv"></div>
+            </div>
+            <div id="impTpPreview"></div>
+            <div style="margin-top:12px"><button class="btn zerar" id="zerTp" data-rotulo="a tabela de procedimentos" hidden>Selecionar todos e apagar</button></div>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <div class="bloco-topo">
             <h3>Evolução clínica do Simples Dental</h3>
             <span class="sub">O prontuário. Entra na Ficha do paciente e não pode ser editado nem apagado depois. Colunas Paciente e Evolução, mais Data, Hora, Profissional e CRO quando houver.</span>
           </div>
@@ -1684,6 +1750,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=20261214185807"></script>
+<script type="module" src="app.js?v=20261214191255"></script>
 </body>
 </html>

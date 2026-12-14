@@ -163,6 +163,13 @@ service cloud.firestore {
 
     /* comissoes: dinheiro que a clinica paga ao dentista. A equipe lanca e le,
        so a gestao apaga, e a baixa fica registrada na auditoria. */
+    /* catalogo: a tabela de precos da clinica. Todo mundo le, so a gestao mexe,
+       porque e ela que define o piso que o dentista nao pode furar. */
+    match /catalogo/{doc} {
+      allow read: if equipe() || fundadora();
+      allow create, update, delete: if gestao() || fundadora();
+    }
+
     match /comissoes/{doc} {
       allow read: if equipe() || fundadora();
       allow create, update: if equipe() || fundadora();
