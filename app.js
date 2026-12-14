@@ -4485,9 +4485,62 @@ function ligaPonte() {
       return { ok: true, novos, total: (lista || []).length };
     },
 
-    async fecha(resumo) { await registra("Sincronização do Simples Dental", "", String(resumo || "")); }
+    async fecha(resumo) { await registra("Sincronização do Simples Dental", "", String(resumo || "")); },
+
+    /* ---------- canal de recebimento ----------
+       Baixar planilha do Simples Dental é frágil: o navegador cancela,
+       bloqueia ou esconde o arquivo. Este canal deixa a aba do Simples
+       Dental entregar os registros direto aqui, sem passar por arquivo.
+       Ele não fica ligado: só abre quando alguém pede, só aceita mensagem
+       vinda do endereço do Simples Dental, só com o código sorteado na
+       hora, e se fecha sozinho em 20 minutos. */
+    abreCanal() {
+      if (canalPonte) canalPonte.fecha();
+      const codigo = novoId("cnl") + "-" + Math.random().toString(36).slice(2, 12);
+      const estadoCanal = { codigo, recebidos: 0, gravados: 0, erros: 0, fim: false, aviso: "" };
+      const ouve = async ev => {
+        if (ev.origin !== "https://app.simplesdental.com") return;
+        const d = ev.data || {};
+        if (d.codigo !== codigo) return;
+        if (d.tipo === "fim") { estadoCanal.fim = true; return; }
+        if (d.tipo !== "lote" || !Array.isArray(d.linhas)) return;
+        estadoCanal.recebidos += d.linhas.length;
+        try {
+          let lote = writeBatch(db), k = 0;
+          for (const x of d.linhas) {
+            if (!x || !x.id) continue;
+            lote.set(doc(db, String(d.colecao), String(x.id)), { ...x, ...assina() });
+            if (++k >= 400) { await lote.commit(); lote = writeBatch(db); k = 0; }
+          }
+          if (k) await lote.commit();
+          estadoCanal.gravados += d.linhas.length;
+        } catch (e) { estadoCanal.erros++; estadoCanal.aviso = e.message; }
+      };
+      window.addEventListener("message", ouve);
+      const corta = setTimeout(() => estadoCanal.fecha(), 20 * 60 * 1000);
+      estadoCanal.fecha = () => {
+        window.removeEventListener("message", ouve);
+        clearTimeout(corta);
+        if (canalPonte === estadoCanal) canalPonte = null;
+      };
+      canalPonte = estadoCanal;
+      return codigo;
+    },
+    statusCanal() {
+      if (!canalPonte) return { aberto: false };
+      const { codigo, ...resto } = canalPonte;
+      return { aberto: true, ...resto, fecha: undefined };
+    },
+    async fechaCanal(resumo) {
+      const n = canalPonte ? canalPonte.gravados : 0;
+      if (canalPonte) canalPonte.fecha();
+      await registra("Recebimento do Simples Dental", "", String(resumo || "") + " · " + n + " registros");
+      return { gravados: n };
+    },
   };
 }
+
+let canalPonte = null;
 
 /* ===================== Simples Dental, panorama ===================== */
 /* Os números abaixo são os do levantamento feito à mão em 13/12/2026.
