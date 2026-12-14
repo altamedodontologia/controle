@@ -5288,7 +5288,10 @@ async function salvaTarefa() {
    assim que a recepção lê a grade de longe: o rótulo diz o que é. */
 
 const AG_INI = 7, AG_FIM = 20, AG_PASSO = 15;       /* das 7h às 20h, de 15 em 15 */
-const AG_ALT = 15;                                   /* altura de cada 15 minutos */
+/* altura de cada faixa de 15 minutos. 26px deixa a hora com 104px, que é o
+   espaço que um atendimento de meia hora precisa para mostrar horário e nome
+   em duas linhas sem apertar, como na agenda que a clínica já usa. */
+const AG_ALT = 26;                                   /* altura de cada 15 minutos */
 
 const SIT_AG = {
   agendada:      ["Agendada", ""],
@@ -5390,14 +5393,12 @@ function distribui(itens) {
 
 function blocoAtendimento(x) {
   const topo = ((x._ini - AG_INI * 60) / AG_PASSO) * AG_ALT;
-  /* altura mínima que ainda cabe horário e nome em duas linhas, como na
-     agenda que a clínica já usa. Abaixo disso o bloco mostra só o nome. */
-  const alt = Math.max(36, ((x._fim - x._ini) / AG_PASSO) * AG_ALT - 2);
+  const alt = Math.max(AG_ALT - 2, ((x._fim - x._ini) / AG_PASSO) * AG_ALT - 2);
   const larg = 100 / x._de, esq = x._col * larg;
   const cor = corDoBloco(x);
   const risco = /^canc/.test(x.situacao || "") || x.situacao === "falta";
   /* bloco curto mostra só o nome: horário e nome juntos não cabem */
-  const curto = alt < 36;
+  const curto = alt < 42;
   const passada = (x.data || "") < hojeIso();
   return `<button class="ag-bloco${risco ? " riscado" : ""}${curto ? " curto" : ""}` +
     `${passada ? " passada" : ""}" data-ag="${esc(x.id)}" ` +
