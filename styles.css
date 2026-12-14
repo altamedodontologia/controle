@@ -670,3 +670,12 @@ td.acoes a.btn-icone{text-decoration:none}
 .odo-mapa .coroa{stroke:#4A5560;stroke-width:1.4;pointer-events:none}
 .odo-mapa .xis{stroke:#3B444E;stroke-width:2.6;pointer-events:none}
 .odo-mapa .num-dente{font-size:10px;fill:var(--muted);font-family:inherit}
+
+/* Ícone de cada aba na barra lateral. Traço fino e sem preenchimento, para
+   funcionar igual no tema claro e no escuro, e marcado como decorativo:
+   quem usa leitor de tela ouve só o nome da aba. */
+.aba{display:flex;align-items:center;gap:11px}
+.aba .ico{width:19px;height:19px;flex:0 0 19px;fill:none;stroke:currentColor;
+  stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.82}
+.aba[aria-selected="true"] .ico{opacity:1}
+@media (max-width:900px){ .aba .ico{width:17px;height:17px;flex-basis:17px} }
