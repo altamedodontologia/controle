@@ -606,3 +606,6 @@ td.crit{color:var(--crit);font-weight:600}
 /* Etiqueta do Vida Mais Benefícios, nas cores da marca do cartão. */
 .selo.vmb{background:#2A2C42;border-color:#2A2C42;color:#8ED8F8;letter-spacing:.04em;
   font-size:10.5px;padding:2px 7px;vertical-align:2px}
+
+/* Botão em estado de confirmação: fica vermelho até a pessoa decidir. */
+.btn-icone.perigo{border-color:var(--crit);color:var(--crit);font-weight:600}

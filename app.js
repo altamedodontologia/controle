@@ -5021,6 +5021,25 @@ function ligaExtras() {
       await registra("Tarefa removida", td, "");
       return;
     }
+    const bd = b.getAttribute("data-basedel");
+    if (bd) {
+      if (!(estado.admin || estado.dono)) { toast("Só quem tem senha de gestão apaga cadastro"); return; }
+      /* dois toques: o primeiro pergunta, o segundo apaga. Evita sumir com
+         um paciente por um clique errado na lista. */
+      if (b.dataset.confirmar !== "1") {
+        b.dataset.confirmar = "1";
+        b.textContent = "Confirmar";
+        b.classList.add("perigo");
+        setTimeout(() => { if (b.isConnected && b.dataset.confirmar === "1") {
+          b.dataset.confirmar = ""; b.textContent = "Apagar"; b.classList.remove("perigo"); } }, 5000);
+        return;
+      }
+      const alvo = (estado.base || []).find(x => x.id === bd);
+      await deleteDoc(doc(db, "cadastro", bd));
+      await registra("Cadastro de paciente apagado", bd, alvo ? alvo.nome : "");
+      toast("Cadastro apagado");
+      return;
+    }
     const rk = b.getAttribute("data-retok");
     if (rk) {
       const x = (estado.ret || []).find(t => t.id === rk);
@@ -5104,15 +5123,22 @@ function renderBase() {
 
   $("baseSub").textContent = `${itens.length.toLocaleString("pt-BR")} de ${b.length.toLocaleString("pt-BR")} pacientes`;
   const mostra = itens.slice(0, 300);
-  t.innerHTML = `<thead><tr><th>Paciente</th><th>Idade</th><th>CPF</th><th>Celular</th></tr></thead><tbody>` +
+  /* a base vem do Simples Dental como está lá, e lá entram linhas que não
+     são paciente: recado de agenda, aviso de horário, teste. Por isso a
+     gestão apaga registro a registro aqui, com confirmação em dois toques. */
+  const podeApagar = estado.admin || estado.dono;
+  t.innerHTML = `<thead><tr><th>Paciente</th><th>Idade</th><th>CPF</th><th>Celular</th>` +
+    (podeApagar ? "<th></th>" : "") + `</tr></thead><tbody>` +
     mostra.map(x => `<tr><td><strong>${esc(x.nome)}</strong>` +
       (ehVMB(vmb, x) ? ` <span class="selo vmb" title="Associado do Vida Mais Benefícios">V+B</span>` : "") +
       `</td>` +
       `<td>${x.idade ? x.idade + " anos" : "—"}</td>` +
       `<td class="${soDigitos(x.cpf) ? "" : "crit"}">${soDigitos(x.cpf) || "sem CPF"}</td>` +
-      `<td>${esc(x.telefone) || "—"}</td></tr>`).join("") +
+      `<td>${esc(x.telefone) || "—"}</td>` +
+      (podeApagar ? `<td><button class="btn-icone" data-basedel="${esc(x.id)}">Apagar</button></td>` : "") +
+      `</tr>`).join("") +
     (itens.length > mostra.length
-      ? `<tr><td colspan="4"><span class="sub">Mostrando os primeiros ${mostra.length}. Refine a busca para ver o resto.</span></td></tr>`
+      ? `<tr><td colspan="${podeApagar ? 5 : 4}"><span class="sub">Mostrando os primeiros ${mostra.length}. Refine a busca para ver o resto.</span></td></tr>`
       : "") + "</tbody>";
 }
 

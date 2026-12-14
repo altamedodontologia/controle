@@ -150,7 +150,7 @@ service cloud.firestore {
     match /cadastro/{doc} {
       allow read: if equipe() || fundadora();
       allow create, update: if equipe() || fundadora();
-      allow delete: if fundadora();
+      allow delete: if gestao() || fundadora();
     }
     match /indicadores/{doc} {
       allow read: if equipe() || fundadora();
