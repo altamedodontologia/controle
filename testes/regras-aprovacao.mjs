@@ -14,10 +14,11 @@ const quem = (email) => env.authenticatedContext(email, { email, email_verified:
 // semeia sem passar pelas regras
 await env.withSecurityRulesDisabled(async (c) => {
   const d = c.firestore();
-  for (const e of ["ana@altamed.com", "gestao@altamed.com", "leandro@altamed.com"])
+  for (const e of ["ana@altamed.com", "gestao@altamed.com", "leandro@altamed.com", "financeiro@altamed.com"])
     await setDoc(doc(d, "equipe", e), { nome: e, admin: e === "gestao@altamed.com",
       gerencia: e === "gestao@altamed.com", financeiro: false });
-  await setDoc(doc(d, "config", "aprovadores"), { emails: ["leandro@altamed.com"] });
+  await setDoc(doc(d, "config", "aprovadores"), { emails: ["leandro@altamed.com"],
+    comissoes: ["financeiro@altamed.com"] });
   await setDoc(doc(d, "config", "comissoes"), { padrao: 8 });
   for (const k of ["p1","p2","p3","p4","p5","p6"])
     await setDoc(doc(d, "evolucoes", k), { chave: k, nome: "Paciente "+k,
@@ -70,8 +71,26 @@ await caso("equipe devolve a proposta para analise", "passa",
 await caso("equipe cria orcamento comum em analise", "passa",
   () => setDoc(doc(quem("ana@altamed.com"), "orcamentos", "novo2"),
        { nome: "Y", valor: 500, aprovacao: "analise" }));
-await caso("gestao continua editando os percentuais de comissao", "passa",
-  () => setDoc(doc(quem("gestao@altamed.com"), "config", "comissoes"), { padrao: 10 }));
+await caso("gestao continua editando o resto da configuracao", "passa",
+  () => setDoc(doc(quem("gestao@altamed.com"), "config", "retornos"), { limpeza: 6 }));
+
+console.log("\n== Comissao: quem mexe no proprio pagamento ==");
+await caso("gestao NAO altera os percentuais de comissao", "recusa",
+  () => setDoc(doc(quem("gestao@altamed.com"), "config", "comissoes"), { padrao: 99 }));
+await caso("aprovador altera os percentuais", "passa",
+  () => setDoc(doc(quem("leandro@altamed.com"), "config", "comissoes"), { padrao: 10 }));
+await caso("conta dona altera os percentuais", "passa",
+  () => setDoc(doc(quem(DONA), "config", "comissoes"), { padrao: 8 }));
+await caso("equipe comum NAO altera os percentuais", "recusa",
+  () => setDoc(doc(quem("ana@altamed.com"), "config", "comissoes"), { padrao: 50 }));
+await caso("quem esta na lista de comissao altera os percentuais", "passa",
+  () => setDoc(doc(quem("financeiro@altamed.com"), "config", "comissoes"), { padrao: 9 }));
+await caso("quem altera comissao NAO vira aprovador de valor", "recusa",
+  () => updateDoc(doc(quem("financeiro@altamed.com"), "orcamentos", "o4"),
+       { aprovacao:"aprovado", decididoPor:"financeiro@altamed.com", decididoEm:new Date().toISOString() }));
+await caso("quem altera comissao NAO se acrescenta na lista", "recusa",
+  () => setDoc(doc(quem("financeiro@altamed.com"), "config", "aprovadores"),
+       { emails:["financeiro@altamed.com"], comissoes:["financeiro@altamed.com"] }));
 
 
 const tres = [{id:"e1",data:"2026-01-10",texto:"primeira"},

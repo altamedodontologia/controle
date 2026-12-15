@@ -355,16 +355,17 @@ onAuthStateChanged(auth, async user => {
   $("s-rel").hidden = !(estado.admin || estado.financeiro);
   $("s-aud").hidden = !estado.dono;
   $("s-planos").hidden = !estado.admin;
-  $("s-pct").hidden = !estado.admin;
   $("s-bkp").hidden = !estado.dono;
   $("s-imp").hidden = !estado.dono;
   /* o mapa do Simples Dental fala de permissoes e de estrutura, entao fica
      com quem tem senha de gestao, igual a aba Equipe */
   $("s-sd").hidden = !estado.admin;
-  $("t-config").hidden = $("s-equipe").hidden && $("s-fin").hidden
-    && $("s-rel").hidden && $("s-aud").hidden && $("s-imp").hidden && $("s-bkp").hidden
-    && $("s-pct").hidden && $("s-planos").hidden
-    && $("s-sd").hidden;
+  /* A aba Percentuais depende de uma lista que mora no banco e so chega depois
+     do login, entao a visibilidade e aplicada aqui e de novo quando a lista
+     carrega. Sem isso o Leandro e o Rubens so veriam a aba depois de passar
+     pela aba Clinica, que e o que dispara o carregamento. */
+  carregaAprov();
+  aplicaAbaPercentuais();
   if ($("blocoNovoUsuario")) $("blocoNovoUsuario").hidden = !estado.equipeAdmin;
   if ($("avisoEquipeLeitura")) $("avisoEquipeLeitura").hidden = estado.equipeAdmin;
 
@@ -4922,17 +4923,31 @@ function desvioDe(tratamento, valor) {
    aprovadora. A regra do banco le a mesma lista, entao a tela e o banco
    concordam e a trava que vale esta no banco. */
 const aprovadores = () => (estado.aprov?.pessoas) || [];
+/* Lista separada: decidir valor fora da tabela nao e o mesmo que definir
+   quanto cada dentista recebe. Os aprovadores entram nas duas. */
+const comissaoPessoas = () => (estado.aprov?.comissoesPessoas) || [];
+const souComissao = () => souAprovador()
+  || comissaoPessoas().some(p => normaliza(p.email || "") === normaliza(estado.email || ""));
 const souAprovador = () => estado.dono ||
   aprovadores().some(a => normaliza(a.email || "") === normaliza(estado.email || ""));
+
+function aplicaAbaPercentuais() {
+  if (!$("s-pct") || !$("t-config")) return;
+  $("s-pct").hidden = !souComissao();
+  $("t-config").hidden = $("s-equipe").hidden && $("s-fin").hidden
+    && $("s-rel").hidden && $("s-aud").hidden && $("s-imp").hidden && $("s-bkp").hidden
+    && $("s-pct").hidden && $("s-planos").hidden && $("s-sd").hidden;
+}
 
 async function carregaAprov() {
   if (estado.aprovCarregado) return;
   estado.aprovCarregado = true;
   onSnapshot(doc(db, "config", "aprovadores"), d => {
     estado.aprov = d.exists() ? (d.data() || {}) : {};
+    aplicaAbaPercentuais();
     if (!$("v-orc").hidden) renderAnalise();
     if (!$("v-tab").hidden) renderAprovadores();
-  }, () => { estado.aprov = {}; });
+  }, () => { estado.aprov = {}; aplicaAbaPercentuais(); });
 }
 
 /* Grava a lista nos dois formatos: pessoas para a tela, e-mails em minusculo
@@ -7802,7 +7817,11 @@ async function gravaPct(novo) {
     await setDoc(doc(db, "config", "comissoes"), { ...cfgCom(), ...novo, em: new Date().toISOString(), por: estado.email });
     await registra("Percentuais de comissão alterados", "", "");
     $("pcAviso").textContent = "Guardado. Vale para os próximos lançamentos.";
-  } catch (e) { $("pcAviso").textContent = "Não consegui guardar: " + e.message; }
+  } catch (e) {
+    $("pcAviso").textContent = String(e.code || "").includes("permission")
+      ? "O banco recusou. Essa conta não está na lista de quem altera comissão."
+      : "Não consegui guardar: " + e.message;
+  }
 }
 
 function ligaPct() {

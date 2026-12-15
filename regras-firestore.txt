@@ -33,6 +33,19 @@ service cloud.firestore {
       return fundadora()
         || (equipe() && request.auth.token.email.lower() in listaAprov());
     }
+    /* Quem altera percentual de comissao. Lista separada da de aprovadores, e
+       no mesmo documento que so a conta dona escreve, porque sao autoridades
+       diferentes: decidir valor fora da tabela nao e o mesmo que definir
+       quanto cada dentista recebe. Os aprovadores entram nas duas. */
+    function listaComissao() {
+      return exists(/databases/$(database)/documents/config/aprovadores)
+        ? get(/databases/$(database)/documents/config/aprovadores).data.get('comissoes', [])
+        : [];
+    }
+    function mexeComissao() {
+      return ehAprovador()
+        || (equipe() && request.auth.token.email.lower() in listaComissao());
+    }
     // Os tres campos que registram a decisao dos donos.
     function decisaoOrc(d) {
       return [ d.get('aprovacao', ''), d.get('decididoPor', ''), d.get('decididoEm', '') ];
@@ -107,10 +120,22 @@ service cloud.firestore {
     // relatorio sai com ela; so a gestao altera.
     match /config/{doc} {
       allow read: if equipe() || fundadora();
-      // config/aprovadores e a fonte de autoridade da aprovacao de valor: se a
-      // gestao pudesse escrever nele, se nomearia aprovadora e a supervisao dos
-      // donos deixaria de existir. So a conta dona mexe nessa lista.
-      allow write: if fundadora() || (gestao() && doc != 'aprovadores');
+      /* Dois documentos saem do alcance da gestao, porque definem autoridade e
+         dinheiro, e quem eles governam nao pode edita-los:
+
+         - aprovadores: a fonte de autoridade da aprovacao de valor. Se a gestao
+           escrevesse nele, se nomearia aprovadora e a supervisao dos donos
+           deixaria de existir. So a conta dona.
+         - comissoes: os percentuais, as excecoes por procedimento e o padrao,
+           ou seja, quanto cada dentista recebe. Sete das nove contas tinham
+           gestao, incluindo a conta de suporte de TI, e todas podiam alterar
+           o proprio percentual. Passa a ser da conta dona, dos aprovadores e
+           de quem estiver na lista comissoes do mesmo documento.
+
+         O resto da configuracao continua com a gestao. */
+      allow write: if (doc == 'aprovadores' && fundadora())
+        || (doc == 'comissoes' && mexeComissao())
+        || (!(doc in ['aprovadores', 'comissoes']) && (gestao() || fundadora()));
     }
     // Fichas de paciente: o CRM. Toda a equipe le e trabalha; apagar uma
     // ficha joga fora o historico de contato, entao so a gestao apaga.

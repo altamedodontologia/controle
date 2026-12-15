@@ -42,3 +42,11 @@ inventados. Sai `0 com problema` quando está tudo certo.
 | Equipe cria prontuário de paciente novo | passa |
 | Equipe apaga o documento do prontuário | recusa |
 | Conta dona apaga o documento do prontuário | passa |
+| Gestão altera os percentuais de comissão | recusa |
+| Aprovador altera os percentuais | passa |
+| Conta dona altera os percentuais | passa |
+| Equipe comum altera os percentuais | recusa |
+| Quem está na lista de comissão altera os percentuais | passa |
+| Quem altera comissão aprova valor fora da tabela | recusa |
+| Quem altera comissão se acrescenta na lista | recusa |
+| Gestão edita o resto da configuração | passa |
