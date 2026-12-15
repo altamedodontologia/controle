@@ -20,6 +20,23 @@ service cloud.firestore {
       ];
     }
     function gerenciaEquipe() { return equipe() && ficha().gerencia == true; }
+
+    // Quem decide valor fora da tabela. A lista mora em config/aprovadores, que
+    // so a conta dona escreve. Ficava em config/comissoes, que a gestao escreve,
+    // e por isso qualquer conta de gestao podia se nomear aprovadora.
+    function listaAprov() {
+      return exists(/databases/$(database)/documents/config/aprovadores)
+        ? get(/databases/$(database)/documents/config/aprovadores).data.get('emails', [])
+        : [];
+    }
+    function ehAprovador() {
+      return fundadora()
+        || (equipe() && request.auth.token.email.lower() in listaAprov());
+    }
+    // Os tres campos que registram a decisao dos donos.
+    function decisaoOrc(d) {
+      return [ d.get('aprovacao', ''), d.get('decididoPor', ''), d.get('decididoEm', '') ];
+    }
     function verFinanceiro() {
       return equipe() && ficha().financeiro == true;
     }
@@ -90,7 +107,10 @@ service cloud.firestore {
     // relatorio sai com ela; so a gestao altera.
     match /config/{doc} {
       allow read: if equipe() || fundadora();
-      allow write: if gestao() || fundadora();
+      // config/aprovadores e a fonte de autoridade da aprovacao de valor: se a
+      // gestao pudesse escrever nele, se nomearia aprovadora e a supervisao dos
+      // donos deixaria de existir. So a conta dona mexe nessa lista.
+      allow write: if fundadora() || (gestao() && doc != 'aprovadores');
     }
     // Fichas de paciente: o CRM. Toda a equipe le e trabalha; apagar uma
     // ficha joga fora o historico de contato, entao so a gestao apaga.
@@ -114,7 +134,28 @@ service cloud.firestore {
     // ninguem sumir com uma peca ou com uma proposta sem deixar rastro.
     match /orcamentos/{doc} {
       allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
+
+      // Ninguem nasce aprovado: um orcamento novo so pode ja vir decidido se
+      // quem esta gravando for aprovador.
+      allow create: if (equipe() || fundadora()) && (
+        ehAprovador()
+        || !(request.resource.data.get('aprovacao', '') in ['aprovado', 'reprovado'])
+      );
+
+      // Tres caminhos legitimos, e nenhum outro:
+      //  1. a edicao nao encosta nos campos de decisao;
+      //  2. qualquer um devolve a proposta para analise, por exemplo ao mudar o valor;
+      //  3. um aprovador decide, e assina com o proprio e-mail.
+      allow update: if (equipe() || fundadora()) && (
+        decisaoOrc(request.resource.data) == decisaoOrc(resource.data)
+        || ( request.resource.data.get('aprovacao', '') == 'analise'
+             && request.resource.data.get('decididoPor', '') == ''
+             && request.resource.data.get('decididoEm', '') == '' )
+        || ( ehAprovador()
+             && request.resource.data.get('decididoPor', '').lower()
+                == request.auth.token.email.lower() )
+      );
+
       allow delete: if gestao() || fundadora();
     }
     match /proteses/{doc} {

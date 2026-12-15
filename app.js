@@ -61,6 +61,7 @@ const estado = {
   base: [], baseCarregado: false, baseEdit: null,
   retRegras: {},
   com: [], comCarregado: false, pctCom: {}, pctCarregado: false,
+  aprov: {}, aprovCarregado: false,
   cat: [], catCarregado: false,
   planos: [], planosCarregado: false, plAberto: null, plEsp: "", plPadrao: null,
   consultas: {}, consultasCarregado: false,
@@ -767,9 +768,9 @@ function render() {
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
   if (emClin && !$("v-vendas").hidden) { carregaOrc(); renderVendas(); }
-  if (emClin && !$("v-orc").hidden) { carregaPct(); renderAnalise(); }
+  if (emClin && !$("v-orc").hidden) { carregaPct(); carregaAprov(); renderAnalise(); }
   if (emClin && !$("v-com").hidden) { carregaCom(); carregaPct(); renderCom(); previaCom(); }
-  if (emClin && !$("v-tab").hidden) { carregaCat(); carregaPct(); renderCat(); renderAprovadores(); }
+  if (emClin && !$("v-tab").hidden) { carregaCat(); carregaPct(); carregaAprov(); renderCat(); renderAprovadores(); }
   if (!$("v-pct").hidden) { carregaPct(); renderPct(); }
   if (!$("v-planos").hidden) { carregaPlanos(); renderPlanos(); }
   if (!$("v-bkp").hidden) { carregaBkp(); renderBkp(); }
@@ -4838,9 +4839,42 @@ function desvioDe(tratamento, valor) {
     de: p._dePlano ? "plano " + p._dePlano : "tabela de procedimentos" };
 }
 
-const aprovadores = () => (estado.pctCom?.aprovadores) || [];
+/* A lista de quem decide valor fora da tabela mora em config/aprovadores, um
+   documento que so a conta dona escreve. Ficava dentro de config/comissoes, que
+   a gestao escreve, e por isso qualquer conta de gestao podia se nomear
+   aprovadora. A regra do banco le a mesma lista, entao a tela e o banco
+   concordam e a trava que vale esta no banco. */
+const aprovadores = () => (estado.aprov?.pessoas) || [];
 const souAprovador = () => estado.dono ||
   aprovadores().some(a => normaliza(a.email || "") === normaliza(estado.email || ""));
+
+async function carregaAprov() {
+  if (estado.aprovCarregado) return;
+  estado.aprovCarregado = true;
+  onSnapshot(doc(db, "config", "aprovadores"), d => {
+    estado.aprov = d.exists() ? (d.data() || {}) : {};
+    if (!$("v-orc").hidden) renderAnalise();
+    if (!$("v-tab").hidden) renderAprovadores();
+  }, () => { estado.aprov = {}; });
+}
+
+/* Grava a lista nos dois formatos: pessoas para a tela, e-mails em minusculo
+   para a regra do banco, que compara com o e-mail de quem esta gravando. */
+async function gravaAprov(pessoas) {
+  const limpa = pessoas.filter(p => p && p.email);
+  try {
+    await setDoc(doc(db, "config", "aprovadores"), {
+      pessoas: limpa,
+      emails: limpa.map(p => String(p.email).trim().toLowerCase()),
+      em: new Date().toISOString(), por: estado.email });
+    await registra("Lista de aprovadores de valor alterada", "",
+      limpa.map(p => p.nome).join(", ") || "lista esvaziada");
+    if ($("apAviso")) $("apAviso").textContent = "Guardado.";
+  } catch (e) {
+    if ($("apAviso")) $("apAviso").textContent =
+      "O banco recusou. Essa lista só a conta dona altera.";
+  }
+}
 
 function renderAnalise() {
   const l = (estado.orc || []).filter(x => x.aprovacao === "analise")
@@ -4884,7 +4918,11 @@ async function decideValor(id, aprovado) {
     await registra(aprovado ? "Valor fora da tabela aprovado" : "Valor fora da tabela reprovado",
       x.nome, x.tratamento + " · " + brl(x.valor) + " contra " + brl(x.valorTabela));
     toast(aprovado ? "Aprovado" : "Reprovado");
-  } catch (e) { toast("Não consegui registrar: " + e.message); }
+  } catch (e) {
+    toast(String(e.code || "").includes("permission")
+      ? "O banco recusou: sua conta não está na lista de aprovadores"
+      : "Não consegui registrar: " + e.message);
+  }
 }
 
 function renderAprovadores() {
@@ -6176,7 +6214,7 @@ function ligaExtras() {
     if (anao) { await decideValor(anao, false); return; }
     const apd = b.getAttribute("data-apdel");
     if (apd !== null && apd !== undefined) {
-      await gravaPct({ aprovadores: aprovadores().filter((_, i) => i !== +apd) }); return; }
+      await gravaAprov(aprovadores().filter((_, i) => i !== +apd)); return; }
     const td = b.getAttribute("data-tardel");
     if (td) {
       if (!estado.admin) { toast("Só quem tem senha de gestão remove"); return; }
@@ -7663,7 +7701,7 @@ function ligaPct() {
   if ($("apAdd")) $("apAdd").onclick = () => {
     const n = $("apNome").value.trim(), e = $("apEmail").value.trim().toLowerCase();
     if (!n || !e) { $("apAviso").textContent = "Preencha nome e e-mail."; return; }
-    gravaPct({ aprovadores: [...aprovadores(), { nome: n, email: e }] });
+    gravaAprov([...aprovadores(), { nome: n, email: e }]);
     $("apNome").value = ""; $("apEmail").value = "";
     $("apAviso").textContent = "Acrescentado. Ele passa a ver o botão de aprovar.";
   };
