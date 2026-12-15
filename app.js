@@ -4590,10 +4590,20 @@ function ligaPonte() {
        Ele não fica ligado: só abre quando alguém pede, só aceita mensagem
        vinda do endereço do Simples Dental, só com o código sorteado na
        hora, e se fecha sozinho em 20 minutos. */
-    abreCanal() {
+    abreCanal(colecoes) {
       if (canalPonte) canalPonte.fecha();
       const codigo = novoId("cnl") + "-" + Math.random().toString(36).slice(2, 12);
-      const c = { codigo, recebidos: 0, gravados: 0, erros: 0, fila: 0, fim: false, aviso: "" };
+      /* O canal grava so nas colecoes de dado de paciente que a migracao do
+         Simples Dental usa. Antes aceitava qualquer nome que a outra aba
+         mandasse, equipe, config e auditoria inclusive: bastava um script na
+         pagina do Simples Dental descobrir o codigo dentro dos 40 minutos para
+         escrever em qualquer lugar do banco. Quem abre o canal pode estreitar
+         ainda mais a lista, passando as colecoes que vai usar. */
+      const permitidas = (Array.isArray(colecoes) && colecoes.length
+        ? colecoes.map(String).filter(x => COLECOES_PONTE.includes(x))
+        : COLECOES_PONTE.slice());
+      const c = { codigo, permitidas, recebidos: 0, gravados: 0, erros: 0, fila: 0,
+        fim: false, aviso: "", recusadas: 0 };
       /* Os lotes entram numa fila e são gravados um de cada vez. Mandar vários
          de uma vez faz o Firestore enfileirar por conta própria, e o que ficou
          na fila se perde se a aba recarregar: foi assim que 2.846 orçamentos
@@ -4605,6 +4615,17 @@ function ligaPonte() {
         if (d.codigo !== codigo) return;
         if (d.tipo === "fim") { c.fim = true; return; }
         if (d.tipo !== "lote" || !Array.isArray(d.linhas)) return;
+        if (!permitidas.includes(String(d.colecao))) {
+          c.recusadas++;
+          c.aviso = "coleção fora da lista: " + String(d.colecao).slice(0, 40);
+          /* registra uma vez por canal, para uma tentativa repetida nao encher
+             a auditoria nem a cota de gravacao */
+          if (c.recusadas === 1) registra("Canal de importação recusou coleção", "",
+            String(d.colecao).slice(0, 60));
+          try { ev.source.postMessage({ tipo: "erro", lote: d.seq, motivo: c.aviso },
+            "https://app.simplesdental.com"); } catch (e2) {}
+          return;
+        }
         c.recebidos += d.linhas.length;
         c.fila++;
         corrente = corrente.then(async () => {
@@ -7919,6 +7940,13 @@ function montaExtrato() {
    gestão, tudo bem. Agora que guarda prontuário, uma cópia fora daqui
    deixou de ser precaução. O formato é JSON de propósito: é texto puro,
    abre em qualquer lugar e não depende deste programa continuar existindo. */
+
+/* Colecoes que a ponte com o Simples Dental pode escrever: so dado de
+   paciente. Ficam de fora, de proposito, equipe, config, auditoria, comissoes,
+   planos, catalogo, estoque, retiradas e contratos. */
+const COLECOES_PONTE = ["cadastro", "contatos", "consultas", "agendaClinica",
+  "orcamentos", "evolucoes", "procedimentos", "odontograma", "retornos",
+  "limpezas", "financeiro", "exames"];
 
 const COLECOES_BKP = [
   ["cadastro", "Cadastro de pacientes"], ["contatos", "Fichas e interações"],
