@@ -198,8 +198,12 @@ td.n,th.n{text-align:right}
 .campo input:focus,.campo select:focus{border-color:var(--azul)}
 
 /* olho de mostrar e ocultar a senha no login */
-.campo-senha{position:relative}
-.olho{position:absolute;right:7px;bottom:8px;width:30px;height:30px;padding:0;
+.campo-senha{min-width:0}
+/* a caixa envolve so o input e o botao, entao centrar pelo meio dela da a
+   altura exata do campo em qualquer tamanho de fonte. Pendurar o botao no
+   rotulo inteiro deixava 1px de desalinho e quebraria se a fonte mudasse. */
+.campo-senha-caixa{position:relative;display:block}
+.olho{position:absolute;right:7px;top:0;bottom:0;margin-block:auto;width:30px;height:30px;padding:0;
   display:grid;place-items:center;background:none;border:0;border-radius:8px;
   color:var(--muted);cursor:pointer;transition:color .15s,background .15s}
 .olho:hover{color:var(--fg);background:var(--surface-2)}
@@ -786,7 +790,7 @@ td.acoes a.btn-icone{text-decoration:none}
 .form-login input:focus{outline:2px solid var(--azul);outline-offset:1px;border-color:var(--azul)}
 /* espaco para o olho nao ficar por cima da senha. Precisa vir depois de
    .form-login input, que tem a mesma especificidade e definia o padding. */
-.form-login .campo-senha>input{padding-right:44px}
+.form-login .campo-senha-caixa>input{padding-right:44px}
 .form-login .btn{width:100%;padding:12px;font-size:.96rem;background:var(--azul);
   color:#fff;border-color:var(--azul);font-weight:600}
 .form-login .btn:hover{background:var(--login-c);border-color:var(--login-c)}
