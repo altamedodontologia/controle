@@ -344,7 +344,9 @@ onAuthStateChanged(auth, async user => {
   const ehDono = DONOS.includes(estado.email);
   try {
     const d = await getDoc(doc(db, "equipe", estado.email));
-    liberado = d.exists();
+    /* Desativado perde o acesso pelas regras do banco. Sem conferir aqui, a
+       pessoa entraria num sistema que nao carrega nada e pareceria defeito. */
+    liberado = d.exists() && d.data().desativado !== true;
     estado.admin = liberado && d.data().admin === true;
     estado.financeiro = liberado && d.data().financeiro === true;
     estado.gerencia = liberado && d.data().gerencia === true;
@@ -722,7 +724,9 @@ function renderAcesso() {
   }
   t.innerHTML = `<thead><tr><th>E-mail</th><th>Nome</th><th>Nível</th><th>Altera usuários</th>` +
     `<th>Financeiro</th><th></th></tr></thead><tbody>` +
-    estado.acesso.map(a => `<tr><td class="nome-prof">${esc(a.id)}</td><td>${esc(a.nome || "—")}</td>` +
+    estado.acesso.map(a => `<tr><td class="nome-prof">${esc(a.id)}` +
+    (a.desativado === true ? ` <span class="pill crit">desativado</span>` : "") +
+    `</td><td>${esc(a.nome || "—")}</td>` +
       `<td>${a.admin === true ? '<span class="pill azul">gestão</span>' : '<span class="pill neutro">lança dados</span>'}</td>` +
       `<td>${estado.dono
           ? `<select data-ager="${esc(a.id)}" aria-label="Pode alterar usuários">` +
@@ -734,7 +738,11 @@ function renderAcesso() {
             `<option value="nao"${a.financeiro === true ? "" : " selected"}>não vê</option>` +
             `<option value="sim"${a.financeiro === true ? " selected" : ""}>vê</option></select>`
           : (a.financeiro === true ? '<span class="pill ok">vê</span>' : '<span class="pill neutro">não vê</span>')}</td>` +
-      `<td>${podeEquipe() ? `<button class="btn-icone" data-dela="${esc(a.id)}">Remover</button>` : ""}</td></tr>`)
+      `<td class="acoes">${podeEquipe()
+        ? `<button class="btn-icone" data-adesat="${esc(a.id)}" data-para="${a.desativado === true ? "0" : "1"}">` +
+          `${a.desativado === true ? "Reativar" : "Desativar"}</button>` +
+          (estado.dono ? ` <button class="btn-icone" data-dela="${esc(a.id)}">Remover</button>` : "")
+        : ""}</td></tr>`)
       .join("") + `</tbody>`;
   $("acSub").textContent = estado.acesso.length + " além da gestão";
 }
@@ -760,13 +768,37 @@ document.addEventListener("click", async e => {
   if (!b) return;
   const id = b.getAttribute("data-dela");
   if (b.dataset.confirma === "1") {
-    if (!podeEquipe()) { toast("Só as contas autorizadas alteram os usuários"); return; }
+    if (!estado.dono) { toast("Só a conta dona apaga cadastro. Use Desativar."); return; }
     try { await deleteDoc(doc(db, "equipe", id)); registra("Removeu usuário", id, ""); }
-    catch (err) { toast("Não consegui remover"); }
+    catch (err) {
+      toast(String(err.code || "").includes("permission")
+        ? "O banco recusou. Só a conta dona apaga cadastro."
+        : "Não consegui remover");
+    }
     return;
   }
   b.dataset.confirma = "1"; b.textContent = "Confirmar";
   setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ""; b.textContent = "Remover"; } }, 4000);
+});
+
+/* Desativar corta o acesso na hora e guarda o registro de quem era, que apagar
+   jogava fora. A gerencia desliga quem nao tem gerencia; mexer em outra conta
+   com gerencia fica com a dona, senao desativar seria a mesma sabotagem que
+   apagar era. */
+document.addEventListener("click", async e => {
+  const b = e.target.closest?.("[data-adesat]");
+  if (!b) return;
+  if (!podeEquipe()) { toast("Só as contas autorizadas alteram os usuários"); return; }
+  const id = b.getAttribute("data-adesat"), desligar = b.getAttribute("data-para") === "1";
+  try {
+    await updateDoc(doc(db, "equipe", id), { desativado: desligar });
+    await registra(desligar ? "Desativou usuário" : "Reativou usuário", id, "");
+    toast(desligar ? "Acesso cortado" : "Acesso devolvido");
+  } catch (err) {
+    toast(String(err.code || "").includes("permission")
+      ? "O banco recusou. Conta com gerência só a dona desativa."
+      : "Não consegui alterar");
+  }
 });
 
 function renderEquipe() {

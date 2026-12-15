@@ -1,6 +1,6 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds }
   from "@firebase/rules-unit-testing";
-import { doc, setDoc, updateDoc, deleteDoc } from "firebase/firestore";
+import { doc, setDoc, updateDoc, deleteDoc, getDoc } from "firebase/firestore";
 import fs from "node:fs";
 
 const DONA = "marketing@altamedodontologia.com.br";
@@ -17,6 +17,10 @@ await env.withSecurityRulesDisabled(async (c) => {
   for (const e of ["ana@altamed.com", "gestao@altamed.com", "leandro@altamed.com", "financeiro@altamed.com"])
     await setDoc(doc(d, "equipe", e), { nome: e, admin: e === "gestao@altamed.com",
       gerencia: e === "gestao@altamed.com", financeiro: false });
+  await setDoc(doc(d, "equipe", "outragerencia@altamed.com"),
+    { nome: "Outra gerencia", admin: true, gerencia: true, financeiro: true });
+  await setDoc(doc(d, "equipe", "desligado@altamed.com"),
+    { nome: "Desligado", admin: false, gerencia: false, financeiro: false, desativado: true });
   await setDoc(doc(d, "config", "aprovadores"), { emails: ["leandro@altamed.com"],
     comissoes: ["financeiro@altamed.com"] });
   await setDoc(doc(d, "config", "comissoes"), { padrao: 8 });
@@ -118,6 +122,34 @@ await caso("equipe NAO apaga o documento do prontuario", "recusa",
   () => deleteDoc(doc(quem("ana@altamed.com"), "evolucoes", "p6")));
 await caso("conta dona apaga o documento do prontuario", "passa",
   () => deleteDoc(doc(quem(DONA), "evolucoes", "p6")));
+
+
+console.log("\n== Equipe: derrubar o acesso de um colega ==");
+await caso("gerencia NAO apaga o cadastro de um colega", "recusa",
+  () => deleteDoc(doc(quem("gestao@altamed.com"), "equipe", "ana@altamed.com")));
+await caso("conta dona apaga cadastro", "passa",
+  () => deleteDoc(doc(quem(DONA), "equipe", "financeiro@altamed.com")));
+await caso("gerencia desativa quem nao tem gerencia", "passa",
+  () => setDoc(doc(quem("gestao@altamed.com"), "equipe", "ana@altamed.com"),
+       { nome:"ana", admin:false, gerencia:false, financeiro:false, desativado:true }));
+await caso("gerencia NAO desativa outra conta com gerencia", "recusa",
+  () => setDoc(doc(quem("gestao@altamed.com"), "equipe", "outragerencia@altamed.com"),
+       { nome:"Outra gerencia", admin:true, gerencia:true, financeiro:true, desativado:true }));
+await caso("gerencia continua sem conceder financeiro", "recusa",
+  () => setDoc(doc(quem("gestao@altamed.com"), "equipe", "leandro@altamed.com"),
+       { nome:"Leandro", admin:false, gerencia:false, financeiro:true }));
+
+console.log("\n== Equipe: conta desativada perde o acesso ==");
+await caso("conta desativada NAO le o cadastro de pacientes", "recusa",
+  () => getDoc(doc(quem("desligado@altamed.com"), "cadastro", "qualquer")));
+await caso("conta desativada NAO grava nada", "recusa",
+  () => setDoc(doc(quem("desligado@altamed.com"), "contatos", "x"), { nome:"x" }));
+await caso("conta desativada NAO se reativa sozinha", "recusa",
+  () => setDoc(doc(quem("desligado@altamed.com"), "equipe", "desligado@altamed.com"),
+       { nome:"Desligado", admin:false, gerencia:false, financeiro:false, desativado:false }));
+await caso("conta dona reativa quem foi desligado", "passa",
+  () => setDoc(doc(quem(DONA), "equipe", "desligado@altamed.com"),
+       { nome:"Desligado", admin:false, gerencia:false, financeiro:false, desativado:false }));
 
 console.log(`\n=== ${ok} corretos, ${falhou} com problema ===`);
 await env.cleanup();

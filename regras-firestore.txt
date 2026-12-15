@@ -9,7 +9,9 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/equipe/$(request.auth.token.email)).data;
     }
     function equipe() {
-      return logado() && exists(/databases/$(database)/documents/equipe/$(request.auth.token.email));
+      return logado()
+        && exists(/databases/$(database)/documents/equipe/$(request.auth.token.email))
+        && ficha().get('desativado', false) != true;
     }
     function gestao() {
       return equipe() && ficha().admin == true;
@@ -59,7 +61,14 @@ service cloud.firestore {
     // removem usuarios. Financeiro e gerencia so a fundadora concede.
     match /equipe/{email} {
       allow read: if equipe() || fundadora();
-      allow delete: if fundadora() || gerenciaEquipe();
+      /* Apagar cadastro fica so com a conta dona. Quem tinha gerencia podia
+         apagar o cadastro de um colega, o que derruba o acesso dele ao sistema
+         inteiro, ou apagar e recriar sem o financeiro, rebaixando quem tinha.
+         Nao da promocao a ninguem, mas o estrago e o mesmo.
+         Para desligar alguem na hora, a gerencia marca desativado, que corta o
+         acesso sem perder o registro de quem era, e a conta dona apaga depois
+         se quiser. */
+      allow delete: if fundadora();
       allow create: if fundadora()
         || (gerenciaEquipe() && request.resource.data.get('financeiro', false) == false
                              && request.resource.data.get('gerencia', false) == false);
@@ -67,7 +76,12 @@ service cloud.firestore {
         || (gerenciaEquipe() && request.resource.data.get('financeiro', false)
                              == resource.data.get('financeiro', false)
                              && request.resource.data.get('gerencia', false)
-                             == resource.data.get('gerencia', false));
+                             == resource.data.get('gerencia', false)
+             /* nao mexe no desativado de quem tambem tem gerencia, senao
+                desativar vira a mesma sabotagem que apagar era */
+             && (resource.data.get('gerencia', false) != true
+                 || request.resource.data.get('desativado', false)
+                    == resource.data.get('desativado', false)));
     }
     match /profissionais/{doc} {
       allow read: if equipe() || fundadora();

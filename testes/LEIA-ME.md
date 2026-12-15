@@ -50,3 +50,12 @@ inventados. Sai `0 com problema` quando está tudo certo.
 | Quem altera comissão aprova valor fora da tabela | recusa |
 | Quem altera comissão se acrescenta na lista | recusa |
 | Gestão edita o resto da configuração | passa |
+| Gerência apaga o cadastro de um colega | recusa |
+| Conta dona apaga cadastro | passa |
+| Gerência desativa quem não tem gerência | passa |
+| Gerência desativa outra conta com gerência | recusa |
+| Gerência concede acesso financeiro | recusa |
+| Conta desativada lê o cadastro de pacientes | recusa |
+| Conta desativada grava qualquer coisa | recusa |
+| Conta desativada se reativa sozinha | recusa |
+| Conta dona reativa quem foi desligado | passa |
