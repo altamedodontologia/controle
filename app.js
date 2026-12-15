@@ -975,7 +975,7 @@ function renderPrecos() {
       `A gestão precisa subir a exportação do NexUP pela aba Importar.</div></td></tr></tbody>`;
     $("precoCount").textContent = ""; return;
   }
-  const q = normaliza($("pqBusca").value.trim());
+  const q = normaliza($("prBusca").value.trim());
   const fg = $("pqGrupo").value, fc = $("pqConv").value;
   let itens = estado.precos;
   if (fg) itens = itens.filter(p => p.grupo === fg);
@@ -1003,9 +1003,9 @@ function renderPrecos() {
     ? `mostrando 300 de ${total.toLocaleString("pt-BR")} · refine a busca`
     : `${total.toLocaleString("pt-BR")} ${total === 1 ? "serviço" : "serviços"}`;
 }
-["pqBusca", "pqGrupo", "pqConv"].forEach(id => {
+["prBusca", "pqGrupo", "pqConv"].forEach(id => {
   const el = $(id);
-  if (el) el.addEventListener(id === "pqBusca" ? "input" : "change", renderPrecos);
+  if (el) el.addEventListener(id === "prBusca" ? "input" : "change", renderPrecos);
 });
 
 /* ===================== importação ===================== */
@@ -3482,7 +3482,7 @@ function renderFin() {
     $("finSub").textContent = "";
     return;
   }
-  const q = normaliza($("fqBusca").value.trim()), qd = soDigitos($("fqBusca").value);
+  const q = normaliza($("finBusca").value.trim()), qd = soDigitos($("finBusca").value);
   const fp = $("fqPerfil").value, fpr = $("fqProf").value, fa = $("fqAtraso").value, fc = $("fqCob").value;
   let itens = estado.fin.slice();
   if (!fc) itens = itens.filter(f => !FECHADO.has(f.cobranca || "aberto"));
@@ -3544,9 +3544,9 @@ function renderFin() {
         `</td></tr>`;
     }).join("") + `</tbody>`;
 }
-["fqBusca","fqPerfil","fqProf","fqAtraso","fqCob"].forEach(id => {
+["finBusca","fqPerfil","fqProf","fqAtraso","fqCob"].forEach(id => {
   const el = $(id);
-  if (el) el.addEventListener(id === "fqBusca" ? "input" : "change", renderFin);
+  if (el) el.addEventListener(id === "finBusca" ? "input" : "change", renderFin);
 });
 document.addEventListener("change", async e => {
   const s = e.target;
@@ -5296,8 +5296,8 @@ function renderProt() {
     $("protSub").textContent = "";
     return;
   }
-  const q = normaliza($("pqBusca").value.trim());
-  const fs = $("pqSit").value, fl = $("pqLab").value;
+  const q = normaliza($("ptBusca").value.trim());
+  const fs = $("ptFiltroSit").value, fl = $("pqLab").value;
   let itens = todos.slice();
   if (fs === "__abertas") itens = itens.filter(x => PROT_ABERTAS.has(x.situacao || "laboratorio"));
   else if (fs !== "__todos") itens = itens.filter(x => (x.situacao || "laboratorio") === fs);
@@ -5562,7 +5562,7 @@ function ligaClinica() {
   ["oqBusca", "oqSit", "oqProf", "oqDias"].forEach(id => {
     const e = $(id); if (e) e.oninput = e.onchange = renderOrc;
   });
-  ["pqBusca", "pqSit", "pqLab"].forEach(id => {
+  ["ptBusca", "ptFiltroSit", "pqLab"].forEach(id => {
     const e = $(id); if (e) e.oninput = e.onchange = renderProt;
   });
 
@@ -6052,14 +6052,14 @@ function ligaAgenda() {
   ligaVisualizacao();
   ["agProf", "agCadeira", "agVisao"].forEach(id => { const e = $(id); if (e) e.onchange = renderAgd; });
   if ($("agData")) $("agData").onchange = () => { agBase = $("agData").value || hojeIso(); renderAgd(); };
-  if ($("agHoje")) $("agHoje").onclick = () => { agBase = hojeIso(); $("agData").value = agBase; renderAgd(); };
+  if ($("agdHoje")) $("agdHoje").onclick = () => { agBase = hojeIso(); $("agData").value = agBase; renderAgd(); };
   const anda = n => {
     const passo = ($("agVisao").value === "semana") ? 7 * n : n;
     const d = new Date(agBase + "T12:00:00"); d.setDate(d.getDate() + passo);
     agBase = d.toISOString().slice(0, 10); $("agData").value = agBase; renderAgd();
   };
-  if ($("agAnt")) $("agAnt").onclick = () => anda(-1);
-  if ($("agProx")) $("agProx").onclick = () => anda(1);
+  if ($("agdAnt")) $("agdAnt").onclick = () => anda(-1);
+  if ($("agdProx")) $("agdProx").onclick = () => anda(1);
 
   if ($("agGrade")) $("agGrade").addEventListener("click", ev => {
     const bloco = ev.target.closest("[data-ag]");
@@ -7867,7 +7867,7 @@ async function gravaPct(novo) {
 function ligaPct() {
   if ($("pcSalvarPadrao")) $("pcSalvarPadrao").onclick = () =>
     gravaPct({ padrao: valorNum($("pcPadrao").value) || 8 });
-  if ($("pcAdd")) $("pcAdd").onclick = () => {
+  if ($("pcDentAdd")) $("pcDentAdd").onclick = () => {
     const n = $("pcDent").value.trim(), v = valorNum($("pcVal").value);
     if (!n || !v) { $("pcAviso").textContent = "Escreva o nome e o percentual."; return; }
     gravaPct({ porDentista: { ...(cfgCom().porDentista || {}), [n]: v } });

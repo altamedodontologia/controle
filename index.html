@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=1797372356">
+<link rel="stylesheet" href="styles.css?v=1797373086">
 </head>
 <body>
 
@@ -270,9 +270,9 @@
           <div class="campo"><label for="agVisao">Visão</label>
             <select id="agVisao"><option value="semana">Semana</option><option value="dia">Dia</option></select></div>
           <div class="ag-nav">
-            <button class="btn-icone" id="agHoje">Hoje</button>
-            <button class="btn-icone" id="agAnt" aria-label="Período anterior">‹</button>
-            <button class="btn-icone" id="agProx" aria-label="Próximo período">›</button>
+            <button class="btn-icone" id="agdHoje">Hoje</button>
+            <button class="btn-icone" id="agdAnt" aria-label="Período anterior">‹</button>
+            <button class="btn-icone" id="agdProx" aria-label="Próximo período">›</button>
             <span class="ag-periodo" id="agPeriodo"></span>
           </div>
         </div>
@@ -758,8 +758,8 @@
         </div>
         <div class="bloco-corpo">
           <div class="linha-form">
-            <div class="campo"><label for="pqBusca">Nome ou código</label>
-              <input id="pqBusca" placeholder="panorâmico, 2637, curetagem..." autocomplete="off"></div>
+            <div class="campo"><label for="prBusca">Nome ou código</label>
+              <input id="prBusca" placeholder="panorâmico, 2637, curetagem..." autocomplete="off"></div>
             <div class="campo"><label for="pqGrupo">Grupo</label><select id="pqGrupo"></select></div>
             <div class="campo"><label for="pqConv">Convênio</label><select id="pqConv"></select></div>
           </div>
@@ -1061,10 +1061,10 @@
           <div class="bloco-topo"><h3>Peças</h3><span class="sub" id="protSub"></span></div>
           <div class="bloco-corpo">
             <div class="linha-form">
-              <div class="campo"><label for="pqBusca">Buscar</label>
-                <input id="pqBusca" placeholder="paciente, peça ou laboratório" autocomplete="off"></div>
-              <div class="campo"><label for="pqSit">Situação</label>
-                <select id="pqSit">
+              <div class="campo"><label for="ptBusca">Buscar</label>
+                <input id="ptBusca" placeholder="paciente, peça ou laboratório" autocomplete="off"></div>
+              <div class="campo"><label for="ptFiltroSit">Situação</label>
+                <select id="ptFiltroSit">
                   <option value="__abertas">Em andamento</option>
                   <option value="laboratorio">No laboratório</option>
                   <option value="prova">Em prova</option>
@@ -1299,8 +1299,8 @@
           </div>
           <div class="bloco-corpo">
             <div class="linha-form">
-              <div class="campo"><label for="fqBusca">Buscar</label>
-                <input id="fqBusca" placeholder="nome, CPF ou telefone" autocomplete="off"></div>
+              <div class="campo"><label for="finBusca">Buscar</label>
+                <input id="finBusca" placeholder="nome, CPF ou telefone" autocomplete="off"></div>
               <div class="campo"><label for="fqPerfil">Perfil</label><select id="fqPerfil"></select></div>
               <div class="campo"><label for="fqProf">Dentista</label><select id="fqProf"></select></div>
               <div class="campo"><label for="fqAtraso">Atraso</label>
@@ -1390,7 +1390,7 @@
                 <input id="pcDent" list="listaProfs" placeholder="nome" autocomplete="off"></div>
               <div class="campo"><label for="pcVal">Percentual</label>
                 <input id="pcVal" inputmode="decimal" placeholder="8"></div>
-              <div class="campo campo-botao"><button class="btn" id="pcAdd">Acrescentar</button></div>
+              <div class="campo campo-botao"><button class="btn" id="pcDentAdd">Acrescentar</button></div>
             </div>
             <div class="rolagem"><table id="tabPcDent"></table></div>
           </div>
@@ -1917,6 +1917,6 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
   integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
   crossorigin="anonymous"></script>
-<script type="module" src="app.js?v=1797372356"></script>
+<script type="module" src="app.js?v=1797373086"></script>
 </body>
 </html>
