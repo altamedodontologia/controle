@@ -928,6 +928,19 @@ function normaliza(x) {
    os importadores de estoque, planos, catalogo e orcamentos nasceram
    quebrados: rejeitavam todo arquivo dizendo que faltava uma coluna que
    estava la. */
+/* Monta um id curto a partir do nome. Cortar o slug no limite faz dois nomes
+   longos que so diferem no final virarem o mesmo id, e na importacao um apaga
+   o outro em silencio: foi assim que o Filtek cor A1, A2 e A3 sumiram do
+   estoque e so o A4 ficou, e que o catalogo entrou com 310 de 312. Quando
+   precisa cortar, entra um sufixo tirado do nome inteiro. O sufixo e estavel,
+   entao reimportar o mesmo arquivo nao duplica nada. */
+function idCurto(prefixo, nome, max) {
+  const s = slug(nome);
+  if (s.length <= max) return prefixo + s;
+  let h = 5381;
+  for (let i = 0; i < nome.length; i++) h = (((h << 5) + h) + nome.charCodeAt(i)) >>> 0;
+  return prefixo + s.slice(0, max - 8) + "-" + h.toString(36);
+}
 function colDe(amostra, nomes) {
   const alvo = nomes.map(n => normaliza(n));
   return Object.keys(amostra || {}).find(k => alvo.includes(normaliza(k)));
@@ -7348,7 +7361,7 @@ function extraiCatalogo(wb) {
   for (const l of linhas) {
     const nome = String(l[cNome] || "").trim();
     if (!nome) continue;
-    out.push({ id: "pr-" + slug(nome).slice(0, 48), nome,
+    out.push({ id: idCurto("pr-", nome, 48), nome,
       grupo: cGr ? String(l[cGr] || "").trim() : "",
       minimo: cMin ? valorNum(l[cMin]) : 0, sugerido: cSug ? valorNum(l[cSug]) : 0,
       maximo: cMax ? valorNum(l[cMax]) : 0, custo: cCus ? valorNum(l[cCus]) : 0,
@@ -7415,7 +7428,7 @@ function extraiEstoque(wb) {
   for (const l of linhas) {
     const nome = String(l[cNome] || "").trim();
     if (!nome) continue;
-    out.push({ id: "es-" + slug(nome).slice(0, 48), nome,
+    out.push({ id: idCurto("es-", nome, 48), nome,
       unidade: cUni ? String(l[cUni] || "").trim() : "",
       qtd: cQtd ? num(l[cQtd]) : 0, min: cMin ? num(l[cMin]) : 1 });
   }
