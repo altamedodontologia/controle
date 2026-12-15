@@ -346,10 +346,14 @@ onAuthStateChanged(auth, async user => {
     const d = await getDoc(doc(db, "equipe", estado.email));
     /* Desativado perde o acesso pelas regras do banco. Sem conferir aqui, a
        pessoa entraria num sistema que nao carrega nada e pareceria defeito. */
-    liberado = d.exists() && d.data().desativado !== true;
-    estado.admin = liberado && d.data().admin === true;
-    estado.financeiro = liberado && d.data().financeiro === true;
-    estado.gerencia = liberado && d.data().gerencia === true;
+    /* d.data() e undefined quando o cadastro nao existe, e a conta dona nao
+       esta na colecao equipe: ler .desativado direto dele lancava excecao,
+       caia no catch e deixava estado.gerencia falso para ela. */
+    const ficha = d.exists() ? (d.data() || {}) : null;
+    liberado = !!ficha && ficha.desativado !== true;
+    estado.admin = liberado && ficha.admin === true;
+    estado.financeiro = liberado && ficha.financeiro === true;
+    estado.gerencia = liberado && ficha.gerencia === true;
   } catch (e) { liberado = false; }
   if (ehDono) liberado = true;
 
