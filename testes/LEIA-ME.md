@@ -1,8 +1,9 @@
 # Testes das regras do banco
 
-Primeiro teste automatizado do sistema. Cobre a aprovação de valor fora da
+Testes automatizados das regras do banco. Cobrem a aprovação de valor fora da
 tabela, que até 15/12/2026 era travada só pela tela e podia ser contornada pelo
-console do navegador.
+console do navegador, e a proteção do prontuário contra apagamento por
+sobrescrita.
 
 ## Como rodar
 
@@ -33,3 +34,11 @@ inventados. Sai `0 com problema` quando está tudo certo.
 | Equipe devolve a proposta para análise | passa |
 | Equipe cria orçamento comum em análise | passa |
 | Gestão continua editando os percentuais de comissão | passa |
+| Equipe zera o prontuário gravando lista vazia | recusa |
+| Equipe encolhe o prontuário de 3 para 2 | recusa |
+| Conta dona encolhe o prontuário | recusa |
+| Equipe acrescenta uma evolução (3 para 4) | passa |
+| Reimportar o mesmo conteúdo (3 para 3) | passa |
+| Equipe cria prontuário de paciente novo | passa |
+| Equipe apaga o documento do prontuário | recusa |
+| Conta dona apaga o documento do prontuário | passa |

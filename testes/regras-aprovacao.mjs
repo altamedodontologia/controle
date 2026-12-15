@@ -1,6 +1,6 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds }
   from "@firebase/rules-unit-testing";
-import { doc, setDoc, updateDoc } from "firebase/firestore";
+import { doc, setDoc, updateDoc, deleteDoc } from "firebase/firestore";
 import fs from "node:fs";
 
 const DONA = "marketing@altamedodontologia.com.br";
@@ -19,6 +19,11 @@ await env.withSecurityRulesDisabled(async (c) => {
       gerencia: e === "gestao@altamed.com", financeiro: false });
   await setDoc(doc(d, "config", "aprovadores"), { emails: ["leandro@altamed.com"] });
   await setDoc(doc(d, "config", "comissoes"), { padrao: 8 });
+  for (const k of ["p1","p2","p3","p4","p5","p6"])
+    await setDoc(doc(d, "evolucoes", k), { chave: k, nome: "Paciente "+k,
+      itens: [{id:"e1",data:"2026-01-10",texto:"primeira"},
+              {id:"e2",data:"2026-02-10",texto:"segunda"},
+              {id:"e3",data:"2026-03-10",texto:"terceira"}] });
   for (const id of ["o1","o2","o3","o4","o5"])
     await setDoc(doc(d, "orcamentos", id),
       { nome: "Paciente", valor: 800, valorTabela: 1000, aprovacao: "analise" });
@@ -67,6 +72,33 @@ await caso("equipe cria orcamento comum em analise", "passa",
        { nome: "Y", valor: 500, aprovacao: "analise" }));
 await caso("gestao continua editando os percentuais de comissao", "passa",
   () => setDoc(doc(quem("gestao@altamed.com"), "config", "comissoes"), { padrao: 10 }));
+
+
+const tres = [{id:"e1",data:"2026-01-10",texto:"primeira"},
+              {id:"e2",data:"2026-02-10",texto:"segunda"},
+              {id:"e3",data:"2026-03-10",texto:"terceira"}];
+const pront = (chave, itens) => setDoc(doc(quem("ana@altamed.com"), "evolucoes", chave),
+  { chave, nome: "Paciente", itens });
+
+console.log("\n== Prontuario: o que a auditoria achou ==");
+await caso("equipe NAO zera o prontuario gravando lista vazia", "recusa",
+  () => pront("p1", []));
+await caso("equipe NAO encolhe o prontuario de 3 para 2", "recusa",
+  () => pront("p2", tres.slice(0, 2)));
+await caso("conta dona tambem nao encolhe o prontuario", "recusa",
+  () => setDoc(doc(quem(DONA), "evolucoes", "p3"), { chave:"p3", itens: tres.slice(0,1) }));
+
+console.log("\n== Prontuario: o trabalho normal continua ==");
+await caso("equipe acrescenta uma evolucao (3 para 4)", "passa",
+  () => pront("p4", [...tres, {id:"e4",data:"2026-04-10",texto:"quarta"}]));
+await caso("reimportar o mesmo conteudo (3 para 3)", "passa",
+  () => pront("p5", tres));
+await caso("equipe cria prontuario de paciente novo", "passa",
+  () => pront("novoPaciente", [tres[0]]));
+await caso("equipe NAO apaga o documento do prontuario", "recusa",
+  () => deleteDoc(doc(quem("ana@altamed.com"), "evolucoes", "p6")));
+await caso("conta dona apaga o documento do prontuario", "passa",
+  () => deleteDoc(doc(quem(DONA), "evolucoes", "p6")));
 
 console.log(`\n=== ${ok} corretos, ${falhou} com problema ===`);
 await env.cleanup();

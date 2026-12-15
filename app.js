@@ -6739,17 +6739,38 @@ async function gravaEvolucoes(mapa) {
   const b = $("impEvOk");
   b.disabled = true;
   try {
-    for (let i = 0; i < lista.length; i += 300) {
+    /* Mescla em vez de substituir. Gravar o documento inteiro faz uma extracao
+       parcial encolher o prontuario de quem ja tinha mais registros, e o banco
+       agora recusa isso. Juntando pelo id de cada evolucao, reimportar o mesmo
+       arquivo nao duplica e importar um pedaco nao apaga o resto. */
+    for (let i = 0; i < lista.length; i += 100) {
+      const fatia = lista.slice(i, i + 100);
+      const atuais = await Promise.all(
+        fatia.map(x => getDoc(doc(db, "evolucoes", x.chave)).catch(() => null)));
       const lote = writeBatch(db);
-      lista.slice(i, i + 300).forEach(x => lote.set(doc(db, "evolucoes", x.chave), x));
+      fatia.forEach((x, k) => {
+        const antes = (atuais[k] && atuais[k].exists()) ? (atuais[k].data().itens || []) : [];
+        const vistos = new Set();
+        const juntos = [...antes, ...(x.itens || [])].filter(it => {
+          const ch = it.id || (it.data + "|" + it.hora + "|" + String(it.texto).slice(0, 60));
+          if (vistos.has(ch)) return false;
+          vistos.add(ch); return true;
+        }).sort((p, q) => String(p.data + p.hora).localeCompare(String(q.data + q.hora)));
+        lote.set(doc(db, "evolucoes", x.chave), { ...x, itens: juntos });
+      });
       await lote.commit();
-      b.textContent = `Gravando... ${Math.min(i + 300, lista.length)} de ${lista.length}`;
+      b.textContent = `Gravando... ${Math.min(i + 100, lista.length)} de ${lista.length}`;
     }
     await registra("Evolução clínica importada", "",
       lista.length + " pacientes, " + lista.reduce((s, x) => s + x.itens.length, 0) + " registros");
     b.textContent = "Pronto, prontuário de " + lista.length + " pacientes";
     toast("Evolução clínica importada");
-  } catch (e) { b.disabled = false; toast("Não consegui gravar: " + e.message); }
+  } catch (e) {
+    b.disabled = false;
+    toast(String(e.code || "").includes("permission")
+      ? "O banco recusou: essa importação deixaria o prontuário de alguém menor do que já está"
+      : "Não consegui gravar: " + e.message);
+  }
 }
 
 $("impEvArq") && ($("impEvArq").onchange = async () => {

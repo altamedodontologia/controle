@@ -195,10 +195,20 @@ service cloud.firestore {
     // Odontograma: um documento por paciente, com o estado de cada face.
     // E prontuario, entao apagar fica so com a conta dona.
     /* evolucao clinica: e prontuario. A equipe escreve e le, ninguem apaga
-       a nao ser a fundadora, porque o Codigo de Etica obriga a conservar. */
+       a nao ser a fundadora, porque o Codigo de Etica obriga a conservar.
+
+       A regra antiga proibia apagar e liberava atualizar, e isso nao protegia
+       nada: o app grava o documento inteiro com setDoc, e o prontuario do
+       paciente e uma lista dentro dele. Bastava uma gravacao com a lista vazia,
+       por erro de codigo ou de proposito, para o historico sumir sem deixar o
+       rastro que uma exclusao deixaria. Agora a lista so pode crescer ou ficar
+       igual, e o banco recusa qualquer gravacao que encolha. */
     match /evolucoes/{doc} {
       allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
+      allow create: if equipe() || fundadora();
+      allow update: if (equipe() || fundadora())
+        && request.resource.data.get('itens', []).size()
+           >= resource.data.get('itens', []).size();
       allow delete: if fundadora();
     }
 
