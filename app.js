@@ -922,6 +922,16 @@ function preencheFiltrosPreco() {
 function normaliza(x) {
   return String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
 }
+/* Acha a coluna de uma planilha por qualquer um dos nomes aceitos.
+   normaliza() devolve MAIUSCULAS, entao os nomes candidatos tambem precisam
+   subir antes de comparar. Sem isso a comparacao nunca casa, e foi assim que
+   os importadores de estoque, planos, catalogo e orcamentos nasceram
+   quebrados: rejeitavam todo arquivo dizendo que faltava uma coluna que
+   estava la. */
+function colDe(amostra, nomes) {
+  const alvo = nomes.map(n => normaliza(n));
+  return Object.keys(amostra || {}).find(k => alvo.includes(normaliza(k)));
+}
 function brl(n) {
   return "R$ " + Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -7325,7 +7335,7 @@ function extraiCatalogo(wb) {
   const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
   if (!linhas.length) return [];
   const a = linhas[0];
-  const col = nomes => Object.keys(a).find(k => nomes.includes(normaliza(k)));
+  const col = nomes => colDe(a, nomes);
   const cNome = col(["procedimento", "nome", "nome do procedimento", "descricao"]);
   if (!cNome) return [];
   const cGr = col(["especialidade", "grupo", "categoria", "area"]);
@@ -7394,7 +7404,7 @@ function extraiEstoque(wb) {
   const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
   if (!linhas.length) return [];
   const a = linhas[0];
-  const col = nomes => Object.keys(a).find(k => nomes.includes(normaliza(k)));
+  const col = nomes => colDe(a, nomes);
   const cNome = col(["produto", "nome", "item", "descricao"]);
   if (!cNome) return [];
   const cQtd = col(["em estoque", "quantidade", "qtd", "saldo", "estoque"]);
@@ -7639,7 +7649,7 @@ function extraiPlanos(wb) {
   const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
   if (!linhas.length) return [];
   const a = linhas[0];
-  const col = nomes => Object.keys(a).find(k => nomes.includes(normaliza(k)));
+  const col = nomes => colDe(a, nomes);
   const cPl = col(["plano", "tabela"]), cTr = col(["tratamento", "procedimento"]);
   if (!cPl || !cTr) return [];
   const cEsp = col(["especialidade", "grupo", "categoria"]);
@@ -7979,7 +7989,7 @@ const SIT_IMPORT_ORC = {
 
 function extraiOrcamentos(wb) {
   const linhas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
-  const achaCol = (l, nomes) => Object.keys(l).find(k => nomes.includes(normaliza(k)));
+  const achaCol = (l, nomes) => colDe(l, nomes);
   if (!linhas.length) return [];
   const a = linhas[0];
   const cNome = achaCol(a, ["paciente", "nome", "nome do paciente"]);
