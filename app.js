@@ -6638,8 +6638,21 @@ async function carregaEvol() {
   }, () => { estado.evol = {}; });
 }
 
-const evolDe = p => estado.evol?.[p.chave] ||
-  Object.values(estado.evol || {}).find(x => x.cpf && p.cpf && x.cpf === p.cpf) || null;
+/* A migracao do Simples Dental gravou as chaves em minusculas e sem CPF, e o
+   slug() do sistema devolve MAIUSCULAS. Identificador no Firestore diferencia
+   caixa, entao os 6.041 registros importados ficavam invisiveis na ficha: a
+   busca pela chave nao casava e o socorro pelo CPF tambem nao, porque o CPF
+   veio vazio. Agora procura pelos dois formatos de chave, pelo CPF e, por
+   ultimo, pelo nome normalizado. */
+const chaveMinuscula = nome => "n:" + String(nome || "").normalize("NFD")
+  .replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+  .replace(/^-|-$/g, "");
+const evolDe = p => estado.evol?.[p.chave]
+  || estado.evol?.[chaveMinuscula(p.nome)]
+  || Object.values(estado.evol || {}).find(x => x.cpf && p.cpf && x.cpf === p.cpf)
+  || Object.values(estado.evol || {}).find(x => x.nome && p.nome
+       && normaliza(x.nome) === normaliza(p.nome))
+  || null;
 
 function blocoEvolucao(p) {
   const e = evolDe(p);
@@ -6684,6 +6697,10 @@ async function salvaEvol(p) {
   const texto = $("evTexto").value.trim();
   if (!texto) { toast("Escreva a evolução antes de guardar"); return; }
   const e = evolDe(p) || { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, itens: [] };
+  /* Grava na chave onde o registro ja mora. Usar sempre p.chave criaria um
+     segundo documento para quem foi importado com a chave minuscula, partindo
+     o prontuario do paciente em dois. */
+  const chaveGravar = e.chave || p.chave;
   const agora = new Date();
   const item = {
     id: novoId("ev"), data: hojeIso(), hora: agora.toTimeString().slice(0, 5),
@@ -6691,8 +6708,9 @@ async function salvaEvol(p) {
     cro: soDigitos($("evCro").value), em: agora.toISOString(), por: estado.email,
   };
   try {
-    await setDoc(doc(db, "evolucoes", p.chave),
-      { ...e, chave: p.chave, itens: [...(e.itens || []), item] });
+    await setDoc(doc(db, "evolucoes", chaveGravar),
+      { ...e, chave: chaveGravar, cpf: e.cpf || soDigitos(p.cpf), nome: e.nome || p.nome,
+        itens: [...(e.itens || []), item] });
     await registra("Evolução clínica registrada", p.nome, "");
     toast("Evolução guardada");
   } catch (err) { toast("Não consegui guardar: " + err.message); }
