@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=1797342280">
+<link rel="stylesheet" href="styles.css?v=1797342638">
 </head>
 <body>
 
@@ -59,6 +59,21 @@
     <p class="sub">Você entrou como <strong id="emailBloqueado"></strong>, mas essa conta ainda não está na lista da equipe.</p>
     <p class="sub">Peça para a gestão liberar esse e-mail e atualize a página.</p>
     <button id="btnSairBloqueio" class="btn-secundario">Entrar com outra conta</button>
+  </div>
+</div>
+
+<div id="telaVerifica" class="tela-login" hidden>
+  <div class="cartao-login">
+    <img src="logo.png" alt="Altamed Odontologia" class="logo-login">
+    <h1>Confirme o seu e-mail</h1>
+    <p class="sub">Mandei um link de confirmação para <strong id="emailVerifica"></strong>. Abra o e-mail e toque no link. Olhe também o lixo eletrônico.</p>
+    <p class="sub">A confirmação é o que libera a leitura dos dados dos pacientes. Sem ela o sistema abre, mas não mostra nada.</p>
+    <button id="btnJaVerifiquei" class="btn">Já confirmei, entrar</button>
+    <div class="linha-login">
+      <button type="button" class="link-login" id="btnReenviar">Reenviar o e-mail</button>
+      <button type="button" class="link-login" id="btnSairVerifica">Entrar com outra conta</button>
+    </div>
+    <p class="sub" id="avisoVerifica" hidden></p>
   </div>
 </div>
 
@@ -1880,6 +1895,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=1797342280"></script>
+<script type="module" src="app.js?v=1797342638"></script>
 </body>
 </html>

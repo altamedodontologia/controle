@@ -2,7 +2,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
   setPersistence, browserLocalPersistence, signOut, onAuthStateChanged,
-  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail }
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
+  sendEmailVerification }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, getDocs,
   writeBatch, query, where }
@@ -238,9 +239,42 @@ $("btnCriar").onclick = async () => {
   $("avisoLogin").hidden = true;
   const c = camposLogin();
   if (!c) return;
+  const b = $("btnCriar"); b.disabled = true;
   try {
-    await createUserWithEmailAndPassword(auth, c.email, c.senha);
+    const cred = await createUserWithEmailAndPassword(auth, c.email, c.senha);
+    /* Sem este envio a conta nasce com o e-mail nao verificado, e a regra do
+       banco exige verificado para qualquer leitura. A pessoa entrava e nao
+       conseguia ler nem o proprio registro na equipe. */
+    await sendEmailVerification(cred.user);
   } catch (e) { diz(erroSenha(e)); }
+  b.disabled = false;
+};
+
+$("btnSairVerifica").onclick = () => signOut(auth);
+
+$("btnReenviar").onclick = async () => {
+  const u = auth.currentUser;
+  const av = $("avisoVerifica");
+  av.hidden = false;
+  if (!u) { av.textContent = "Entre de novo para eu reenviar."; return; }
+  try { await sendEmailVerification(u); av.textContent = "Mandei de novo. Confira a caixa de entrada e o lixo eletrônico."; }
+  catch (e) { av.textContent = e?.code === "auth/too-many-requests"
+    ? "Muitos envios seguidos. Espere alguns minutos."
+    : "Não consegui reenviar agora."; }
+};
+
+$("btnJaVerifiquei").onclick = async () => {
+  const u = auth.currentUser;
+  const av = $("avisoVerifica");
+  av.hidden = false; av.textContent = "Conferindo...";
+  if (!u) { av.textContent = "Entre de novo."; return; }
+  try {
+    await u.reload();
+    if (auth.currentUser && auth.currentUser.emailVerified) {
+      await auth.currentUser.getIdToken(true);
+      location.reload();
+    } else av.textContent = "Ainda não vejo a confirmação. Abra o link do e-mail e toque aqui de novo.";
+  } catch (e) { av.textContent = "Não consegui conferir agora. Tente daqui a pouco."; }
 };
 
 $("btnEsqueci").onclick = async () => {
@@ -258,12 +292,30 @@ $("btnSairBloqueio").onclick = () => signOut(auth);
 
 onAuthStateChanged(auth, async user => {
   if (!user) {
-    $("telaLogin").hidden = false; $("telaBloqueio").hidden = true; $("app").hidden = true;
+    $("telaLogin").hidden = false; $("telaBloqueio").hidden = true;
+    $("telaVerifica").hidden = true; $("app").hidden = true;
     return;
   }
   estado.email = (user.email || "").toLowerCase();
   estado.nome = user.displayName || estado.email;
   estado.admin = false;
+
+  /* Conta de senha nasce com o e-mail nao verificado, e logado() nas regras do
+     banco exige verificado. Antes deste portao a pessoa entrava e caia na tela
+     de acesso nao liberado, porque nem o proprio registro em equipe ela
+     conseguia ler. */
+  const temSenha = (user.providerData || []).some(p => p.providerId === "password");
+  if (temSenha && !user.emailVerified) { try { await user.reload(); } catch (e) {} }
+  if (temSenha && !(auth.currentUser && auth.currentUser.emailVerified)) {
+    $("emailVerifica").textContent = estado.email;
+    $("telaLogin").hidden = true; $("telaBloqueio").hidden = true;
+    $("telaVerifica").hidden = false; $("app").hidden = true;
+    return;
+  }
+  /* O email_verified viaja dentro do token, que fica em cache por ate uma
+     hora. Quem acabou de confirmar continua carregando o token antigo, que diz
+     que nao confirmou, e o banco recusa tudo. Renovar a forca resolve. */
+  if (temSenha) { try { await user.getIdToken(true); } catch (e) {} }
 
   let liberado = false;
   /* A conta dona nunca pode ficar de fora. Ela entra mesmo sem registro na
@@ -282,10 +334,12 @@ onAuthStateChanged(auth, async user => {
 
   if (!liberado) {
     $("emailBloqueado").textContent = estado.email;
-    $("telaLogin").hidden = true; $("telaBloqueio").hidden = false; $("app").hidden = true;
+    $("telaLogin").hidden = true; $("telaBloqueio").hidden = false;
+    $("telaVerifica").hidden = true; $("app").hidden = true;
     return;
   }
-  $("telaLogin").hidden = true; $("telaBloqueio").hidden = true; $("app").hidden = false;
+  $("telaLogin").hidden = true; $("telaBloqueio").hidden = true;
+  $("telaVerifica").hidden = true; $("app").hidden = false;
   $("quem").textContent = (estado.nome || "").split(" ")[0];
   $("blocoNovoContrato").hidden = !estado.admin;
   estado.dono = DONOS.includes(estado.email);
