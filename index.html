@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=1797345481">
+<link rel="stylesheet" href="styles.css?v=1797349274">
 </head>
 <body>
 
@@ -1894,7 +1894,15 @@
 <div id="areaImpressao" aria-hidden="true"></div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script type="module" src="app.js?v=1797345481"></script>
+<!-- SheetJS 0.20.3, pelo CDN oficial. A 0.18.5 do cdnjs tem a CVE-2023-30533,
+     de prototype pollution ao ler arquivo preparado para isso, que e exatamente
+     o que as quinze telas de importacao fazem. A correcao saiu na 0.19.3 e nao
+     esta no npm nem no cdnjs, porque o pacote deixou de ser mantido la. A 0.20.2
+     corrigiu tambem a CVE-2024-22363, de negacao de servico por expressao regular.
+     O integrity faz o navegador recusar o arquivo se ele mudar no CDN. -->
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
+  integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
+  crossorigin="anonymous"></script>
+<script type="module" src="app.js?v=1797349274"></script>
 </body>
 </html>
