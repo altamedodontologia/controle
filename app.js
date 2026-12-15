@@ -250,6 +250,24 @@ $("btnCriar").onclick = async () => {
   b.disabled = false;
 };
 
+/* Mostrar e ocultar a senha. Ajuda principalmente no celular, onde o erro de
+   digitacao e comum e a pessoa nao tem como conferir o que escreveu. */
+function mostraSenha(mostrar) {
+  const i = $("loginSenha"), b = $("verSenha");
+  if (!i || !b) return;
+  i.type = mostrar ? "text" : "password";
+  b.setAttribute("aria-pressed", String(mostrar));
+  b.setAttribute("aria-label", mostrar ? "Ocultar senha" : "Mostrar senha");
+  b.title = mostrar ? "Ocultar senha" : "Mostrar senha";
+}
+if ($("verSenha")) $("verSenha").onclick = () => {
+  const i = $("loginSenha");
+  mostraSenha(i.type === "password");
+  i.focus();
+  /* trocar o tipo joga o cursor para o comeco; devolve para o fim */
+  try { const n = i.value.length; i.setSelectionRange(n, n); } catch (e) {}
+};
+
 $("btnSairVerifica").onclick = () => signOut(auth);
 
 $("btnReenviar").onclick = async () => {
@@ -294,6 +312,7 @@ onAuthStateChanged(auth, async user => {
   if (!user) {
     $("telaLogin").hidden = false; $("telaBloqueio").hidden = true;
     $("telaVerifica").hidden = true; $("app").hidden = true;
+    mostraSenha(false);
     return;
   }
   estado.email = (user.email || "").toLowerCase();

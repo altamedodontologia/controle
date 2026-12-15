@@ -197,6 +197,19 @@ td.n,th.n{text-align:right}
   padding:8px 10px;width:100%}
 .campo input:focus,.campo select:focus{border-color:var(--azul)}
 
+/* olho de mostrar e ocultar a senha no login */
+.campo-senha{position:relative}
+.campo-senha>input{padding-right:42px}
+.olho{position:absolute;right:5px;bottom:4px;width:30px;height:30px;padding:0;
+  display:grid;place-items:center;background:none;border:0;border-radius:8px;
+  color:var(--muted);cursor:pointer;transition:color .15s,background .15s}
+.olho:hover{color:var(--fg);background:var(--surface-2)}
+.olho:focus-visible{outline:2px solid var(--azul);outline-offset:1px}
+.olho svg{width:18px;height:18px;display:block}
+.olho .riscado{display:none}
+.olho[aria-pressed="true"] .aberto{display:none}
+.olho[aria-pressed="true"] .riscado{display:block}
+
 /* ---------- estados ---------- */
 .vazio{text-align:center;padding:36px 18px;color:var(--muted)}
 .vazio strong{display:block;color:var(--fg);font-family:var(--display);font-size:15px;margin-bottom:6px}
