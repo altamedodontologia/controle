@@ -35,9 +35,18 @@ const hoje = new Date();
    Para passar a administracao para outra conta, troque o endereco aqui e
    tambem na funcao fundadora() das regras do Firestore. Os dois precisam
    combinar: um manda na tela, o outro manda no banco. */
+/* Os donos do sistema: acesso completo. */
 const DONOS = [
   "marketing@altamedodontologia.com.br",
+  "barbaramarialucas@gmail.com",
+  "rubens.caliento@gmail.com",
+  "lleandrodemenezes2011@gmail.com",
+  "andrevitor86@gmail.com",
 ];
+/* A conta original. A auditoria registra o que a gestao mexe no sistema, e
+   tres dos donos acima sao gestao, entao ler esse registro e tirar backup do
+   banco inteiro ficam so aqui. Quem e auditado nao le a propria auditoria. */
+const CONTA_ORIGINAL = "marketing@altamedodontologia.com.br";
 const DONO = DONOS[0];
 /* Alterar usuários é uma permissão à parte, gravada na ficha de cada
    pessoa. Ter senha de gestão libera o resto do sistema, não a criação
@@ -368,6 +377,7 @@ onAuthStateChanged(auth, async user => {
   $("quem").textContent = (estado.nome || "").split(" ")[0];
   $("blocoNovoContrato").hidden = !estado.admin;
   estado.dono = DONOS.includes(estado.email);
+  estado.contaOriginal = estado.email === CONTA_ORIGINAL;
   estado.equipeAdmin = podeEquipe();
   ligaPonte();
   if (estado.dono) { estado.admin = true; estado.financeiro = true; }
@@ -378,9 +388,9 @@ onAuthStateChanged(auth, async user => {
   $("s-equipe").hidden = !estado.admin;
   $("s-fin").hidden = !estado.financeiro;
   $("s-rel").hidden = !(estado.admin || estado.financeiro);
-  $("s-aud").hidden = !estado.dono;
+  $("s-aud").hidden = !estado.contaOriginal;
   $("s-planos").hidden = !estado.admin;
-  $("s-bkp").hidden = !estado.dono;
+  $("s-bkp").hidden = !estado.contaOriginal;
   $("s-imp").hidden = !estado.dono;
   /* o mapa do Simples Dental fala de permissoes e de estrutura, entao fica
      com quem tem senha de gestao, igual a aba Equipe */
@@ -891,7 +901,7 @@ function render() {
   const emConfig = !$("v-config").hidden;
   if (emConfig && !$("v-equipe").hidden) renderEquipe();
   if (emConfig && !$("v-fin").hidden && estado.financeiro) { carregaFin(); renderFin(); }
-  if (emConfig && !$("v-auditoria").hidden && estado.dono) { carregaAuditoria(); renderAuditoria(); }
+  if (emConfig && !$("v-auditoria").hidden && estado.contaOriginal) { carregaAuditoria(); renderAuditoria(); }
   if (emConfig && !$("v-importar").hidden) carregaExames();
   if (emConfig && !$("v-rel").hidden) { carregaMarca(); carregaExames(); montaSeletoresRel(); montaRelEscolhas(); }
 }
@@ -1783,7 +1793,7 @@ document.addEventListener("click", async e => {
    delete nesta coleção, então um registro gravado não some nem é
    alterado por ninguém, inclusive pela própria conta dona. */
 async function carregaAuditoria() {
-  if (estado.audCarregado || !estado.dono) return;
+  if (estado.audCarregado || !estado.contaOriginal) return;
   estado.audCarregado = true;
   onSnapshot(collection(db, "auditoria"), snap => {
     estado.aud = snap.docs.map(d => d.data()).filter(Boolean)

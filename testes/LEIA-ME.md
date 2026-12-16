@@ -59,3 +59,11 @@ inventados. Sai `0 com problema` quando está tudo certo.
 | Conta desativada grava qualquer coisa | recusa |
 | Conta desativada se reativa sozinha | recusa |
 | Conta dona reativa quem foi desligado | passa |
+| Novo dono apaga cadastro de equipe | passa |
+| Novo dono nomeia aprovador de valor | passa |
+| Novo dono altera os percentuais | passa |
+| Novo dono lê a auditoria | recusa |
+| Gestão lê a auditoria | recusa |
+| Conta original lê a auditoria | passa |
+| Equipe registra na auditoria | passa |
+| Conta original apaga a auditoria | recusa |

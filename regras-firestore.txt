@@ -16,12 +16,26 @@ service cloud.firestore {
     function gestao() {
       return equipe() && ficha().admin == true;
     }
-    function fundadora() {
+    /* Os donos do sistema: acesso completo a tudo. */
+    function dona() {
+      return logado() && request.auth.token.email in [
+        'marketing@altamedodontologia.com.br',
+        'barbaramarialucas@gmail.com',
+        'rubens.caliento@gmail.com',
+        'lleandrodemenezes2011@gmail.com',
+        'andrevitor86@gmail.com'
+      ];
+    }
+    function gerenciaEquipe() { return equipe() && ficha().gerencia == true; }
+
+    /* A conta original. A auditoria registra o que a gestao mexe no sistema, e
+       tres dos donos acima sao gestao, entao ler esse registro fica so aqui.
+       Quem e auditado nao le a propria auditoria. */
+    function contaOriginal() {
       return logado() && request.auth.token.email in [
         'marketing@altamedodontologia.com.br'
       ];
     }
-    function gerenciaEquipe() { return equipe() && ficha().gerencia == true; }
 
     // Quem decide valor fora da tabela. A lista mora em config/aprovadores, que
     // so a conta dona escreve. Ficava em config/comissoes, que a gestao escreve,
@@ -32,7 +46,7 @@ service cloud.firestore {
         : [];
     }
     function ehAprovador() {
-      return fundadora()
+      return dona()
         || (equipe() && request.auth.token.email.lower() in listaAprov());
     }
     /* Quem altera percentual de comissao. Lista separada da de aprovadores, e
@@ -57,10 +71,10 @@ service cloud.firestore {
     }
 
     // Ver a equipe e alterar a equipe sao coisas diferentes: gestao ve,
-    // mas so a fundadora e quem tem gerencia == true criam, alteram e
-    // removem usuarios. Financeiro e gerencia so a fundadora concede.
+    // mas so a dona e quem tem gerencia == true criam, alteram e
+    // removem usuarios. Financeiro e gerencia so a dona concede.
     match /equipe/{email} {
-      allow read: if equipe() || fundadora();
+      allow read: if equipe() || dona();
       /* Apagar cadastro fica so com a conta dona. Quem tinha gerencia podia
          apagar o cadastro de um colega, o que derruba o acesso dele ao sistema
          inteiro, ou apagar e recriar sem o financeiro, rebaixando quem tinha.
@@ -68,11 +82,11 @@ service cloud.firestore {
          Para desligar alguem na hora, a gerencia marca desativado, que corta o
          acesso sem perder o registro de quem era, e a conta dona apaga depois
          se quiser. */
-      allow delete: if fundadora();
-      allow create: if fundadora()
+      allow delete: if dona();
+      allow create: if dona()
         || (gerenciaEquipe() && request.resource.data.get('financeiro', false) == false
                              && request.resource.data.get('gerencia', false) == false);
-      allow update: if fundadora()
+      allow update: if dona()
         || (gerenciaEquipe() && request.resource.data.get('financeiro', false)
                              == resource.data.get('financeiro', false)
                              && request.resource.data.get('gerencia', false)
@@ -84,56 +98,56 @@ service cloud.firestore {
                     == resource.data.get('desativado', false)));
     }
     match /profissionais/{doc} {
-      allow read: if equipe() || fundadora();
-      allow write: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow write: if gestao() || dona();
     }
     match /agenda/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     match /listas/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     match /precos/{doc} {
-      allow read: if equipe() || fundadora();
-      allow write: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow write: if gestao() || dona();
     }
     match /leads/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     match /recuperacao/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     match /contratos/{doc} {
-      allow read: if equipe() || fundadora();
-      allow write: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow write: if gestao() || dona();
     }
     match /prospeccao/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     // Auditoria: grava-se, le-se so na conta dona, e nao se altera nem
     // se apaga, nem pela conta dona. E isso que torna o registro confiavel.
-    match /auditoria/{doc}   { allow create: if equipe()||fundadora(); allow read: if fundadora(); allow update, delete: if false; }
+    match /auditoria/{doc}   { allow create: if equipe()||dona(); allow read: if contaOriginal(); allow update, delete: if false; }
     // Exames solicitados por dentista: a equipe lanca e le; apagar e de
     // quem lancou ou da gestao, o que a propria tela ja respeita.
     match /exames/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if equipe() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if equipe() || dona();
     }
     // Identidade da marca nos relatorios: todo mundo le, porque o
     // relatorio sai com ela; so a gestao altera.
     match /config/{doc} {
-      allow read: if equipe() || fundadora();
+      allow read: if equipe() || dona();
       /* Dois documentos saem do alcance da gestao, porque definem autoridade e
          dinheiro, e quem eles governam nao pode edita-los:
 
@@ -147,23 +161,23 @@ service cloud.firestore {
            de quem estiver na lista comissoes do mesmo documento.
 
          O resto da configuracao continua com a gestao. */
-      allow write: if (doc == 'aprovadores' && fundadora())
+      allow write: if (doc == 'aprovadores' && dona())
         || (doc == 'comissoes' && mexeComissao())
-        || (!(doc in ['aprovadores', 'comissoes']) && (gestao() || fundadora()));
+        || (!(doc in ['aprovadores', 'comissoes']) && (gestao() || dona()));
     }
     // Fichas de paciente: o CRM. Toda a equipe le e trabalha; apagar uma
     // ficha joga fora o historico de contato, entao so a gestao apaga.
     match /contatos/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     // Agenda da equipe: todo mundo da equipe lanca e le; remover e so de
     // quem lancou ou da gestao, o que a propria tela ja respeita.
     match /compromissos/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if equipe() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if equipe() || dona();
     }
     // Panorama do Simples Dental mostrado no Painel. Guarda so numeros
     // somados, nunca nome de paciente. Quem tem gestao pode gravar porque a
@@ -172,11 +186,11 @@ service cloud.firestore {
     // controles do dia a dia do atendimento. Apagar fica com a gestao, para
     // ninguem sumir com uma peca ou com uma proposta sem deixar rastro.
     match /orcamentos/{doc} {
-      allow read: if equipe() || fundadora();
+      allow read: if equipe() || dona();
 
       // Ninguem nasce aprovado: um orcamento novo so pode ja vir decidido se
       // quem esta gravando for aprovador.
-      allow create: if (equipe() || fundadora()) && (
+      allow create: if (equipe() || dona()) && (
         ehAprovador()
         || !(request.resource.data.get('aprovacao', '') in ['aprovado', 'reprovado'])
       );
@@ -185,7 +199,7 @@ service cloud.firestore {
       //  1. a edicao nao encosta nos campos de decisao;
       //  2. qualquer um devolve a proposta para analise, por exemplo ao mudar o valor;
       //  3. um aprovador decide, e assina com o proprio e-mail.
-      allow update: if (equipe() || fundadora()) && (
+      allow update: if (equipe() || dona()) && (
         decisaoOrc(request.resource.data) == decisaoOrc(resource.data)
         || ( request.resource.data.get('aprovacao', '') == 'analise'
              && request.resource.data.get('decididoPor', '') == ''
@@ -195,35 +209,35 @@ service cloud.firestore {
                 == request.auth.token.email.lower() )
       );
 
-      allow delete: if gestao() || fundadora();
+      allow delete: if gestao() || dona();
     }
     match /proteses/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     match /estoque/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     // Tarefas internas e listas de retorno: trabalho do dia da equipe.
     match /tarefas/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     match /retornos/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     // Agenda de atendimento da clinica. A equipe marca, confirma e muda a
     // situacao; apagar um horario fica com a gestao.
     match /agendaClinica/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     // Cadastro de pacientes vindo do Simples Dental. A equipe le e importa;
     // apagar a base inteira fica so com a conta dona.
@@ -234,7 +248,7 @@ service cloud.firestore {
     // Odontograma: um documento por paciente, com o estado de cada face.
     // E prontuario, entao apagar fica so com a conta dona.
     /* evolucao clinica: e prontuario. A equipe escreve e le, ninguem apaga
-       a nao ser a fundadora, porque o Codigo de Etica obriga a conservar.
+       a nao ser a dona, porque o Codigo de Etica obriga a conservar.
 
        A regra antiga proibia apagar e liberava atualizar, e isso nao protegia
        nada: o app grava o documento inteiro com setDoc, e o prontuario do
@@ -243,12 +257,12 @@ service cloud.firestore {
        rastro que uma exclusao deixaria. Agora a lista so pode crescer ou ficar
        igual, e o banco recusa qualquer gravacao que encolha. */
     match /evolucoes/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create: if equipe() || fundadora();
-      allow update: if (equipe() || fundadora())
+      allow read: if equipe() || dona();
+      allow create: if equipe() || dona();
+      allow update: if (equipe() || dona())
         && request.resource.data.get('itens', []).size()
            >= resource.data.get('itens', []).size();
-      allow delete: if fundadora();
+      allow delete: if dona();
     }
 
     /* comissoes: dinheiro que a clinica paga ao dentista. A equipe lanca e le,
@@ -258,58 +272,58 @@ service cloud.firestore {
     /* retiradas: registro de quem tirou o que do estoque. Entra e fica,
        porque e justamente isso que permite conferir depois. */
     match /retiradas/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create: if equipe() || fundadora();
-      allow update, delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create: if equipe() || dona();
+      allow update, delete: if gestao() || dona();
     }
 
     /* planos: as tabelas de valores por convenio. Todo mundo le, porque o
        orcamento precisa do preco, mas so a gestao muda preco. */
     match /planos/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update, delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update, delete: if gestao() || dona();
     }
 
     match /catalogo/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update, delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update, delete: if gestao() || dona();
     }
 
     match /comissoes/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
 
     match /odontograma/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if dona();
     }
     match /procedimentos/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     match /consultas/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     match /cadastro/{doc} {
-      allow read: if equipe() || fundadora();
-      allow create, update: if equipe() || fundadora();
-      allow delete: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow create, update: if equipe() || dona();
+      allow delete: if gestao() || dona();
     }
     match /indicadores/{doc} {
-      allow read: if equipe() || fundadora();
-      allow write: if gestao() || fundadora();
+      allow read: if equipe() || dona();
+      allow write: if gestao() || dona();
     }
-    match /limpezas/{doc}     { allow read: if equipe()||fundadora(); allow create, update: if equipe()||fundadora(); allow delete: if gestao()||fundadora(); }
+    match /limpezas/{doc}     { allow read: if equipe()||dona(); allow create, update: if equipe()||dona(); allow delete: if gestao()||dona(); }
     match /financeiro/{doc} {
-      allow read: if verFinanceiro() || fundadora();
-      allow create, update: if verFinanceiro() || fundadora();
-      allow delete: if (verFinanceiro() && gestao()) || fundadora();
+      allow read: if verFinanceiro() || dona();
+      allow create, update: if verFinanceiro() || dona();
+      allow delete: if (verFinanceiro() && gestao()) || dona();
     }
   }
 }

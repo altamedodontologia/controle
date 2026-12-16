@@ -21,6 +21,9 @@ await env.withSecurityRulesDisabled(async (c) => {
     { nome: "Outra gerencia", admin: true, gerencia: true, financeiro: true });
   await setDoc(doc(d, "equipe", "desligado@altamed.com"),
     { nome: "Desligado", admin: false, gerencia: false, financeiro: false, desativado: true });
+  await setDoc(doc(d, "equipe", "descartavel@altamed.com"),
+    { nome: "Descartavel", admin: false, gerencia: false, financeiro: false });
+  await setDoc(doc(d, "auditoria", "a1"), { o: "apagou algo", quem: "gestao@altamed.com" });
   await setDoc(doc(d, "config", "aprovadores"), { emails: ["leandro@altamed.com"],
     comissoes: ["financeiro@altamed.com"] });
   await setDoc(doc(d, "config", "comissoes"), { padrao: 8 });
@@ -150,6 +153,29 @@ await caso("conta desativada NAO se reativa sozinha", "recusa",
 await caso("conta dona reativa quem foi desligado", "passa",
   () => setDoc(doc(quem(DONA), "equipe", "desligado@altamed.com"),
        { nome:"Desligado", admin:false, gerencia:false, financeiro:false, desativado:false }));
+
+
+const NOVO_DONO = "rubens.caliento@gmail.com";
+console.log("\n== Donos: acesso completo ==");
+await caso("novo dono apaga cadastro de equipe", "passa",
+  () => deleteDoc(doc(quem(NOVO_DONO), "equipe", "descartavel@altamed.com")));
+await caso("novo dono nomeia aprovador de valor", "passa",
+  () => setDoc(doc(quem(NOVO_DONO), "config", "aprovadores"),
+       { emails: ["leandro@altamed.com"], comissoes: ["financeiro@altamed.com"] }));
+await caso("novo dono altera os percentuais", "passa",
+  () => setDoc(doc(quem(NOVO_DONO), "config", "comissoes"), { padrao: 8 }));
+
+console.log("\n== Auditoria: quem e auditado nao le o registro ==");
+await caso("novo dono NAO le a auditoria", "recusa",
+  () => getDoc(doc(quem(NOVO_DONO), "auditoria", "a1")));
+await caso("gestao NAO le a auditoria", "recusa",
+  () => getDoc(doc(quem("gestao@altamed.com"), "auditoria", "a1")));
+await caso("conta original le a auditoria", "passa",
+  () => getDoc(doc(quem(DONA), "auditoria", "a1")));
+await caso("equipe continua registrando na auditoria", "passa",
+  () => setDoc(doc(quem("gestao@altamed.com"), "auditoria", "a2"), { o: "fez algo" }));
+await caso("ninguem apaga a auditoria, nem a conta original", "recusa",
+  () => deleteDoc(doc(quem(DONA), "auditoria", "a1")));
 
 console.log(`\n=== ${ok} corretos, ${falhou} com problema ===`);
 await env.cleanup();
