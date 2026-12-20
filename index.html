@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=1797380888">
+<link rel="stylesheet" href="styles.css?v=1797807665">
 </head>
 <body>
 
@@ -64,6 +64,11 @@
     <p class="rodape-login">Use a conta de e-mail que a clínica cadastrou para você.</p>
   </div>
 </div>
+
+<!-- Aviso de saída. Fica fora das três telas porque as três têm botão de sair,
+     e o aviso precisa aparecer por cima de qualquer uma delas. Estilo aqui mesmo
+     para não mexer no styles.css. -->
+<div id="avisoSaida" hidden role="alert" style="position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9999;max-width:min(520px,92vw);background:#B3261E;color:#fff;padding:12px 16px;border-radius:10px;font:600 14px/1.45 Poppins,system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.28);text-align:center"></div>
 
 <!-- ======= sem permissão ======= -->
 <div id="telaBloqueio" class="tela-login" hidden>
@@ -1917,6 +1922,6 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
   integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
   crossorigin="anonymous"></script>
-<script type="module" src="app.js?v=1797380888"></script>
+<script type="module" src="app.js?v=1797807665"></script>
 </body>
 </html>

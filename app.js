@@ -140,6 +140,7 @@ const CHAVE_RED = "altamed:voltando-do-google";
 setPersistence(auth, browserLocalPersistence).catch(() => {});
 
 $("btnEntrar").onclick = async () => {
+  if (travado) return;
   $("avisoLogin").hidden = true;
   if (ehNavegadorDeApp()) {
     $("avisoLogin").innerHTML = "O Google não permite login dentro do navegador do WhatsApp " +
@@ -160,7 +161,6 @@ $("btnEntrar").onclick = async () => {
     return;
   } catch (e) {
     const cod = e && e.code || "";
-    btn.disabled = false;
     if (cod === "auth/popup-closed-by-user" || cod === "auth/cancelled-popup-request" ||
         cod === "auth/user-cancelled") return;
     /* No celular o redirect NÃO é saída. O endereço do sistema e o authDomain do
@@ -176,6 +176,9 @@ $("btnEntrar").onclick = async () => {
       $("avisoLogin").textContent = "Não consegui entrar: " + (cod || e.message);
       $("avisoLogin").hidden = false;
     }
+  } finally {
+    /* mesmo motivo do botão de senha */
+    btn.disabled = false;
   }
 };
 
@@ -235,16 +238,23 @@ function camposLogin() {
 
 $("formSenha").onsubmit = async ev => {
   ev.preventDefault();
+  if (travado) return;
   $("avisoLogin").hidden = true;
   const c = camposLogin();
   if (!c) return;
   const b = $("btnSenha");
   b.disabled = true;
+  /* O botão volta a funcionar nos DOIS caminhos. Reabilitar só no erro deixava
+     o botão travado para sempre quando o login dava certo: ninguém percebia,
+     porque a tela de login some em seguida, até a pessoa clicar em Sair. Aí a
+     tela voltava com o botão Entrar morto, e só recarregar resolvia. */
   try { await signInWithEmailAndPassword(auth, c.email, c.senha); }
-  catch (e) { diz(erroSenha(e)); b.disabled = false; }
+  catch (e) { diz(erroSenha(e)); }
+  finally { b.disabled = false; }
 };
 
 $("btnCriar").onclick = async () => {
+  if (travado) return;
   $("avisoLogin").hidden = true;
   const c = camposLogin();
   if (!c) return;
@@ -277,7 +287,7 @@ if ($("verSenha")) $("verSenha").onclick = () => {
   try { const n = i.value.length; i.setSelectionRange(n, n); } catch (e) {}
 };
 
-$("btnSairVerifica").onclick = () => signOut(auth);
+$("btnSairVerifica").onclick = ev => sai(ev.currentTarget);
 
 $("btnReenviar").onclick = async () => {
   const u = auth.currentUser;
@@ -305,6 +315,7 @@ $("btnJaVerifiquei").onclick = async () => {
 };
 
 $("btnEsqueci").onclick = async () => {
+  if (travado) return;
   $("avisoLogin").hidden = true;
   const email = $("loginEmail").value.trim();
   if (!email) { diz("Escreva o seu e-mail primeiro, aí eu mando o link de nova senha."); return; }
@@ -314,16 +325,178 @@ $("btnEsqueci").onclick = async () => {
   } catch (e) { diz(erroSenha(e)); }
 };
 
-$("btnSair").onclick = () => signOut(auth);
-$("btnSairBloqueio").onclick = () => signOut(auth);
+/* Sair da conta. A página só recarrega DEPOIS que o signOut der certo. Se ele
+   falhar, a pessoa continua conectada: o aviso diz isso e o botão volta a
+   funcionar. Recarregar numa falha seria pior do que não sair, porque a tela
+   voltaria para dentro do sistema e a pessoa iria embora achando que saiu. */
+function avisaSaida(texto, acao) {
+  const a = document.getElementById("avisoSaida");
+  if (!a) return;
+  a.textContent = "";
+  const p = document.createElement("div");
+  p.textContent = texto;
+  a.appendChild(p);
+  if (acao) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = acao.rotulo;
+    b.style.cssText = "margin-top:10px;padding:8px 14px;border:0;border-radius:8px;"
+      + "background:#fff;color:#B3261E;font:600 14px/1 Poppins,system-ui,sans-serif;cursor:pointer";
+    b.onclick = acao.aoClicar;
+    a.appendChild(b);
+  }
+  a.hidden = false;
+}
+/* Trava a página: nada de entrar de novo aqui até recarregar. Usada quando o
+   aviso entre abas E o recado falharam, ou seja, quando não há como registrar
+   nem comunicar o que aconteceu. Entrar de novo nesta mesma página deixaria a
+   pessoa dentro do sistema com os ouvintes mortos da sessão anterior. */
+function trancaPagina(motivo) {
+  travado = true;
+  ["btnSenha", "btnEntrar", "btnCriar", "btnEsqueci"].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.disabled = true;
+  });
+  escondeClinico();
+  avisaSaida(motivo, { rotulo: "Recarregar a página", aoClicar: () => location.reload() });
+}
+/* Confirma, de fato, que esta aba saiu. Não basta o signOut não dar erro: o que
+   vale é auth.currentUser ter ficado nulo. */
+async function confirmaSaidaLocal() {
+  try { await signOut(auth); } catch (e) {}
+  return !auth.currentUser;
+}
+async function tentaSairDeNovo() {
+  avisaSaida("Tentando encerrar a sessão nesta aba...");
+  saindo = true;
+  if (await confirmaSaidaLocal()) { encerrou(false); return; }
+  saindo = false;
+  avisaSaida("Ainda NÃO consegui confirmar a saída nesta aba. Os dados continuam ocultos.",
+    { rotulo: "Tentar sair de novo", aoClicar: tentaSairDeNovo });
+}
+/* Tira da tela o que é de paciente. Roda ANTES de qualquer espera, para não
+   existir janela nenhuma com prontuário na tela depois que a sessão caiu. */
+function escondeClinico() {
+  const app = document.getElementById("app");
+  if (app) app.hidden = true;
+  const cx = document.getElementById("fiAberta");
+  if (cx) { cx.innerHTML = ""; cx.hidden = true; }
+  const busca = document.getElementById("fqBusca");
+  if (busca) busca.value = "";
+}
+/* Recado que precisa sobreviver à recarga. */
+function guardaRecado(texto) {
+  try { sessionStorage.setItem("altamed:recado", texto); return true; }
+  catch (e) { return false; }
+}
+function mostraRecadoGuardado() {
+  try {
+    const t = sessionStorage.getItem("altamed:recado");
+    if (!t) return;
+    sessionStorage.removeItem("altamed:recado");
+    avisaSaida(t);
+  } catch (e) {}
+}
+async function sai(botao) {
+  const a = document.getElementById("avisoSaida");
+  if (a) a.hidden = true;
+  if (botao) botao.disabled = true;
+  /* Enquanto isto estiver de pé, o observador não recarrega nem avisa: quem
+     cuida deste caminho é o próprio sai(), depois do await. Sem a trava, o
+     observador disparava com usuário nulo e recarregava ANTES de o signOut
+     resolver, e o aviso para as outras abas acabava escrito depois do
+     location.reload(), no desmonte da página. */
+  saindo = true;
+  try {
+    await signOut(auth);
+  } catch (e) {
+    saindo = false;
+    avisaSaida("Não consegui encerrar a sessão (" + (e && e.code || "falha de conexão")
+      + "). Você CONTINUA conectado. Toque em Sair de novo.");
+    if (botao) botao.disabled = false;
+    return;
+  }
+  /* Aqui o Firebase já apagou a sessão guardada, então é seguro avisar as
+     outras abas e recarregar. */
+  encerrou(true);
+}
+/* Chega só nas OUTRAS abas da mesma origem. A ordem aqui importa: esconder
+   antes de esperar, confirmar que esta aba saiu de verdade, e só então
+   recarregar, sem avisar de volta. */
+window.addEventListener("storage", async ev => {
+  if (ev.key !== "altamed:saiu" || !teveUsuario || recarregando) return;
+  escondeClinico();
+  saindo = true;
+  if (!(await confirmaSaidaLocal())) {
+    /* A sessão desta aba NÃO caiu. Recarregar aqui seria tratar falha como
+       sucesso: a página voltaria, leria a sessão guardada e, se ela ainda
+       estivesse de pé por qualquer motivo, a pessoa voltaria para dentro do
+       sistema achando que tinha saído. Então os dados ficam ocultos, o aviso
+       diz que a saída não foi confirmada, e fica o botão de tentar de novo. */
+    saindo = false;
+    avisaSaida("Você saiu em outra aba, mas NÃO consegui confirmar a saída nesta. "
+      + "Os dados foram ocultados por segurança.",
+      { rotulo: "Tentar sair de novo", aoClicar: tentaSairDeNovo });
+    return;
+  }
+  encerrou(false);
+});
+$("btnSair").onclick = ev => sai(ev.currentTarget);
+$("btnSairBloqueio").onclick = ev => sai(ev.currentTarget);
+
+/* Uma sessão que existiu e terminou recarrega a página, e avisa as outras
+   abas. A recarga mora aqui, e não só no botão, porque a sessão também cai sem
+   clique nenhum: token revogado, token expirado, ou saída feita noutra aba.
+   Medido no emulador: sair numa aba NÃO derruba sozinho a sessão das outras
+   abas abertas, nem depois de 25 segundos, e a outra aba continuava dentro do
+   sistema, com o prontuário na tela e com o banco ainda aceitando leitura em
+   nome dela. Daí o aviso pelo localStorage.
+   teveUsuario impede o laço: no primeiro carregamento, sem ninguém logado, o
+   observador dispara com usuário nulo e aqui não recarrega nada.
+   saindo evita que o observador atropele uma saída em andamento. */
+let teveUsuario = false;
+let recarregando = false;
+let saindo = false;
+let travado = false;
+function encerrou(avisarOutrasAbas) {
+  if (recarregando) return;
+  recarregando = true;
+  let sinalizou = true;
+  if (avisarOutrasAbas) {
+    /* O aviso é gravado AGORA, de forma síncrona, enquanto esta página ainda
+       está viva. Depois do location.reload() não há garantia de que o resto
+       deste trecho chegue a rodar. */
+    try { localStorage.setItem("altamed:saiu", String(Date.now())); }
+    catch (e) { sinalizou = false; }
+  }
+  if (!sinalizou) {
+    /* Não dá para afirmar que as outras abas saíram, então não se afirma. */
+    const recado = "Você saiu nesta aba, mas NÃO consegui avisar as outras abas abertas. "
+      + "Saia nelas também, ou feche-as.";
+    if (!guardaRecado(recado)) {
+      /* Nem o recado dá para guardar: os dois armazenamentos falharam. Não dá
+         para avisar as outras abas nem para a mensagem sobreviver a uma
+         recarga. Então a página não recarrega E não aceita login novo até ser
+         recarregada à mão: entrar de novo aqui deixaria a pessoa dentro do
+         sistema com os ouvintes mortos da sessão anterior. */
+      recarregando = false;
+      trancaPagina(recado + " Esta página fica travada até você recarregar.");
+      return;
+    }
+  }
+  location.reload();
+}
 
 onAuthStateChanged(auth, async user => {
   if (!user) {
     $("telaLogin").hidden = false; $("telaBloqueio").hidden = true;
     $("telaVerifica").hidden = true; $("app").hidden = true;
     mostraSenha(false);
+    mostraRecadoGuardado();
+    if (teveUsuario && !saindo) encerrou(true);
     return;
   }
+  teveUsuario = true;
   estado.email = (user.email || "").toLowerCase();
   estado.nome = user.displayName || estado.email;
   estado.admin = false;
