@@ -6,7 +6,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRe
   sendEmailVerification }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDoc, getDocs,
-  writeBatch, query, where }
+  writeBatch, query, where, runTransaction }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -69,6 +69,11 @@ const estado = {
   orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false, ret2: [], ret2Carregado: false, esAba: "est",
   tar: [], tarCarregado: false, agd: [], ret: [], retCarregado: false,
   base: [], baseCarregado: false, baseEdit: null,
+  /* basePronta: a lista do cadastro JÁ CHEGOU do banco, mesmo que venha vazia.
+     Sem esta bandeira o app usava "base.length === 0" como se fosse "ainda
+     está carregando", e numa clínica com o cadastro realmente vazio a recepção
+     nunca conseguia cadastrar pelo cartão. Medido no navegador. */
+  basePronta: false, baseErro: "",
   retRegras: {},
   com: [], comCarregado: false, pctCom: {}, pctCarregado: false,
   aprov: {}, aprovCarregado: false,
@@ -6146,14 +6151,160 @@ function abreCartaoAg(id) {
       `style="background:${c}" aria-label="Cor ${c}"></button>`).join("") + `</div>` +
     `<div class="linha-form" style="margin-top:10px">` +
     `<button class="btn" id="agSalvar">Salvar</button>` +
-    `<a class="btn-icone" href="#p-${encodeURIComponent(chaveDe(x.cpf, x.nome))}" data-abrepessoa="${esc(chaveDe(x.cpf, x.nome))}">Abrir ficha</a>` +
+    /* NENHUM dos dois botões abre o prontuário, e isto é consequência de uma
+       medição, não de cautela genérica.
+
+       Medido no emulador, com este patch sozinho: dois homônimos sem CPF, o
+       histórico clínico do primeiro guardado na chave de nome, e a ficha do
+       SEGUNDO aberta pelo `pid`. O texto clínico do primeiro apareceu na ficha
+       do segundo, e a evolução escrita ali foi gravada na MESMA chave de nome,
+       virando o segundo item do prontuário do primeiro. Ou seja: o `pid` chega
+       certo, mas a ficha ainda lê e grava pela chave antiga, e isso só se
+       conserta no patch do Prontuário, que está bloqueado.
+
+       Enquanto isso: com `pid`, "Abrir cadastro" mostra SÓ dados cadastrais,
+       buscados pelo próprio `pid`, sem passar pela ficha. Sem `pid`, não existe
+       nada seguro para abrir, então o botão é "Conferir vínculo". */
+    (x.pid
+      ? `<button class="btn-icone" data-agcad="${esc(x.pid)}">Abrir cadastro</button>`
+      : `<button class="btn-icone" data-agvinculo="${esc(x.id)}">Conferir vínculo</button>` +
+        `<span class="pill warn" title="Agendamento antigo, sem vínculo com uma ficha">sem vínculo</span>`) +
     ((estado.admin || estado.dono) ? `<button class="btn-icone" id="agApagar" style="margin-left:auto">Apagar</button>` : "") +
-    `</div></div>`;
+    `</div><div id="agPainel" style="margin-top:10px"></div></div>`;
 
   $("agFechar").onclick = () => { pop.hidden = true; agSel = null; };
   pop.querySelectorAll("[data-cor]").forEach(b => b.onclick = () => {
     pop.querySelectorAll("[data-cor]").forEach(y => y.classList.toggle("ativo", y === b));
   });
+
+  /* ===== painel de dados cadastrais, pelo pid, SEM prontuário =====
+     Lê um único documento, `cadastro/<pid>`, e mostra só o que é cadastral.
+     Não toca em evolucoes, procedimentos, consultas nem em chave de nome. */
+  const btnCad = pop.querySelector("[data-agcad]");
+  if (btnCad) btnCad.onclick = async () => {
+    const alvo = btnCad.getAttribute("data-agcad");
+    const painel = $("agPainel");
+    if (!painel) return;
+    btnCad.disabled = true;
+    painel.innerHTML = `<p class="sub">Buscando o cadastro...</p>`;
+    try {
+      const snap = await getDoc(doc(db, "cadastro", alvo));
+      if (!painel.isConnected || pop.hidden) return;        /* resposta atrasada */
+      if (!snap.exists()) {
+        painel.innerHTML = `<p class="aviso-login" style="margin:0">` +
+          `<strong>Esse cadastro não existe mais.</strong> O atendimento continua aqui, ` +
+          `mas o cadastro apontado foi removido. Encaminhe para conferência.</p>`;
+        return;
+      }
+      const d = snap.data() || {};
+      const linha = (r, v) => v ? `<p class="sub" style="margin:2px 0"><strong>${esc(r)}:</strong> ${esc(String(v))}</p>` : "";
+      painel.innerHTML = `<div class="bloco-form" style="margin:0">` +
+        `<p class="sub" style="margin:0 0 6px"><strong>Dados cadastrais</strong> · identificação interna ${esc(alvo)}</p>` +
+        linha("Nome", d.nome) +
+        linha("CPF", soDigitos(d.cpf) || "ainda sem CPF") +
+        linha("Telefone", d.telefone) +
+        linha("Idade", d.idade) +
+        linha("Origem", d.origem) +
+        linha("Cadastrado em", d.criadoEm ? dataBr(String(d.criadoEm).slice(0, 10)) : "") +
+        `<p class="sub" style="margin:8px 0 0">Aqui aparecem só dados cadastrais. ` +
+        `O prontuário não abre por este botão enquanto a leitura clínica ainda for ` +
+        `por nome, para não mostrar histórico de outra pessoa com o mesmo nome.</p></div>`;
+    } catch (e) {
+      if (painel.isConnected && !pop.hidden)
+        painel.innerHTML = `<p class="sub">Não consegui ler o cadastro: ${esc(e.message)}</p>`;
+    } finally { if (btnCad.isConnected) btnCad.disabled = false; }
+  };
+
+  /* ===== conferência de vínculo do agendamento legado =====
+     Sem pid não há ficha segura para abrir. Mostra o que o agendamento guardou e
+     deixa a pessoa ESCOLHER o cadastro, uma escolha humana e explícita. Nome
+     serve para procurar o candidato, nunca para vincular sozinho. */
+  const btnVin = pop.querySelector("[data-agvinculo]");
+  if (btnVin) btnVin.onclick = async () => {
+    const painel = $("agPainel");
+    if (!painel) return;
+    /* na tela da Agenda o cadastro pode ainda não ter sido lido. Sem isto o
+       painel diria "nenhum cadastro com este nome" só porque a lista está vazia,
+       e a recepção acabaria cadastrando a mesma pessoa de novo. */
+    btnVin.disabled = true;
+    painel.innerHTML = `<p class="sub">Lendo o cadastro de pacientes...</p>`;
+    carregaBase();
+    const ate = Date.now() + 8000;
+    while (!estado.basePronta && Date.now() < ate) await new Promise(r => setTimeout(r, 250));
+    if (btnVin.isConnected) btnVin.disabled = false;
+    if (!painel.isConnected || pop.hidden) return;
+    if (!estado.basePronta) {
+      painel.innerHTML = `<p class="aviso-login" style="margin:0"><strong>Não consegui ler o ` +
+        `cadastro de pacientes agora.</strong> Sem essa lista eu não sei dizer se já existe ` +
+        `cadastro com este nome, e não vou afirmar que não existe. Abra a aba Cadastro e ` +
+        `tente de novo.</p>`;
+      return;
+    }
+    const r = resolvePaciente(x.nome);
+    const cab = `<p class="sub" style="margin:0 0 6px"><strong>Este atendimento é antigo e não aponta para nenhum cadastro.</strong></p>` +
+      `<p class="sub" style="margin:0 0 6px">Guardado no atendimento: ` +
+      `${esc(x.nome || "sem nome")}${x.telefone ? " · " + esc(x.telefone) : ""}` +
+      `${soDigitos(x.cpf) ? " · CPF " + esc(soDigitos(x.cpf)) : " · sem CPF"}</p>`;
+    const lista = r.candidatos.length
+      ? `<p class="sub" style="margin:6px 0 4px">Cadastros com este mesmo nome ` +
+        `(${r.candidatos.length}). Confira o telefone antes de escolher:</p>` +
+        r.candidatos.map(c => `<div class="linha-form" style="margin:2px 0">` +
+          `<span class="sub">${esc(c.nome)}${c.telefone ? " · " + esc(c.telefone) : " · sem telefone"}` +
+          `${c.cpf ? " · CPF " + esc(c.cpf) : " · sem CPF"}</span>` +
+          `<button class="btn-icone" data-agliga="${esc(c.pid)}">Usar este cadastro</button></div>`).join("")
+      : `<p class="sub" style="margin:6px 0 0">Nenhum cadastro com este nome. ` +
+        `Cadastre a pessoa na aba Cadastro e volte aqui para ligar o atendimento.</p>`;
+    painel.innerHTML = `<div class="bloco-form" style="margin:0">` + cab + lista +
+      `<p class="sub" style="margin:8px 0 0">Nada é ligado automaticamente pelo nome. ` +
+      `A escolha fica registrada na auditoria com o seu login.</p></div>`;
+    painel.querySelectorAll("[data-agliga]").forEach(b => b.onclick = async () => {
+      const pidEscolhido = b.getAttribute("data-agliga");
+      painel.querySelectorAll("[data-agliga]").forEach(y => y.disabled = true);
+      /* A gravação é CONDICIONAL: só vale se o atendimento ainda estiver sem
+         vínculo. Duas recepcionistas podem abrir o mesmo cartão ao mesmo tempo
+         e escolher cadastros diferentes; a segunda não pode sobrescrever a
+         escolha da primeira em silêncio. A conferência e a gravação acontecem
+         na MESMA transação, então não há intervalo entre conferir e gravar. */
+      let jaTinha = null;
+      try {
+        await runTransaction(db, async tx => {
+          jaTinha = null;
+          const refAg = doc(db, "agendaClinica", x.id);
+          const sAg = await tx.get(refAg);
+          if (!sAg.exists()) { jaTinha = { sumiu: true }; throw new Error("vinculo"); }
+          const dAg = sAg.data() || {};
+          if (dAg.pid) { jaTinha = { pid: String(dAg.pid) }; throw new Error("vinculo"); }
+          const sPac = await tx.get(doc(db, "cadastro", pidEscolhido));
+          if (!sPac.exists()) { jaTinha = { semCadastro: true }; throw new Error("vinculo"); }
+          tx.update(refAg, { pid: pidEscolhido, ...assina() });
+        });
+        await registra("Vínculo de atendimento conferido", x.id + " · " + pidEscolhido, x.nome || "");
+        toast("Atendimento ligado ao cadastro escolhido");
+        painel.innerHTML = `<p class="sub"><strong>Pronto.</strong> Este atendimento agora aponta ` +
+          `para o cadastro escolhido. Feche e abra o cartão para ver.</p>`;
+      } catch (e) {
+        painel.querySelectorAll("[data-agliga]").forEach(y => y.disabled = false);
+        if (jaTinha && jaTinha.pid) {
+          painel.innerHTML = `<p class="aviso-login" style="margin:0"><strong>Outra pessoa já ` +
+            `conferiu este atendimento.</strong> Ele agora aponta para o cadastro ` +
+            `${esc(jaTinha.pid)}. Nada foi trocado. Feche e abra o cartão para ver como ficou, ` +
+            `e, se o vínculo estiver errado, encaminhe para conferência em vez de trocar por cima.</p>`;
+          return;
+        }
+        if (jaTinha && jaTinha.sumiu) {
+          painel.innerHTML = `<p class="sub">Este atendimento não existe mais. Atualize a tela.</p>`;
+          return;
+        }
+        if (jaTinha && jaTinha.semCadastro) {
+          painel.insertAdjacentHTML("beforeend",
+            `<p class="sub">Esse cadastro não existe mais. Atualize a tela e tente de novo.</p>`);
+          return;
+        }
+        painel.insertAdjacentHTML("beforeend", `<p class="sub">Não consegui ligar: ${esc(e.message)}</p>`);
+      }
+    });
+  };
+
   $("agSalvar").onclick = async () => {
     const corNova = pop.querySelector(".ag-cor.ativo")?.getAttribute("data-cor") || cor;
     await updateDoc(doc(db, "agendaClinica", id), {
@@ -6170,6 +6321,62 @@ function abreCartaoAg(id) {
     await registra("Atendimento apagado", id, x.nome);
     toast("Atendimento apagado"); pop.hidden = true; agSel = null;
   };
+}
+
+/* ===== ENTREGA 1: cadastro inicial e vínculo do agendamento pelo pid =====
+
+   O que havia antes: o agendamento guardava `nome` e `cpf` como texto solto e
+   casava com o cadastro PELO NOME:
+       const pes = conhecidos.find(x => normaliza(x.nome) === normaliza(nome));
+   Com isso, agendamento sem CPF nascia com cpf vazio e só o nome, preencher o
+   CPF depois não atualizava nada, porque não havia vínculo, e o casamento por
+   nome é o que a política da casa proíbe.
+
+   Agora o agendamento guarda `pid`, que é o id do documento de cadastro do
+   paciente. Nome e telefone continuam gravados, mas como retrato para exibição,
+   nunca como chave. Preencher o CPF depois altera o mesmo documento de cadastro
+   e o agendamento continua apontando para ele, sem precisar de nada.
+
+   Agendamento antigo NÃO é vinculado automaticamente: fica com pid vazio e
+   aparece marcado como sem vínculo, para conferência humana. */
+
+/* Conta quantas vezes o cartão de agendamento foi aberto. Fica fora da função
+   de propósito: é o que permite descartar resposta atrasada de uma abertura
+   anterior. */
+const AG_ABERTURA = { n: 0 };
+/* quantas escolhas de cadastro foram feitas à mão no cartão. Serve para a
+   resposta atrasada do cadastro não passar por cima de uma escolha manual. */
+const ESCOLHAS_DO_CARTAO = { n: 0 };
+
+/* Procura no CADASTRO, não no conjunto de seis coleções: só o cadastro tem
+   documento próprio por paciente, que é o que dá um pid. Devolve o que achou,
+   sem escolher por conta própria quando há mais de um. */
+function resolvePaciente(nome) {
+  const alvo = normaliza(nome);
+  if (!alvo) return { situacao: "vazio", candidatos: [] };
+  const candidatos = (estado.base || [])
+    .filter(p => normaliza(p.nome) === alvo)
+    .map(p => ({ pid: p.id, nome: p.nome, cpf: soDigitos(p.cpf), telefone: p.telefone || "", idade: p.idade }));
+  if (!candidatos.length) return { situacao: "nenhum", candidatos: [] };
+  if (candidatos.length === 1) return { situacao: "um", candidatos };
+  return { situacao: "varios", candidatos };
+}
+
+/* Cadastro inicial: só o nome é obrigatório. CPF, telefone e idade entram
+   depois, no mesmo documento, pela tela do Cadastro base. */
+async function criaPacienteInicial({ nome, telefone = "", cpf = "", idade = null }) {
+  const limpo = String(nome || "").trim();
+  if (!limpo) return { ok: false, motivo: "o nome é obrigatório" };
+  const pid = novoId("pac");
+  const n = parseInt(idade, 10);
+  await setDoc(doc(db, "cadastro", pid), {
+    id: pid, nome: limpo, cpf: soDigitos(cpf), telefone: String(telefone || "").trim(),
+    idade: Number.isFinite(n) ? n : null,
+    origem: "cadastro inicial na recepção",
+    criadoPor: estado.email, criadoEm: new Date().toISOString()
+  });
+  await registra("Paciente cadastrado", pid, limpo + (soDigitos(cpf) ? "" : " · sem CPF"));
+  return { ok: true, pid };
 }
 
 /* ---------- marcar num horário vago ----------
@@ -6207,38 +6414,338 @@ function abreNovoAg(dia, prof, min) {
   /* lista de quem o sistema já conhece, para preencher telefone sozinho */
   let dl = $("listaPacientes");
   if (!dl) { dl = document.createElement("datalist"); dl.id = "listaPacientes"; document.body.appendChild(dl); }
-  const conhecidos = [...pessoasConhecidas().values()].slice(0, 1200);
-  dl.innerHTML = conhecidos.map(x => `<option value="${esc(x.nome)}">`).join("");
-
-  $("agNome").oninput = () => {
-    const achou = conhecidos.find(x => normaliza(x.nome) === normaliza($("agNome").value));
-    if (achou && achou.telefone && !$("agTel").value) $("agTel").value = achou.telefone;
-  };
+  /* ENTREGA 1: a lista de sugestões passa a vir do CADASTRO, porque só o
+     cadastro tem documento próprio por paciente, que é o que dá um pid. Sugerir
+     nome vindo das outras coleções levaria a recepção a marcar para alguém que
+     não tem ficha, e o agendamento nasceria sem vínculo. */
+  const doCadastro = (estado.base || []).slice(0, 1200);
+  dl.innerHTML = doCadastro.map(x => `<option value="${esc(x.nome)}">`).join("");
   $("agFechar").onclick = () => { pop.hidden = true; };
   pop.querySelectorAll("[data-cor]").forEach(b => b.onclick = () => {
     pop.querySelectorAll("[data-cor]").forEach(y => y.classList.toggle("ativo", y === b));
   });
+  /* ENTREGA 1: o pid escolhido para este agendamento. Fica guardado aqui e não
+     é adivinhado na hora de gravar. */
+  let pidEscolhido = "";
+  /* trava de gravação: enquanto estiver gravando, a seleção não muda e o botão
+     não aceita um segundo clique. Sem isso, um clique duplo criaria dois
+     agendamentos, e trocar de homônimo no meio da espera gravaria o paciente
+     errado com o nome do outro. */
+  let gravando = false;
+  /* Cada abertura do cartão recebe um número. Uma resposta atrasada só é aceita
+     se ainda for a abertura dela: assim um cadastro pedido num cartão não
+     seleciona paciente em outro cartão aberto depois, nem depois de o nome ter
+     mudado no mesmo cartão. */
+  const minhaAbertura = ++AG_ABERTURA.n;
+  const aindaEMinhaVez = () => minhaAbertura === AG_ABERTURA.n && !pop.hidden;
+  const avisa = t => { if (aindaEMinhaVez()) $("agAviso").innerHTML = t; };
+
+  /* RECEPÇÃO — CADASTRO E AGENDA: NENHUMA escolha automática, nem quando há um
+     único resultado. Um nome igual não prova que é a mesma pessoa, e com um
+     resultado só o risco é o mesmo de quando há dois: a recepção aceita sem
+     olhar e o agendamento vai para a ficha errada. Então o candidato é sempre
+     mostrado e a escolha é sempre um clique explícito, em "Usar este cadastro"
+     ou em "Cadastrar outro paciente". CPF não é exigido em nenhum dos dois. */
+  const linhaCandidato = c =>
+    `<button type="button" class="btn-icone" data-agpid="${esc(c.pid)}"` +
+    ` aria-pressed="${c.pid === pidEscolhido ? "true" : "false"}">Usar este cadastro: ` +
+    `${esc(c.nome)} · ${c.cpf ? esc(cpfBr(c.cpf)) : "sem CPF"}` +
+    `${c.telefone ? " · " + esc(telBr(c.telefone)) : ""}` +
+    `${Number.isFinite(c.idade) ? " · " + c.idade + " anos" : ""}</button>`;
+
+  /* TELEFONE: NENHUM NÚMERO MUDA DE PESSOA SEM ALGUÉM MANDAR.
+     Três estados, porque o campo é um só e as pessoas são várias:
+       telAutomatico  — o número que o SISTEMA preencheu, para reconhecê-lo
+                        depois e poder trocá-lo sem passar por cima de ninguém;
+       telDigitadoPara— para QUEM o número do campo foi digitado à mão: um pid,
+                        ou "" para a pessoa nova deste cartão, ou null se não
+                        houve digitação;
+       telGuardado    — o número digitado que foi posto de lado ao mudar a
+                        pessoa, esperando uma confirmação explícita.
+     Medido como lacuna, em três rodadas: a regra antiga só preenchia com o
+     campo vazio, então trocar de homônimo levava o telefone do primeiro; depois,
+     preservar o digitado à mão levava para a pessoa nova um número que tinha
+     sido digitado para a anterior. */
+  let telAutomatico = "";
+  let telDigitadoPara = null;
+  let telGuardado = "";
+
+  if ($("agTel")) $("agTel").oninput = () => {
+    const v = $("agTel").value.trim();
+    if (v === telAutomatico) return;      /* não foi a recepção que escreveu */
+    telAutomatico = "";
+    telDigitadoPara = pidEscolhido || "";  /* "" = digitado para a pessoa nova */
+    telGuardado = "";
+  };
+
+  /* chamada quando a IDENTIDADE do cartão muda. destino: o cadastro escolhido,
+     ou null para pessoa nova. Devolve o que aconteceu com o campo:
+       ""         nada mudou, o número já era desta pessoa
+       "sistema"  trocou um número que o próprio sistema tinha preenchido
+       "guardado" pôs de lado um número digitado para OUTRA pessoa           */
+  const aplicaTelefone = destino => {
+    const campo = $("agTel");
+    if (!campo) return "";
+    const novoPid = (destino && destino.pid) || "";
+    const doCadastro = String((destino && destino.telefone) || "").trim();
+    const atual = campo.value.trim();
+    const digitadoAMao = !!atual && atual !== telAutomatico;
+    /* digitado para esta mesma pessoa: fica como está, sem perguntar nada */
+    if (digitadoAMao && telDigitadoPara === novoPid) return "";
+    const efeito = !atual ? "" : (digitadoAMao ? "guardado" : "sistema");
+    telGuardado = digitadoAMao ? atual : "";
+    campo.value = doCadastro;
+    telAutomatico = doCadastro;
+    telDigitadoPara = null;
+    return efeito;
+  };
+
+  /* pedido de telefone para a pessoa NOVA. Fica ligado entre o primeiro clique
+     em cadastrar, que descobriu um telefone herdado, e o clique seguinte. */
+  let pedeTelefoneNovo = false;
+
+  /* uma espera só, não uma por tecla: cada digitação com a base ainda não lida
+     abria outra espera, e todas elas mexiam na tela quando terminavam */
+  let esperandoBase = false;
+  function pedeBaseEEspera() {
+    if (esperandoBase) return;
+    esperandoBase = true;
+    carregaBase();
+    const aberturaPedido = minhaAbertura;
+    const ate = Date.now() + 8000;
+    (async () => {
+      while (!estado.basePronta && Date.now() < ate) await new Promise(r => setTimeout(r, 250));
+      esperandoBase = false;
+      if (aberturaPedido !== AG_ABERTURA.n || pop.hidden) return;
+      if (!estado.basePronta) {
+        avisa("Não consegui ler o cadastro de pacientes agora. Sem essa lista eu não sei dizer " +
+          "se este nome já existe, e não vou afirmar que não existe. Abra a aba Cadastro e volte.");
+        return;
+      }
+      /* ATUALIZA O RESULTADO, sem fingir que a pessoa digitou de novo.
+         Medido como lacuna: a conclusão da leitura disparava um evento de
+         digitação, e o próprio oninput limpa a seleção. Uma escolha feita à mão
+         assim que a lista apareceu era apagada quando a espera terminava, e o
+         atendimento ia para o banco sem pid. */
+      atualizaResultado();
+    })();
+  }
+
+  /* desenha o resultado do nome que está na tela. NÃO limpa a seleção: quem
+     limpa é a digitação, que é o único gesto que diz que o nome mudou. */
+  function atualizaResultado() {
+    if (gravando) return;
+    if (!aindaEMinhaVez()) return;
+    /* o pedido de telefone vem antes de tudo, porque é o que trava o cadastro */
+    const pedido = pedeTelefoneNovo
+      ? `<p><strong>Informe o telefone desta pessoa.</strong> O número que estava no campo era ` +
+        `do cadastro que você tinha escolhido, e não vale para uma pessoa nova. Preencha e ` +
+        `clique de novo em cadastrar. Se não tiver o número agora, clique de novo com o ` +
+        `campo vazio.</p>`
+      : "";
+    /* número digitado que foi posto de lado ao mudar a pessoa: só volta por
+       clique, nunca sozinho */
+    const guardado = telGuardado
+      ? `<p><strong>O telefone que você digitou era da pessoa anterior.</strong> ` +
+        (($("agTel") && $("agTel").value.trim())
+          ? `Deixei no campo o telefone do cadastro escolhido agora.`
+          : `Este cadastro não tem telefone, então deixei o campo vazio.`) +
+        ` Se ${esc(telBr(telGuardado))} for mesmo o número desta pessoa, ` +
+        `<button type="button" class="btn-icone" id="agReusaTel">usar ` +
+        `${esc(telBr(telGuardado))} assim mesmo</button></p>`
+      : "";
+    const r = resolvePaciente($("agNome").value);
+    if (r.situacao === "um" || r.situacao === "varios") {
+      const escolhido = r.candidatos.find(c => c.pid === pidEscolhido);
+      const cabeca = escolhido
+        ? `Escolhido: ${esc(escolhido.nome)}` +
+          `${escolhido.cpf ? " · " + esc(cpfBr(escolhido.cpf)) : " · sem CPF"}.` +
+          ` Pode trocar, se não for essa pessoa:`
+        : r.situacao === "um"
+          ? `Existe um cadastro com esse nome. Confira se é a mesma pessoa:`
+          : `Existem ${r.candidatos.length} cadastros com esse mesmo nome. Escolha qual é:`;
+      avisa(pedido + guardado + cabeca +
+        `<div class="ag-homonimos">` + r.candidatos.map(linhaCandidato).join("") +
+        `<button type="button" class="btn-icone" id="agCadastrar">Cadastrar outro paciente</button>` +
+        `</div>`);
+    } else if (r.situacao === "nenhum") {
+      /* CADASTRO AINDA CARREGANDO: entrar direto na Agenda, por aba lembrada ou
+         por link, chega aqui com a lista ainda não lida. Dizer "este nome não
+         está no cadastro" nessa hora é afirmar o que não se sabe, e leva a
+         recepção a cadastrar de novo quem já existe. */
+      if (!estado.basePronta) {
+        avisa("Carregando o cadastro de pacientes... aguarde para ver se este nome já existe.");
+        pedeBaseEEspera();
+        return;
+      }
+      avisa(pedido + guardado + `Este nome não está no cadastro. ` +
+        `<button type="button" class="btn-icone" id="agCadastrar">Cadastrar paciente</button>`);
+    } else {
+      avisa("");
+    }
+  }
+
+  $("agNome").oninput = () => {
+    if (gravando) return;   /* não troca a seleção no meio de uma gravação */
+    if (!aindaEMinhaVez()) return;
+    /* digitar muda o nome, e o pid escolhido era do nome anterior */
+    pidEscolhido = "";
+    pedeTelefoneNovo = false;
+    aplicaTelefone(null);   /* tira o telefone que o sistema tinha preenchido */
+    telGuardado = "";       /* outro nome, outra história: nada a reaproveitar */
+    atualizaResultado();
+  };
+
+  /* escolha entre homônimos: o pid vem do botão, nunca do nome */
+  /* propriedade, não addEventListener: reabrir o cartão substitui o handler em
+     vez de empilhar mais um. Com addEventListener, cada abertura acrescentava
+     um listener e o mesmo clique passava a ser tratado várias vezes. */
+  pop.onclick = e => {
+    if (gravando) return;   /* nem escolher outro, nem cadastrar, durante a gravação */
+    const b = e.target.closest?.("[data-agpid]");
+    if (b) {
+      pidEscolhido = b.getAttribute("data-agpid");
+      ESCOLHAS_DO_CARTAO.n++;          /* a escolha à mão vence resposta atrasada */
+      pedeTelefoneNovo = false;        /* escolheu um cadastro, não é pessoa nova */
+      const c = resolvePaciente($("agNome").value).candidatos.find(x => x.pid === pidEscolhido);
+      aplicaTelefone(c);               /* o telefone acompanha a escolha */
+      atualizaResultado();             /* redesenha marcando quem foi escolhido */
+      return;
+    }
+    /* reaproveitar, POR CLIQUE, o número que foi posto de lado */
+    if (e.target.id === "agReusaTel") {
+      const campo = $("agTel");
+      if (campo && telGuardado) {
+        campo.value = telGuardado;
+        telAutomatico = "";                 /* passa a valer como digitado à mão */
+        telDigitadoPara = pidEscolhido || "";  /* agora é o número DESTA pessoa */
+        telGuardado = "";
+        atualizaResultado();
+      }
+      return;
+    }
+    if (e.target.id === "agCadastrar") {
+      /* TELEFONE NÃO SE HERDA, nem o que o sistema preencheu nem o que a
+         recepção digitou para OUTRA pessoa. Medido como lacuna nas duas formas:
+         com um homônimo escolhido, o campo trazia o telefone dele; e, depois de
+         corrigido à mão, aquele número digitado para o homônimo seguia para a
+         pessoa nova. Agora pedir um cadastro novo é uma troca de identidade
+         como qualquer outra: o número sai do campo e volta só por clique.
+         Um número digitado para ESTA pessoa nova passa direto, num clique só. */
+      const campoTel = $("agTel");
+      const tinhaNumero = campoTel ? campoTel.value.trim() : "";
+      /* pedir um cadastro NOVO desfaz a escolha do cadastro antigo: enquanto a
+         criação não volta, nenhum paciente está escolhido neste cartão */
+      pidEscolhido = "";
+      const efeito = aplicaTelefone(null);
+      if (tinhaNumero && efeito) {
+        pedeTelefoneNovo = true;
+        atualizaResultado();           /* mantém a lista, sem ninguém marcado */
+        if (campoTel) campoTel.focus();
+        return;                        /* não cria ainda: falta o telefone desta pessoa */
+      }
+      pedeTelefoneNovo = false;
+      e.target.disabled = true;
+      /* o nome do pedido é capturado agora: se ele mudar, ou se outro cartão for
+         aberto, a resposta que chegar depois é descartada em vez de selecionar
+         um paciente que não é mais o da tela */
+      const nomePedido = $("agNome").value.trim();
+      const aberturaPedido = minhaAbertura;
+      /* ESCOLHA MANUAL VENCE A RESPOSTA ATRASADA.
+         Medido como lacuna: se a pessoa pedia o cadastro, cansava de esperar e
+         clicava em "Usar este cadastro" de um homônimo, a resposta que chegava
+         depois SOBRESCREVIA essa escolha e o atendimento ia para o paciente
+         recém-criado, não para o que ela escolheu com a mão. Agora a resposta
+         atrasada só vale se ninguém tiver escolhido nada nesse intervalo. */
+      const escolhasAteAqui = ESCOLHAS_DO_CARTAO.n;
+      criaPacienteInicial({ nome: nomePedido, telefone: $("agTel").value })
+        .then(r => {
+          const mesmaAbertura = aberturaPedido === AG_ABERTURA.n && !pop.hidden;
+          const mesmoNome = mesmaAbertura && $("agNome").value.trim() === nomePedido;
+          if (!mesmaAbertura || !mesmoNome) {
+            /* chegou tarde: não seleciona ninguém e não escreve na tela de
+               outro cartão. O paciente foi criado e aparece na busca. */
+            console.warn("cadastro do cartão chegou tarde e foi ignorado:", r && r.pid);
+            return;
+          }
+          if (ESCOLHAS_DO_CARTAO.n !== escolhasAteAqui) {
+            console.warn("cadastro chegou depois de uma escolha manual e foi ignorado:", r && r.pid);
+            avisa("O paciente foi cadastrado, mas como você já escolheu um cadastro à mão, " +
+              "a marcação continua com o que você escolheu. O novo aparece na busca do Cadastro.");
+            return;
+          }
+          if (!r.ok) { avisa("Não consegui cadastrar: " + esc(r.motivo)); return; }
+          pidEscolhido = r.pid;
+          /* o número que estava no campo foi digitado para ESTA pessoa, que
+             agora tem pid: sair dela e voltar não precisa perguntar de novo */
+          if (telDigitadoPara === "") telDigitadoPara = r.pid;
+          avisa("Paciente cadastrado sem CPF. O CPF pode ser preenchido depois, no Cadastro, no mesmo paciente.");
+        })
+        .catch(err => {
+          if (aberturaPedido !== AG_ABERTURA.n) return;
+          avisa("Não consegui cadastrar: " + esc(err.message));
+        });
+    }
+  };
+
   $("agCriar").onclick = async () => {
+    if (gravando) return;                       /* segundo clique não entra */
     const nome = $("agNome").value.trim();
-    if (!nome) { $("agAviso").textContent = "Falta o nome do paciente."; return; }
-    const pes = conhecidos.find(x => normaliza(x.nome) === normaliza(nome));
-    const id = novoId("ag");
+    if (!nome) { avisa("Falta o nome do paciente."); return; }
+    /* O pid é capturado AQUI, antes de qualquer espera, e é ele que vai para o
+       banco. Depois deste ponto, trocar a seleção na tela não muda mais nada:
+       a trava impede, e mesmo que passasse, a gravação usa o valor capturado. */
+    const pidAlvo = pidEscolhido;
+    const telDigitado = $("agTel").value.trim();
+    const duracao = parseInt($("agDur").value, 10) || 30;
+    const profDigitado = $("agProfNovo").value.trim();
+    const rotuloDigitado = $("agRotuloNovo").value.trim();
+    const cadeiraEscolhida = $("agCadeira")?.value || "";
+    const corEscolhida = pop.querySelector(".ag-cor.ativo")?.getAttribute("data-cor") || AG_CORES[0];
+    if (!pidAlvo) {
+      avisa("Escolha o cadastro do paciente antes de marcar, ou cadastre, para o agendamento ficar ligado à ficha certa.");
+      return;
+    }
+    gravando = true;
+    $("agCriar").disabled = true;
+    const antesDoTexto = $("agCriar").textContent;
+    $("agCriar").textContent = "Marcando...";
     try {
+      /* confere que o pid capturado ainda existe: ele pode ter sido apagado em
+         outra aba entre a escolha e o clique em marcar */
+      let pes = null;
+      const snapPac = await getDoc(doc(db, "cadastro", pidAlvo));
+      if (!snapPac.exists()) {
+        if (pidEscolhido === pidAlvo) pidEscolhido = "";
+        avisa("Esse cadastro não existe mais. Escolha outro ou cadastre o paciente de novo.");
+        return;
+      }
+      const dp = snapPac.data() || {};
+      pes = { pid: pidAlvo, nome: dp.nome || nome, cpf: soDigitos(dp.cpf), telefone: dp.telefone || "" };
+
+      const id = novoId("ag");
       await setDoc(doc(db, "agendaClinica", id), {
         id, data: dia,
         hora: String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0"),
-        duracao: parseInt($("agDur").value, 10) || 30,
-        nome, cpf: pes ? soDigitos(pes.cpf) : "",
-        telefone: $("agTel").value.trim() || (pes ? pes.telefone || "" : ""),
-        prof: $("agProfNovo").value.trim(), cadeira: $("agCadeira")?.value || "",
-        situacao: "agendada", rotulo: $("agRotuloNovo").value.trim(),
-        cor: pop.querySelector(".ag-cor.ativo")?.getAttribute("data-cor") || AG_CORES[0],
+        duracao,
+        /* o vínculo é o pid capturado; nome, cpf e telefone são retrato */
+        pid: pidAlvo,
+        nome, cpf: pes.cpf,
+        telefone: telDigitado || pes.telefone || "",
+        prof: profDigitado, cadeira: cadeiraEscolhida,
+        situacao: "agendada", rotulo: rotuloDigitado,
+        cor: corEscolhida,
         ...assina()
       });
       await registra("Atendimento marcado", id, nome + " · " + dataBr(dia) + " " + hhmm(min));
       toast("Atendimento marcado");
       pop.hidden = true;
-    } catch (e) { $("agAviso").textContent = "Não consegui marcar: " + e.message; }
+    } catch (e) {
+      avisa("Não consegui marcar: " + esc(e.message));
+    } finally {
+      gravando = false;
+      if ($("agCriar")) { $("agCriar").disabled = false; $("agCriar").textContent = antesDoTexto; }
+    }
   };
 }
 
@@ -6667,10 +7174,19 @@ async function carregaBase() {
   estado.baseCarregado = true;
   carregaLimpezas();
   onSnapshot(collection(db, "cadastro"), snap => {
-    estado.base = snap.docs.map(d => d.data()).filter(Boolean);
+    /* o id do DOCUMENTO é a verdade. Medido: um cadastro gravado sem o campo
+       "id" virava candidato com pid vazio, e clicar em "Usar este cadastro"
+       não ligava o atendimento a ninguém. Os dois caminhos de escrita de hoje
+       gravam esse campo; isto é defesa para qualquer documento que não grave. */
+    estado.base = snap.docs.map(d => ({ ...d.data(), id: d.id })).filter(Boolean);
+    estado.basePronta = true;   /* chegou, ainda que venha vazia */
+    estado.baseErro = "";
     if (!$("v-base").hidden) renderBase();
     if (!$("v-ficha").hidden) renderFicha();
-  }, () => toast("Não consegui ler o cadastro de pacientes"));
+  }, e => {
+    estado.baseErro = (e && e.message) || "erro ao ler o cadastro";
+    toast("Não consegui ler o cadastro de pacientes");
+  });
 }
 
 /* quem é associado do Vida Mais. Casa primeiro por CPF, que é a chave boa,
@@ -6705,10 +7221,40 @@ function renderBase() {
     tile("Sem celular", semCel ? semCel.toLocaleString("pt-BR") : "—", "não dá para contatar", "", semCel ? "warn" : "") +
     tile("Sem idade", semIdade ? semIdade.toLocaleString("pt-BR") : "—", "cadastro incompleto");
 
+  /* ENTREGA 1: cadastro inicial, com o nome como único campo obrigatório.
+     É o que permite a recepção CADASTRAR na hora, sem CPF em mãos, e completar
+     depois no mesmo paciente. Não abre prontuário: nesta versão o cartão do
+     atendimento mostra só dados cadastrais, porque a leitura clínica ainda é por
+     nome e abriria o histórico de outra pessoa com o mesmo nome. */
+  const cx = $("baseNovoBox");
+  if (cx) {
+    cx.innerHTML =
+      `<div class="linha-form">` +
+      `<div class="campo"><label for="bnNome">Nome do paciente</label>` +
+      `<input id="bnNome" placeholder="obrigatório" autocomplete="off"></div>` +
+      `<div class="campo"><label for="bnTel">Telefone</label><input id="bnTel" placeholder="com DDD" autocomplete="off"></div>` +
+      `<div class="campo"><label for="bnCpf">CPF</label><input id="bnCpf" placeholder="pode ficar em branco" autocomplete="off"></div>` +
+      `<div class="campo"><label for="bnIdade">Idade</label><input id="bnIdade" placeholder="opcional" autocomplete="off"></div>` +
+      `<div class="campo campo-botao"><button class="btn" id="bnSalvar">Cadastrar paciente</button></div></div>` +
+      `<p class="sub" id="bnAviso">Só o nome é obrigatório. CPF, telefone e idade podem ser preenchidos depois, no mesmo cadastro.</p>`;
+    $("bnSalvar").onclick = async () => {
+      const bt = $("bnSalvar"); bt.disabled = true;
+      const r = await criaPacienteInicial({
+        nome: $("bnNome").value, telefone: $("bnTel").value,
+        cpf: $("bnCpf").value, idade: $("bnIdade").value
+      }).catch(e => ({ ok: false, motivo: e.message }));
+      bt.disabled = false;
+      if (!r.ok) { $("bnAviso").textContent = "Não consegui cadastrar: " + r.motivo; return; }
+      ["bnNome", "bnTel", "bnCpf", "bnIdade"].forEach(i => { if ($(i)) $(i).value = ""; });
+      $("bnAviso").textContent = "Paciente cadastrado. Ele já pode ser agendado.";
+      toast("Paciente cadastrado");
+    };
+  }
+
   const t = $("tabBase");
   if (!b.length) {
     t.innerHTML = `<tbody><tr><td><div class="vazio"><strong>Cadastro vazio</strong>` +
-      `Exporte a listagem de pacientes do Simples Dental e importe pela aba Configurações, em Importar dados.</div></td></tr></tbody>`;
+      `Use o cadastro inicial acima para cadastrar um paciente, ou importe a listagem do Simples Dental pela aba Configurações, em Importar dados.</div></td></tr></tbody>`;
     $("baseSub").textContent = "";
     return;
   }
@@ -7130,7 +7676,22 @@ function abrePessoa(chave) {
   if (estado.financeiro) carregaFin();
   abre("t-pac");
   abreSub("s-ficha");
+  /* RECEPÇÃO — CADASTRO E AGENDA: aqui havia um caminho "pid:<id>" que abria a
+     ficha direto pelo documento de cadastro. Foi RETIRADO, por medição.
+
+     Medido no emulador com este patch sozinho: a ficha aberta pelo `pid` do
+     segundo homônimo mostrou o texto clínico do primeiro e gravou a evolução na
+     mesma chave de nome. O `pid` chegava certo, mas a ficha continua lendo e
+     gravando pela chave antiga, e isso só se conserta no patch do Prontuário.
+     Abrir a ficha por `pid` dava, portanto, uma falsa garantia.
+
+     Enquanto o Prontuário não entrar, o cartão do agendamento mostra só dados
+     cadastrais, lidos direto de `cadastro/<pid>`, sem passar por aqui. */
   const achar = () => {
+    if (/^pid:/.test(String(chave))) {
+      console.warn("abrir ficha por pid está desligado nesta versão; use o cartão do agendamento");
+      return true;
+    }
     const pes = pessoasConhecidas().get(chave);
     if (pes) { fiAtual = pes; renderFichaAberta();
       $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" }); return true; }
