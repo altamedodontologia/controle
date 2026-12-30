@@ -2074,7 +2074,12 @@ function renderFichaAberta() {
     }
   };
   if ($("odoMapa")) {
-    $("odoMapa").onclick = aplicaOdo;
+    /* toque reconhecido por apertar e soltar na mesma face, sem depender do
+       evento `click`, que não nasce quando a ficha se redesenha no meio */
+    $("odoMapa").onpointerdown = odoPressiona;
+    $("odoMapa").onpointerup = odoSolta;
+    $("odoMapa").onpointercancel = () => { odoApertado = null; };
+    $("odoMapa").onpointerleave = () => { odoApertado = null; };
     $("odoSalvar").onclick = () => salvaOdo(p);
     $("odoLimpar").onclick = () => {
       /* limpar também é edição: pertence a um pid, não ao sistema */
@@ -7951,8 +7956,18 @@ function extraiBase(wb) {
   return achados;
 }
 
+/* enquanto for `true`, a importação de cadastro lê e confere, mas não grava.
+   A chave fica aqui, num lugar só, para a correção definitiva desligá-la junto
+   com o casamento por correspondência confiável. */
+const IMPORTACAO_CADASTRO_SUSPENSA = true;
+
 async function gravaBase(lista) {
   const btn = $("impBaOk");
+  if (IMPORTACAO_CADASTRO_SUSPENSA) {
+    toast("A gravação da importação de cadastro está suspensa nesta versão. Nada foi gravado.");
+    if (btn) { btn.disabled = true; btn.textContent = "Suspenso nesta versão"; }
+    return;
+  }
   if (btn) { btn.disabled = true; btn.textContent = "Gravando..."; }
   /* A proteção abaixo compara cada linha com o cadastro que já existe. Esse
      cadastro é carregado sob demanda, e a tela de importação pode ser aberta
@@ -8033,9 +8048,24 @@ $("impBaArq") && ($("impBaArq").onchange = async () => {
       `<tr><td class="nome-prof">Sem celular</td><td class="n">${semCel}</td></tr>` +
       `<tr><td class="nome-prof">Sem idade</td><td class="n">${semIdade}</td></tr>` +
       `</tbody></table></div>` +
-      `<p class="pe" style="margin:12px 0">Quem tem CPF entra pelo CPF, quem não tem entra pelo nome. ` +
-      `Reimportar a mesma planilha atualiza os cadastros em vez de duplicar.</p>` +
-      `<button class="btn-primario" id="impBaOk">Gravar ${lista.length} pacientes</button>`;
+      /* IMPORTAÇÃO DE CADASTRO SUSPENSA NESTA VERSÃO.
+         A leitura e a conferência continuam, porque são úteis e não escrevem
+         nada. A GRAVAÇÃO está desligada até existir o casamento por
+         correspondência confiável: enquanto a identificação depender de nome,
+         telefone, idade ou ordem da planilha, uma linha pode cair no cadastro
+         de outra pessoa, e hoje é o `pid` desse cadastro que amarra prontuário,
+         odontograma, alerta e lembretes. */
+      `<p class="aviso-login" style="margin:12px 0"><strong>A gravação da ` +
+      `importação está suspensa nesta versão.</strong> A conferência acima vale, ` +
+      `e o arquivo não foi alterado. Nada será gravado porque a identificação de ` +
+      `quem já tem cadastro ainda não é confiável o bastante: nome, telefone, ` +
+      `idade e ordem da planilha não identificam uma pessoa, e gravar por ` +
+      `suposição pode juntar o prontuário de dois pacientes. O cadastro manual e ` +
+      `a Agenda continuam normais.</p>` +
+      `<button class="btn-primario" id="impBaOk" disabled ` +
+      `title="Suspenso nesta versão">Gravar ${lista.length} pacientes</button>`;
+    /* o manipulador fica, e recusa, para o caso de alguém reativar o botão
+       pelo inspetor do navegador */
     $("impBaOk").onclick = () => gravaBase(lista);
   } catch (e) {
     alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
@@ -9556,6 +9586,10 @@ const COLECOES_PONTE = ["cadastro", "contatos", "consultas", "agendaClinica",
 const COLECOES_BKP = [
   ["cadastro", "Cadastro de pacientes"], ["contatos", "Fichas e interações"],
   ["evolucoes", "Evolução clínica, o prontuário"], ["odontograma", "Odontogramas"],
+  /* o alerta clínico saiu do documento de CRM e virou coleção própria; sem
+     esta linha ele ficaria de fora da cópia, que é justamente onde não pode
+     faltar. Quem pode gerar e baixar a cópia continua o mesmo. */
+  ["alertas", "Alertas clínicos por paciente"],
   ["procedimentos", "Procedimentos com foto"], ["consultas", "Histórico de consultas"],
   ["agendaClinica", "Agenda de atendimento"], ["orcamentos", "Orçamentos"],
   ["retornos", "Fila de retorno"], ["proteses", "Próteses"], ["estoque", "Estoque"],
@@ -10089,16 +10123,41 @@ let odoRascunho = null;   /* { pid, dentes } */
 const rascunhoOdoDe = pid => (pid && odoRascunho && odoRascunho.pid === pid) ? odoRascunho.dentes : null;
 const soltaRascunhoOdo = () => { odoRascunho = null; };
 
-function aplicaOdo(ev) {
+/* QUAL FACE O DEDO ENCOSTOU.
+   O desenho não pode depender do evento `click`. O navegador só cria `click`
+   quando o apertar e o soltar caem no MESMO elemento, e a ficha se redesenha
+   a cada atualização que chega do banco: se um redesenho acontecer entre
+   apertar e soltar, o elemento é trocado, o `click` não nasce e o toque não
+   faz nada. Medido: `pointerdown`, `mousedown` e `mouseup` chegam na face
+   certa e nenhum `click` é criado. Para quem está usando, isso é o dente que
+   não responde.
+   Então o toque é reconhecido por conta própria: guarda qual face foi apertada
+   e, ao soltar, aplica se for a mesma. A comparação é por dente e face, não
+   pelo elemento, justamente para sobreviver ao redesenho. */
+let odoApertado = null;
+
+function odoPressiona(ev) {
   const face = ev.target.closest?.(".face");
-  if (!face) return;
-  const g = face.closest(".dente");
-  if (!g || !fiAtual) return;
+  const g = face && face.closest(".dente");
+  odoApertado = g ? { dente: g.getAttribute("data-dente"), face: face.getAttribute("data-face") } : null;
+}
+function odoSolta(ev) {
+  const alvo = odoApertado;
+  odoApertado = null;
+  if (!alvo) return;
+  const face = ev.target.closest?.(".face");
+  const g = face && face.closest(".dente");
+  if (!g) return;
+  if (g.getAttribute("data-dente") !== alvo.dente || face.getAttribute("data-face") !== alvo.face) return;
+  marcaFace(alvo.dente, alvo.face);
+}
+
+function marcaFace(num, f) {
+  if (!fiAtual) return;
   /* IDENTIDADE: o primeiro toque parte do odontograma DESTE pid, nunca da
      chave antiga. Sem pid não há onde gravar, então não há o que editar. */
   const pid = pidClinico(fiAtual);
   if (!pid) return;
-  const num = g.getAttribute("data-dente"), f = face.getAttribute("data-face");
   if (!odoRascunho || odoRascunho.pid !== pid)
     odoRascunho = { pid, dentes: JSON.parse(JSON.stringify(
       ((estado.odo || {})["pid:" + pid] || {}).dentes || {})) };
