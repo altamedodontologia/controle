@@ -1781,7 +1781,21 @@ function renderFichaAberta() {
       ft.perdido?.ultima ? "última consulta " + dataBr(ft.perdido.ultima) : "") +
     `</div>` +
 
+    /* ===== O CLÍNICO VEM PRIMEIRO =====
+       Odontograma, evoluções recentes e o botão de registrar nova evolução
+       ficam no alto da ficha, visíveis juntos. Antes estavam depois do funil,
+       do registro de contato e da linha do tempo: o dentista precisava rolar
+       a ficha inteira de CRM para chegar no prontuário. No monitor as duas
+       colunas aparecem lado a lado; abaixo de 1100px empilham em sequência,
+       sem aba nenhuma. */
+    `<div class="ficha-clinica">` +
+    `<div>` + blocoOdontograma(p) + `</div>` +
+    `<div>` + blocoEvolucao(p) + blocoLembrete(p) + `</div>` +
+    `</div>` +
+    blocoProcedimentos(p) +
+
     /* funil */
+    `<h4 style="margin:22px 0 8px">Relacionamento e contato</h4>` +
     `<div class="linha-form">` +
     `<div class="campo"><label for="fiEtapa">Etapa do funil</label><select id="fiEtapa">` +
     ETAPAS.map(x => `<option value="${x[0]}"${x[0] === et ? " selected" : ""}>${x[1]}</option>`).join("") +
@@ -1824,9 +1838,6 @@ function renderFichaAberta() {
       : `<div class="vazio"><strong>Nada registrado ainda</strong>Todo contato que a equipe registrar aparece aqui, com data e nome de quem fez.</div>`) +
 
     /* odontograma, procedimentos com antes e depois, e consultas */
-    blocoOdontograma(p) +
-    blocoProcedimentos(p) +
-    blocoEvolucao(p) +
     blocoConsultas(p) +
     `</div>`;
 

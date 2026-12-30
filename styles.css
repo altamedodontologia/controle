@@ -935,3 +935,14 @@ td.acoes a.btn-icone{text-decoration:none}
 /* valor fora da tabela esperando decisão dos donos */
 .kb-an{margin:4px 0 0;font-size:.74rem;font-weight:600;color:var(--warn)}
 .selo.crit{background:var(--crit-bg);color:var(--crit)}
+
+/* ===== ficha clínica: odontograma e evoluções na mesma página =====
+   No monitor as duas colunas ficam lado a lado, odontograma à esquerda.
+   Abaixo de 1100px os blocos empilham em sequência, para o dentista rolar uma
+   vez em vez de trocar de aba. O min-width:0 é o que impede uma tabela ou um
+   texto longo de empurrar a coluna e criar rolagem lateral na página. */
+.ficha-clinica{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+.ficha-clinica>*{min-width:0}
+@media (min-width:1100px){
+  .ficha-clinica{grid-template-columns:minmax(0,460px) minmax(0,1fr);column-gap:24px}
+}
