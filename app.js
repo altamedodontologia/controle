@@ -2163,6 +2163,10 @@ function renderFichaAberta() {
       toast("Confira o texto e salve a ficha");
     }
   };
+  /* desenho em andamento não pode ficar escondido: quem volta à ficha precisa
+     saber que aquilo ainda não foi para o prontuário */
+  if ($("odoAviso") && rascunhoOdoDe(pidClinico(p)))
+    $("odoAviso").textContent = "Há marcações ainda não salvas neste odontograma. Clique em Salvar odontograma.";
   if ($("odoMapa")) {
     /* toque reconhecido por apertar e soltar na mesma face, sem depender do
        evento `click`, que não nasce quando a ficha se redesenha no meio */
@@ -2176,7 +2180,8 @@ function renderFichaAberta() {
       const pid = pidClinico(p);
       if (!pid) { $("odoAviso").textContent =
         "Não dá para editar: este paciente não tem um cadastro único para identificar o odontograma."; return; }
-      odoRascunho = { pid, dentes: {} };
+      odoRascunhos[pid] = { pid, dentes: {} };
+      odoRascunho = odoRascunhos[pid];
       $("odoMapa").innerHTML = arcadaSVG(DENTES_CIMA, {}, true) + arcadaSVG(DENTES_BAIXO, {}, false);
       $("odoAviso").textContent = "Marcações apagadas na tela. Clique em Salvar para valer."; };
     cx.querySelectorAll("[data-tinta]").forEach(b => b.onclick = () => {
@@ -2184,7 +2189,9 @@ function renderFichaAberta() {
       cx.querySelectorAll("[data-tinta]").forEach(x => x.classList.toggle("ativo", x === b));
     });
   }
-  $("fiFechar").onclick = () => { fiAtual = null; soltaRascunhoOdo(); renderFichaAberta(); };
+  /* fechar a ficha não joga fora o desenho em andamento: ele fica guardado
+     para quando a pessoa voltar */
+  $("fiFechar").onclick = () => { fiAtual = null; odoRascunho = null; renderFichaAberta(); };
   $("fiSalvar").onclick = () => salvaFicha(p);
   $("fiAddInt").onclick = () => addInteracao(p);
   /* por último: registra de quem é a ficha agora na tela, devolve o que a
@@ -2193,6 +2200,8 @@ function renderFichaAberta() {
   fichaNaTela = pidClinico(p);
   devolveDigitado(digitado);
   marcaBotoesSalvando();
+  /* as fotos entram agora, pela API do DOM, e não pelo HTML */
+  ligaFotos(procsDe(p));
 }
 
 function baseFicha(p) {
@@ -2271,8 +2280,10 @@ document.addEventListener("click", e => {
   const b = e.target.closest?.("[data-fiabre]");
   if (!b) return;
   const k = b.getAttribute("data-fiabre");
-  soltaRascunhoOdo();
   fiAtual = achaPessoa(k);
+  /* retoma o desenho em andamento DESTE paciente, se houver; o dos outros
+     continua guardado e não aparece aqui */
+  retomaRascunhoOdo(pidClinico(fiAtual));
   renderFichaAberta();
   $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" });
 });
@@ -8647,7 +8658,7 @@ function abrePessoa(chave) {
        lia pela chave antiga, abrir por `pid` dava falsa garantia: o id certo
        chegava e o conteúdo exibido era o do homônimo. */
     const pes = achaPessoa(chave);
-    if (pes) { soltaRascunhoOdo(); fiAtual = pes; renderFichaAberta();
+    if (pes) { fiAtual = pes; retomaRascunhoOdo(pidClinico(pes)); renderFichaAberta();
       $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" }); return true; }
     /* Link antigo que não identifica a pessoa: NÃO se escolhe um cadastro por
        suposição. Diz quantos são e manda escolher na lista. */
@@ -9994,6 +10005,29 @@ const procsPendentes = p => {
     (x.chave === kNome || x.chave === kMin || (inseguro && x.chave === cpf)));
 };
 
+/* Uma foto de procedimento é uma imagem embutida, e só isso: `data:` de um
+   tipo de imagem conhecido, seguido de base64. Qualquer outra coisa — um
+   `javascript:`, um endereço de fora, texto solto, um tipo que não é imagem —
+   não é exibida. Omitir uma foto estranha é melhor do que arriscar a ficha. */
+const FOTO_EMBUTIDA = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
+function fotoValida(v) {
+  if (typeof v !== "string") return false;
+  const s = v.trim();
+  return s.length > 32 && s.length < 1400000 && FOTO_EMBUTIDA.test(s);
+}
+
+/* põe o endereço da imagem pela API do DOM, depois que o HTML já está na tela */
+function ligaFotos(lista) {
+  const porId = {};
+  (lista || []).forEach(x => { porId[x.id] = x; });
+  document.querySelectorAll("img.foto-proc[data-foto]").forEach(img => {
+    const [id, qual] = String(img.getAttribute("data-foto")).split(":");
+    const v = (porId[id] || {})[qual];
+    if (fotoValida(v)) img.src = v;
+    else img.closest("figure")?.remove();   /* não deixa quadro vazio na tela */
+  });
+}
+
 function blocoProcedimentos(p) {
   const lista = procsDe(p);
   const pend = procsPendentes(p);
@@ -10025,9 +10059,17 @@ function blocoProcedimentos(p) {
           `${x.valor != null ? " · " + brl(x.valor) : ""}</span>` +
           ((estado.admin || estado.dono) ? `<button class="btn-icone" data-procdel="${esc(x.id)}" style="margin-left:auto">Apagar</button>` : "") +
           `</div>` +
-          ((x.antes || x.depois) ? `<div class="proc-fotos">` +
-            (x.antes ? `<figure><img src="${x.antes}" alt="Antes do procedimento ${esc(x.nome)}"><figcaption>Antes</figcaption></figure>` : "") +
-            (x.depois ? `<figure><img src="${x.depois}" alt="Depois do procedimento ${esc(x.nome)}"><figcaption>Depois</figcaption></figure>` : "") +
+          /* A FOTO NÃO ENTRA NO HTML.
+             `antes` e `depois` vinham do banco direto para dentro do `src`,
+             por interpolação de texto. Conteúdo de banco não é marcação: um
+             valor com aspas e um `onerror` viraria código rodando dentro da
+             ficha clínica. Aqui sai só o lugar da imagem; o endereço é posto
+             depois, pela API do DOM, e só se o formato for de imagem. */
+          ((fotoValida(x.antes) || fotoValida(x.depois)) ? `<div class="proc-fotos">` +
+            (fotoValida(x.antes)
+              ? `<figure><img class="foto-proc" data-foto="${esc(x.id)}:antes" alt="Antes do procedimento ${esc(x.nome)}"><figcaption>Antes</figcaption></figure>` : "") +
+            (fotoValida(x.depois)
+              ? `<figure><img class="foto-proc" data-foto="${esc(x.id)}:depois" alt="Depois do procedimento ${esc(x.nome)}"><figcaption>Depois</figcaption></figure>` : "") +
             `</div>` : "") +
           `</div>`).join("") + `</div>`
       : `<div class="vazio"><strong>Nenhum procedimento registrado</strong>` +
@@ -10275,11 +10317,33 @@ function blocoOdontograma(p) {
    solta: o desenho começado na ficha de A continuava em memória ao abrir a
    ficha de B, e o primeiro toque em B partia da chave ANTIGA (CPF ou nome),
    trazendo para dentro as faces de outra pessoa. Agora o rascunho carrega o
-   dono, e tudo o que o lê confere o dono antes de usar. */
-let odoRascunho = null;   /* { pid, dentes } */
+   dono, e tudo o que o lê confere o dono antes de usar.
 
-const rascunhoOdoDe = pid => (pid && odoRascunho && odoRascunho.pid === pid) ? odoRascunho.dentes : null;
-const soltaRascunhoOdo = () => { odoRascunho = null; };
+   Um rascunho POR PACIENTE: antes era um só, e abrir outra ficha jogava fora
+   o desenho que estava em andamento. Guardando por `pid`, trocar de ficha e
+   voltar não perde trabalho, e terminar de salvar um paciente não encosta no
+   desenho do outro. */
+const odoRascunhos = Object.create(null);   /* pid -> { pid, dentes } */
+let odoRascunho = null;                      /* o do paciente aberto */
+
+const rascunhoOdoDe = pid => (pid && odoRascunhos[pid]) ? odoRascunhos[pid].dentes : null;
+const soltaRascunhoOdo = pid => {
+  /* sem pid, solta só o que está aberto; nunca varre os outros */
+  const alvo = pid || (odoRascunho && odoRascunho.pid);
+  if (alvo) delete odoRascunhos[alvo];
+  if (!pid || (odoRascunho && odoRascunho.pid === pid)) odoRascunho = null;
+};
+/* chamado ao abrir uma ficha: aponta para o rascunho daquele paciente, se
+   houver, sem apagar o dos outros */
+const retomaRascunhoOdo = pid => { odoRascunho = (pid && odoRascunhos[pid]) || null; };
+const copiaDesenho = d => JSON.parse(JSON.stringify(d || {}));
+/* comparação estável: a ordem em que as faces foram marcadas não importa,
+   só quais faces estão marcadas e com quê */
+function mesmoDesenho(a, b) {
+  const canon = d => JSON.stringify(Object.keys(d || {}).sort().map(n =>
+    [n, Object.keys(d[n] || {}).sort().map(f => [f, d[n][f]])]));
+  return canon(a) === canon(b);
+}
 
 /* QUAL FACE O DEDO ENCOSTOU.
    O desenho não pode depender do evento `click`. O navegador só cria `click`
@@ -10316,9 +10380,9 @@ function marcaFace(num, f) {
      chave antiga. Sem pid não há onde gravar, então não há o que editar. */
   const pid = pidClinico(fiAtual);
   if (!pid) return;
-  if (!odoRascunho || odoRascunho.pid !== pid)
-    odoRascunho = { pid, dentes: JSON.parse(JSON.stringify(
-      ((estado.odo || {})["pid:" + pid] || {}).dentes || {})) };
+  if (!odoRascunhos[pid])
+    odoRascunhos[pid] = { pid, dentes: copiaDesenho(((estado.odo || {})["pid:" + pid] || {}).dentes) };
+  odoRascunho = odoRascunhos[pid];
   const dentes = odoRascunho.dentes;
   const atual = (dentes[num] || {})[f];
   dentes[num] = dentes[num] || {};
@@ -10344,7 +10408,12 @@ async function salvaOdo(p) {
   const trava = travaDe("odontograma", pid);
   if (SALVANDO.has(trava)) return;
   SALVANDO.add(trava);
-  const dentes = rascunhoOdoDe(pid) || ((estado.odo || {})[chave] || {}).dentes || {};
+  /* CÓPIA DO DESENHO, não o próprio rascunho.
+     O que vai para o banco é uma cópia tirada agora. Enquanto a gravação está
+     em andamento o dentista continua marcando, e o rascunho é o mesmo objeto:
+     sem a cópia, as marcações feitas durante a espera entravam no documento
+     sem ninguém ter mandado salvar, e logo depois eram descartadas junto. */
+  const dentes = copiaDesenho(rascunhoOdoDe(pid) || ((estado.odo || {})[chave] || {}).dentes || {});
   const bt = $("odoSalvar");
   if (bt) bt.disabled = true;
   try {
@@ -10353,8 +10422,13 @@ async function salvaOdo(p) {
       cpf: soDigitos(p.cpf), paciente: p.nome, dentes, ...assina()
     });
     await registra("Odontograma alterado", chave, p.nome);
-    /* o rascunho é desta pessoa; se a ficha já é outra, não se mexe nela */
-    if (!odoRascunho || odoRascunho.pid === pid) soltaRascunhoOdo();
+    /* Só descarta o rascunho se ele ainda for EXATAMENTE o que foi enviado.
+       Se a pessoa marcou mais alguma coisa durante a gravação, o rascunho
+       fica: aquilo ainda não foi salvo, continua na tela e vai na próxima
+       gravação. E o rascunho tem de ser desta pessoa: terminar de salvar A
+       nunca mexe no desenho em andamento de B. */
+    if (odoRascunhos[pid] && mesmoDesenho(odoRascunhos[pid].dentes, dentes))
+      soltaRascunhoOdo(pid);
     const mesma = pidClinico(fiAtual) === pid;
     if (mesma && $("odoAviso")) $("odoAviso").textContent = "Odontograma salvo.";
     toast(mesma ? "Odontograma salvo" : "Odontograma de " + p.nome + " salvo");
