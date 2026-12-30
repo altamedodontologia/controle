@@ -7873,8 +7873,18 @@ function renderBase() {
 /* lê a listagem exportada do Simples Dental. Aceita a planilha como ela
    sai de lá, com Paciente, Prontuário, Idade, Documento e Celular, e
    também uma planilha só com NOME e CPF. */
+/* marca curta e estável do próprio registro, para separar homônimos sem CPF.
+   Não é identidade: é só o que distingue duas linhas do mesmo nome. */
+function marcaDoRegistro(nome, telefone, idade) {
+  const base = slug(nome) + "|" + soDigitos(telefone) + "|" + String(idade || "");
+  let h = 2166136261;
+  for (let i = 0; i < base.length; i++) { h ^= base.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36).slice(0, 7);
+}
+
 function extraiBase(wb) {
   const achados = {};
+  const colisoes = [];
   wb.SheetNames.forEach(nome => {
     const linhas = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, defval: null, blankrows: false });
     let hi = -1;
@@ -7896,27 +7906,89 @@ function extraiBase(wb) {
       const nm = String(L[iNome] ?? "").trim();
       if (!nm) continue;
       const cpf = iDoc >= 0 ? soDigitos(L[iDoc]) : "";
-      const id = cpf ? "cpf-" + cpf : "n-" + slug(nm).slice(0, 60);
       const m = iIdade >= 0 ? String(L[iIdade] ?? "").match(/(\d+)/) : null;
+      const tel = iCel >= 0 ? soDigitos(L[iCel]) : "";
+      const pront = iPront >= 0 ? String(L[iPront] ?? "").trim() : "";
+      /* IDENTIDADE NA IMPORTAÇÃO.
+         O id saía de `"n-" + slug(nome)` quando não havia CPF. Como `achados` é
+         indexado por esse id, duas pessoas de mesmo nome sem CPF colidiam
+         DENTRO DO PRÓPRIO ARQUIVO: a segunda linha substituía a primeira antes
+         de qualquer gravação, e no banco as duas viravam um cadastro só. Agora
+         que o `pid` é a espinha do prontuário, isso não duplicaria linha, e sim
+         FUNDIRIA dois pacientes e o histórico clínico dos dois.
+         Ordem de escolha do id, da chave mais estável para a menos estável:
+           1. CPF, que identifica a pessoa;
+           2. o número de prontuário do Simples Dental, que é o id de lá e se
+              mantém igual quando o mesmo arquivo é importado de novo;
+           3. nome mais uma marca do próprio registro (telefone e idade), que
+              separa homônimos e continua estável entre importações.
+         Se ainda assim duas linhas caírem no mesmo id, a segunda ganha sufixo
+         próprio: nenhuma linha é descartada em silêncio. */
+      let id = cpf ? "cpf-" + cpf
+        : pront ? "sd-" + slug(pront).slice(0, 40)
+        : "n-" + slug(nm).slice(0, 48) + "-" + marcaDoRegistro(nm, tel, m ? m[1] : "");
+      if (achados[id]) {
+        colisoes.push({ id, nome: nm, antes: achados[id].nome });
+        let k = 2;
+        while (achados[id + "-" + k]) k++;
+        id = id + "-" + k;
+      }
       achados[id] = {
         id, nome: nm, cpf,
-        telefone: iCel >= 0 ? soDigitos(L[iCel]) : "",
+        telefone: tel,
         idade: m ? parseInt(m[1], 10) : null,
-        prontuario: iPront >= 0 ? String(L[iPront] ?? "").trim() : "",
+        prontuario: pront,
         origem: "listagem do Simples Dental"
       };
     }
   });
+  if (colisoes.length) {
+    console.warn("importação: " + colisoes.length +
+      " linha(s) de mesmo nome caíram na mesma chave e receberam id próprio");
+    /* não enumerável, para não virar um registro falso em Object.values */
+    Object.defineProperty(achados, "__colisoes", { value: colisoes.length });
+  }
   return achados;
 }
 
 async function gravaBase(lista) {
   const btn = $("impBaOk");
   if (btn) { btn.disabled = true; btn.textContent = "Gravando..."; }
+  /* A proteção abaixo compara cada linha com o cadastro que já existe. Esse
+     cadastro é carregado sob demanda, e a tela de importação pode ser aberta
+     sem ter passado por Pacientes: sem ele, a comparação não acontece e a
+     importação grava por cima de quem já está lá. Então: carrega primeiro e,
+     se não conseguir ler, NÃO importa. Recusar é o único lado seguro quando o
+     erro possível é fundir dois pacientes. */
+  carregaBase();
+  const t0 = Date.now();
+  while (!estado.basePronta && Date.now() - t0 < 12000) await new Promise(r => setTimeout(r, 200));
+  if (!estado.basePronta) {
+    toast("Não consegui ler o cadastro atual. A importação foi cancelada para não gravar por cima de ninguém.");
+    if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo"; }
+    return;
+  }
   try {
     let lote = writeBatch(db), n = 0, feitos = 0;
+    const recusados = [];
     for (const x of lista) {
-      lote.set(doc(db, "cadastro", x.id), { ...x, em: new Date().toISOString(), por: estado.email });
+      /* NÃO SOBRESCREVER OUTRA PESSOA.
+         Se já existe um cadastro com este id e o CPF gravado é diferente do
+         CPF que está chegando, não é a mesma pessoa: gravar por cima
+         trocaria o dono de todo o prontuário preso a este `pid`. A linha é
+         recusada e aparece no aviso, para conferência humana. */
+      const atual = (estado.base || []).find(b => b.id === x.id);
+      const cpfAtual = soDigitos(atual && atual.cpf), cpfNovo = soDigitos(x.cpf);
+      const outroCpf = !!cpfAtual && !!cpfNovo && cpfAtual !== cpfNovo;
+      const outroNome = !!atual && slug(atual.nome || "") !== slug(x.nome || "");
+      if (atual && (outroCpf || outroNome)) {
+        recusados.push(x.nome + " (id " + x.id + ")");
+        continue;
+      }
+      /* merge: o cadastro ganha campos fora da importação (etiquetas, ajustes
+         feitos na tela) e um set inteiro os apagaria */
+      lote.set(doc(db, "cadastro", x.id),
+        { ...x, em: new Date().toISOString(), por: estado.email }, { merge: true });
       n++; feitos++;
       if (n >= 400) {
         await lote.commit(); lote = writeBatch(db); n = 0;
@@ -7924,8 +7996,15 @@ async function gravaBase(lista) {
       }
     }
     if (n) await lote.commit();
-    await registra("Cadastro de pacientes importado", "", `${lista.length} pacientes`);
-    toast(`${lista.length} pacientes no cadastro`);
+    await registra("Cadastro de pacientes importado", "",
+      `${feitos} pacientes` + (recusados.length ? `, ${recusados.length} recusados por conflito de CPF` : ""));
+    toast(recusados.length
+      ? `${feitos} pacientes gravados. ` + (recusados.length === 1
+          ? "1 linha recusada: o cadastro com esse id é de outra pessoa."
+          : `${recusados.length} linhas recusadas: o cadastro com esses ids é de outra pessoa.`) +
+        " Confira antes de insistir."
+      : `${feitos} pacientes no cadastro`);
+    if (recusados.length) console.warn("importação recusou: " + recusados.join("; "));
     if (btn) { btn.textContent = "Gravado"; }
   } catch (e) {
     toast("Não consegui gravar o cadastro");
