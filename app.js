@@ -80,7 +80,9 @@ const estado = {
   cat: [], catCarregado: false,
   planos: [], planosCarregado: false, plAberto: null, plEsp: "", plPadrao: null,
   consultas: {}, consultasCarregado: false,
-  evol: {}, evolCarregado: false,
+  /* evol: o histórico ANTIGO, por chave de CPF ou de nome, só leitura.
+     evolNova: um documento por evolução, identificado por pid. */
+  evol: {}, evolNova: [], evolCarregado: false,
   procs: [], procsCarregado: false,
   odo: {}, odoCarregado: false,
   compromissos: [], agCarregado: false,
@@ -1483,15 +1485,28 @@ async function carregaContatos() {
 const chaveDe = (cpf, nome) => soDigitos(cpf) || "n:" + slug(nome || "");
 
 /* junta, só na memória, todo mundo que já está em alguma lista */
+/* ===== QUEM É ESTA PESSOA =====
+   Esta função junta as listas todas por `chaveDe`, que é o CPF quando existe e
+   a chave de NOME quando não existe. Dois pacientes homônimos sem CPF caem na
+   mesma chave e viravam UMA pessoa só na tela, com um prontuário só. O nome
+   serve para buscar, nunca para dizer que duas linhas são a mesma pessoa.
+
+   Agora cada entrada carrega os ids do CADASTRO que caíram nela (`pids`), e
+   quando são dois ou mais a entrada é PARTIDA em uma por id. Cada metade fica
+   com os dados do seu próprio cadastro e com `pid` próprio, que é a identidade
+   usada por tudo que é clínico. A `chave` antiga continua junto, porque a ficha
+   de CRM (coleção `contatos`) ainda é gravada por ela. */
 function pessoasConhecidas() {
   const mapa = new Map();
-  const põe = (cpf, nome, tel, fonte) => {
+  const põe = (cpf, nome, tel, fonte, pid) => {
     if (!nome) return;
     const k = chaveDe(cpf, nome);
-    const p = mapa.get(k) || { chave: k, cpf: soDigitos(cpf), nome, telefone: "", fontes: new Set() };
+    const p = mapa.get(k) || { chave: k, cpf: soDigitos(cpf), nome, telefone: "",
+      fontes: new Set(), pids: [] };
     if (!p.cpf && soDigitos(cpf)) p.cpf = soDigitos(cpf);
     if (!p.telefone && tel) p.telefone = tel;
     if (nome.length > p.nome.length) p.nome = nome;
+    if (pid && !p.pids.includes(pid)) p.pids.push(pid);
     p.fontes.add(fonte);
     mapa.set(k, p);
   };
@@ -1500,9 +1515,103 @@ function pessoasConhecidas() {
   (estado.fin || []).forEach(f => põe(f.cpf, f.nome, f.telefone, "Financeiro"));
   (estado.recup || []).forEach(r => põe(r.cpf, r.nome, r.telefone, "Recuperação"));
   (estado.pacientes || []).forEach(x => põe(x.cpf, x.nome, x.telefone, "Prospecção"));
-  (estado.base || []).forEach(x => põe(x.cpf, x.nome, x.telefone, "Cadastro"));
+  (estado.base || []).forEach(x => põe(x.cpf, x.nome, x.telefone, "Cadastro", x.id));
   (estado.contatos || []).forEach(c => põe(c.cpf, c.nome, c.telefone, "Ficha"));
-  return mapa;
+
+  const saida = new Map();
+  for (const [k, p] of mapa) {
+    const pids = p.pids || [];
+    if (pids.length <= 1) { saida.set(k, { ...p, ref: k, pid: pids[0] || "", homonimos: 1 }); continue; }
+    /* dois ou mais cadastros na mesma chave: são pessoas diferentes */
+    pids.forEach(pid => {
+      const c = (estado.base || []).find(x => x.id === pid) || {};
+      saida.set("pid:" + pid, { ...p, ref: "pid:" + pid, chave: k, pid, homonimos: pids.length,
+        nome: c.nome || p.nome,
+        cpf: soDigitos(c.cpf) || p.cpf,
+        telefone: c.telefone || p.telefone,
+        idade: Number.isFinite(c.idade) ? c.idade : undefined });
+    });
+  }
+  return saida;
+}
+
+/* O id ESTÁVEL do cadastro desta pessoa, ou "" quando não dá para saber qual é.
+   Tudo que é clínico passa por aqui: sem id, não se lê nem se grava nada. */
+const pidClinico = p => {
+  if (!p) return "";
+  if (p.pid) return p.pid;
+  const pids = p.pids || [];
+  return pids.length === 1 ? pids[0] : "";
+};
+const chaveClinica = p => { const id = pidClinico(p); return id ? "pid:" + id : ""; };
+
+/* Quantos cadastros SEM CPF dividem a chave de nome desta pessoa. Serve para
+   dizer se um registro antigo guardado nessa chave pode ou não ser atribuído. */
+const cadastrosNaChaveDeNome = p => {
+  const k = "n:" + slug(p && p.nome || "");
+  return (estado.base || []).filter(x => chaveDe(x.cpf, x.nome) === k).length;
+};
+
+/* ===== HISTÓRICO ANTIGO, NÃO MIGRADO =====
+   Antes desta rodada o prontuário e o odontograma moravam em chaves que não
+   identificam a pessoa: o CPF, quando havia, e "n:<nome>" quando não havia.
+   O CPF identifica. A chave de nome é a MESMA para todos os homônimos.
+   Por isso nada é atribuído, mesclado nem apagado aqui: o que existe aparece
+   como aviso, com a chave onde está guardado, e a conferência é humana.
+   Esta rodada NÃO migra nada. */
+function legadoDe(mapa, p) {
+  if (!mapa || !p) return null;
+  const cpf = soDigitos(p.cpf);
+  const kNome = "n:" + slug(p.nome || "");
+  const kMin = chaveMinuscula(p.nome);
+  const doCpf = cpf ? mapa[cpf] || null : null;
+  const doNome = mapa[kNome] || mapa[kMin] || null;
+  if (!doCpf && !doNome) return null;
+  return { doCpf, doNome,
+    chaveNome: mapa[kNome] ? kNome : (mapa[kMin] ? kMin : kNome),
+    chaveCpf: cpf, cadastrosNaChave: cadastrosNaChaveDeNome(p) };
+}
+const odoLegadoDe = p => legadoDe(estado.odo, p);
+
+const quandoDe = x => x && x.em ? " · última alteração em " + dataBr(String(x.em).slice(0, 10)) : "";
+const tamanhoLegado = (tipo, x) => {
+  if (!x) return "";
+  if (tipo === "odontograma")
+    return Object.values(x.dentes || {}).reduce((s, t) => s + Object.keys(t || {}).length, 0) + " faces marcadas";
+  return (x.itens || []).length + " registro" + ((x.itens || []).length === 1 ? "" : "s");
+};
+
+function avisoLegado(tipo, l) {
+  const rot = tipo === "odontograma" ? "odontograma" : "prontuário";
+  const partes = [];
+  if (l.doCpf) partes.push(
+    `<p style="margin:0 0 6px"><strong>Há um ${rot} antigo na chave de CPF desta pessoa</strong> ` +
+    `(<code>${esc(l.chaveCpf)}</code>, ${esc(tamanhoLegado(tipo, l.doCpf))}${esc(quandoDe(l.doCpf))}). ` +
+    `O CPF identifica a pessoa, mas este registro <strong>não foi copiado</strong> para cá: ` +
+    `copiar é decisão de quem confere, não do sistema.</p>`);
+  if (l.doNome) partes.push(
+    `<p style="margin:0"><strong>Há um ${rot} antigo guardado na chave de nome</strong> ` +
+    `(<code>${esc(l.chaveNome)}</code>, ${esc(tamanhoLegado(tipo, l.doNome))}${esc(quandoDe(l.doNome))}). ` +
+    (l.cadastrosNaChave > 1
+      ? `Essa chave é <strong>compartilhada por ${l.cadastrosNaChave} cadastros com este mesmo nome</strong>, ` +
+        `então não dá para dizer de quem é. Nada foi atribuído a ninguém.`
+      : `Hoje só um cadastro usa esse nome, mas a chave de nome não identifica a pessoa. ` +
+        `Nada foi atribuído automaticamente.`) +
+    ` Encaminhe para conferência da responsável clínica.</p>`);
+  if (!partes.length) return "";
+  return `<div class="aviso-login" style="margin:0 0 10px">` + partes.join("") + `</div>`;
+}
+
+function blocoSemIdentidade(titulo, p) {
+  const quantos = cadastrosNaChaveDeNome(p);
+  return `<h4 style="margin:18px 0 8px">${esc(titulo)}</h4>` +
+    `<div class="aviso-login" style="margin:0"><strong>Identidade do paciente não resolvida.</strong> ` +
+    (quantos > 1
+      ? `Existem ${quantos} cadastros com este mesmo nome e nenhum CPF para separá-los. `
+      : `Esta pessoa ainda não tem um cadastro próprio no sistema. `) +
+    `Nada clínico é lido nem gravado sem um cadastro único, porque o risco é o registro ` +
+    `de uma pessoa aparecer na ficha de outra. Abra a aba Cadastro, escolha o cadastro ` +
+    `certo e volte por ele.</div>`;
 }
 
 /* o que as outras abas sabem desta pessoa, calculado na hora */
@@ -1623,7 +1732,13 @@ function renderFicha() {
       return `<tr><td style="white-space:normal;max-width:240px">` +
         `<div class="nome-prof">${esc(p.nome)}</div>` +
         `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(cpfBr(p.cpf))}` +
-        (p.telefone ? ` · ${esc(p.telefone)}` : "") + `</div></td>` +
+        (p.telefone ? ` · ${esc(p.telefone)}` : "") +
+        (Number.isFinite(p.idade) ? ` · ${p.idade} anos` : "") + `</div>` +
+        /* homônimos aparecem como linhas separadas, uma por cadastro, para a
+           recepção escolher a pessoa certa em vez de ver as duas como uma */
+        (p.homonimos > 1
+          ? `<span class="pill warn" title="Há ${p.homonimos} cadastros com este mesmo nome">` +
+            `1 de ${p.homonimos} com este nome</span>` : "") + `</td>` +
         `<td style="white-space:normal;max-width:190px">` +
         [...p.fontes].map(x => `<span class="pill neutro" style="margin:1px 2px 1px 0">${esc(x)}</span>`).join("") + `</td>` +
         `<td><span class="pill ${COR_ETAPA[et]}">${esc(ROT_ETAPA[et])}</span></td>` +
@@ -1633,7 +1748,7 @@ function renderFicha() {
           ? `<span class="pill ${atraso ? "crit" : "neutro"}">${esc(dataBr(f.passoData))}</span>` +
             (f.passoOque ? `<div class="pe" style="font-size:11.5px">${esc(f.passoOque)}</div>` : "")
           : `<span style="color:var(--muted)">—</span>`) + `</td>` +
-        `<td><button class="btn-icone" data-fiabre="${esc(p.chave)}">Abrir ficha</button></td></tr>`;
+        `<td><button class="btn-icone" data-fiabre="${esc(p.ref || p.chave)}">Abrir ficha</button></td></tr>`;
     }).join("") + `</tbody>` +
     (lista.length > 300 ? `<tfoot><tr><td colspan="6" class="pe">Mostrando as 300 primeiras. Refine a busca.</td></tr></tfoot>` : "");
 }
@@ -1716,7 +1831,27 @@ function renderFichaAberta() {
     `</div>`;
 
   if ($("pcSalvar")) $("pcSalvar").onclick = () => salvaProcedimento(p);
-  if ($("evSalvar")) $("evSalvar").onclick = () => salvaEvol(p);
+  /* evolução: rascunho, finalização e adendo */
+  const novoTexto = () => ($("evTexto")?.value || "").trim();
+  const novoCro = () => $("evCro")?.value || "";
+  if ($("evRascunho")) $("evRascunho").onclick = e =>
+    gravaEvolucao(p, { texto: novoTexto(), cro: novoCro(), finalizar: false, botao: e.target });
+  if ($("evSalvar")) $("evSalvar").onclick = e =>
+    gravaEvolucao(p, { texto: novoTexto(), cro: novoCro(), finalizar: true, botao: e.target });
+  cx.querySelectorAll("[data-evrasc]").forEach(b => b.onclick = () => {
+    const id = b.getAttribute("data-evrasc");
+    gravaEvolucao(p, { id, texto: ($("evEd-" + id)?.value || "").trim(),
+      cro: $("evEdCro-" + id)?.value || "", finalizar: false, botao: b });
+  });
+  cx.querySelectorAll("[data-evfim]").forEach(b => b.onclick = () => {
+    const id = b.getAttribute("data-evfim");
+    gravaEvolucao(p, { id, texto: ($("evEd-" + id)?.value || "").trim(),
+      cro: $("evEdCro-" + id)?.value || "", finalizar: true, botao: b });
+  });
+  cx.querySelectorAll("[data-evadendo]").forEach(b => b.onclick = () => {
+    const id = b.getAttribute("data-evadendo");
+    gravaAdendo(p, id, ($("evAd-" + id)?.value || "").trim(), $("evAdCro-" + id)?.value || "", b);
+  });
   if ($("odoMapa")) {
     $("odoMapa").onclick = aplicaOdo;
     $("odoSalvar").onclick = () => salvaOdo(p);
@@ -7451,11 +7586,23 @@ async function carregaEvol() {
   if (estado.evolCarregado) return;
   estado.evolCarregado = true;
   onSnapshot(collection(db, "evolucoes"), snap => {
-    const m = {};
-    snap.docs.forEach(d => { const x = d.data(); if (x && x.chave) m[x.chave] = x; });
-    estado.evol = m;
+    /* Duas formas convivem na mesma coleção, de propósito:
+       ANTIGA  — um documento por CHAVE (CPF ou nome) com uma lista `itens`.
+                 É o que veio do Simples Dental. Fica intocado.
+       NOVA    — um documento por EVOLUÇÃO, identificado por `pid`, com
+                 `esquema: 2`. Um registro por documento é o que permite ao
+                 banco recusar a alteração de uma evolução já finalizada. */
+    const antigos = {}, novos = [];
+    snap.docs.forEach(d => {
+      const x = d.data();
+      if (!x) return;
+      if (x.esquema === 2 && x.pid) novos.push({ ...x, id: d.id });
+      else if (x.chave) antigos[x.chave] = x;
+    });
+    estado.evol = antigos;
+    estado.evolNova = novos;
     if (!$("v-ficha").hidden) renderFichaAberta();
-  }, () => { estado.evol = {}; });
+  }, () => { estado.evol = {}; estado.evolNova = []; });
 }
 
 /* A migracao do Simples Dental gravou as chaves em minusculas e sem CPF, e o
@@ -7467,38 +7614,95 @@ async function carregaEvol() {
 const chaveMinuscula = nome => "n:" + String(nome || "").normalize("NFD")
   .replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")
   .replace(/^-|-$/g, "");
-const evolDe = p => estado.evol?.[p.chave]
-  || estado.evol?.[chaveMinuscula(p.nome)]
-  || Object.values(estado.evol || {}).find(x => x.cpf && p.cpf && x.cpf === p.cpf)
-  || Object.values(estado.evol || {}).find(x => x.nome && p.nome
-       && normaliza(x.nome) === normaliza(p.nome))
-  || null;
+/* NOME NÃO VINCULA. A busca por nome normalizado saiu daqui: ela fazia o
+   prontuário de um homônimo aparecer na ficha do outro, e a evolução escrita
+   ali ia para a mesma chave compartilhada. O que esta ficha mostra como
+   prontuário são os registros com o `pid` desta pessoa, e mais nada. O
+   histórico antigo vira aviso, em `avisoLegado`. */
+const evolucoesDe = p => {
+  const pid = pidClinico(p);
+  if (!pid) return [];
+  return (estado.evolNova || []).filter(x => x.pid === pid)
+    .sort((a, b) => String(b.criadoEm || b.data || "").localeCompare(String(a.criadoEm || a.data || "")));
+};
+const evolLegadoDe = p => legadoDe(estado.evol, p);
+
+/* um registro por documento, e por isso o banco consegue recusar a alteração
+   de uma evolução já finalizada. `tipo: "adendo"` são correções posteriores,
+   que não tocam no texto original. */
+const soEvolucoes = lista => lista.filter(x => x.tipo !== "adendo");
+const adendosDe = (p, idEvol) => (estado.evolNova || [])
+  .filter(x => x.tipo === "adendo" && x.refEvolucao === idEvol)
+  .sort((a, b) => String(a.criadoEm || "").localeCompare(String(b.criadoEm || "")));
 
 function blocoEvolucao(p) {
-  const e = evolDe(p);
-  const itens = (e?.itens || []).slice().sort((a, b) =>
-    String(b.data || "").localeCompare(String(a.data || "")));
-  if (!itens.length) {
-    return `<h4 style="margin:18px 0 8px">Evolução clínica</h4>` +
-      `<div class="vazio"><strong>Sem evolução registrada</strong>` +
-      `A evolução é o prontuário do paciente. A que veio do Simples Dental entra pela importação, ` +
-      `e a nova é escrita aqui pelo profissional que atendeu.</div>` + formEvol(p);
-  }
-  const profs = [...new Set(itens.map(x => x.prof).filter(Boolean))];
-  const mostra = itens.slice(0, 30);
+  if (!chaveClinica(p)) return blocoSemIdentidade("Evolução clínica", p);
+  const todos = soEvolucoes(evolucoesDe(p));
+  const rascunhos = todos.filter(x => x.status === "rascunho");
+  const finais = todos.filter(x => x.status !== "rascunho");
+  const legado = evolLegadoDe(p);
+
   return `<h4 style="margin:18px 0 8px">Evolução clínica</h4>` +
-    `<p class="sub" style="margin:0 0 10px">${itens.length} registro${itens.length > 1 ? "s" : ""}` +
-    `, de ${dataBr(itens[itens.length - 1].data)} a ${dataBr(itens[0].data)}` +
-    (profs.length ? ` · ${profs.length} profissional${profs.length > 1 ? "is" : ""}` : "") + `</p>` +
-    `<ul class="evol">` + mostra.map(x =>
-      `<li><div class="evol-topo"><strong>${dataBr(x.data)}</strong>` +
-      (x.hora ? `<span class="sub">${esc(x.hora)}</span>` : "") +
-      `<span class="sub">${esc(x.prof) || "profissional não identificado"}</span>` +
-      (x.cro ? `<span class="sub">CRO ${esc(x.cro)}</span>` : "") + `</div>` +
-      `<p>${esc(x.texto).replace(/\n/g, "<br>")}</p></li>`).join("") + `</ul>` +
-    (itens.length > mostra.length
-      ? `<p class="sub">Mostrando os 30 mais recentes de ${itens.length}.</p>` : "") +
+    (legado ? avisoLegado("prontuario", legado) : "") +
+    (rascunhos.length
+      ? `<h5 class="sub" style="margin:10px 0 6px;text-transform:uppercase;letter-spacing:.04em">` +
+        `Rascunho${rascunhos.length > 1 ? "s" : ""}, ainda não finalizado${rascunhos.length > 1 ? "s" : ""}</h5>` +
+        `<ul class="evol">` + rascunhos.map(x => linhaEvolucao(x, p, true)).join("") + `</ul>`
+      : "") +
+    (finais.length
+      ? `<p class="sub" style="margin:10px 0 6px">${finais.length} evolução${finais.length > 1 ? "ões" : ""} finalizada${finais.length > 1 ? "s" : ""}</p>` +
+        `<ul class="evol">` + finais.slice(0, 30).map(x => linhaEvolucao(x, p, false)).join("") + `</ul>` +
+        (finais.length > 30 ? `<p class="sub">Mostrando as 30 mais recentes de ${finais.length}.</p>` : "")
+      : (rascunhos.length ? "" : `<div class="vazio"><strong>Sem evolução registrada</strong>` +
+          `A evolução é o prontuário do paciente. Escreva abaixo e salve como rascunho enquanto ` +
+          `o atendimento não acabou, ou finalize quando o texto estiver pronto.</div>`)) +
     formEvol(p);
+}
+
+function linhaEvolucao(x, p, rascunho) {
+  const ad = adendosDe(p, x.id);
+  const meu = x.por === estado.email;
+  return `<li data-evol="${esc(x.id)}">` +
+    `<div class="evol-topo"><strong>${esc(dataBr(x.data || String(x.criadoEm || "").slice(0, 10)))}</strong>` +
+    (x.hora ? `<span class="sub">${esc(x.hora)}</span>` : "") +
+    `<span class="sub">${esc(x.prof) || "profissional não identificado"}</span>` +
+    (x.cro ? `<span class="sub">CRO ${esc(x.cro)}</span>` : "") +
+    (rascunho
+      ? `<span class="pill warn">rascunho</span>`
+      : `<span class="pill ok" title="Finalizada em ${esc(quandoFoi(x.finalizadoEm))}">finalizada</span>`) +
+    `</div>` +
+    `<p>${esc(x.texto || "").replace(/\n/g, "<br>")}</p>` +
+    (rascunho
+      ? (meu
+        ? `<div class="linha-form" style="margin-top:6px">` +
+          `<div class="campo" style="flex:1 1 100%"><label for="evEd-${esc(x.id)}">Continuar escrevendo</label>` +
+          `<textarea id="evEd-${esc(x.id)}" rows="3">${esc(x.texto || "")}</textarea></div>` +
+          `<div class="campo"><label for="evEdCro-${esc(x.id)}">CRO de quem atendeu</label>` +
+          `<input id="evEdCro-${esc(x.id)}" value="${esc(x.cro || "")}" placeholder="só números"></div>` +
+          `<div class="campo campo-botao"><button class="btn-icone" data-evrasc="${esc(x.id)}">Salvar rascunho</button></div>` +
+          `<div class="campo campo-botao"><button class="btn" data-evfim="${esc(x.id)}">Finalizar evolução</button></div>` +
+          `</div><p class="sub" style="margin:4px 0 0">Ao finalizar, este texto <strong>não poderá mais ser ` +
+          `editado</strong>. Ficam registrados o nome, o CRO e a data e hora da finalização.</p>`
+        : `<p class="sub" style="margin:4px 0 0">Rascunho de ${esc(x.prof || x.por || "outro profissional")}. ` +
+          `Só quem escreveu pode continuar ou finalizar.</p>`)
+      : "") +
+    (ad.length
+      ? `<ul class="evol" style="margin:8px 0 0;padding-left:14px;border-left:2px solid var(--linha)">` +
+        ad.map(a => `<li><div class="evol-topo"><span class="pill neutro">adendo</span>` +
+          `<strong>${esc(dataBr(String(a.criadoEm || "").slice(0, 10)))}</strong>` +
+          `<span class="sub">${esc(a.prof) || esc(a.por)}</span>` +
+          (a.cro ? `<span class="sub">CRO ${esc(a.cro)}</span>` : "") + `</div>` +
+          `<p>${esc(a.texto || "").replace(/\n/g, "<br>")}</p></li>`).join("") + `</ul>`
+      : "") +
+    (rascunho ? "" :
+      `<div class="linha-form" style="margin-top:6px">` +
+      `<div class="campo" style="flex:1 1 100%"><label for="evAd-${esc(x.id)}">Acrescentar adendo</label>` +
+      `<textarea id="evAd-${esc(x.id)}" rows="2" placeholder="correção ou complemento; o texto original não muda"></textarea></div>` +
+      `<div class="campo"><label for="evAdCro-${esc(x.id)}">CRO</label>` +
+      `<input id="evAdCro-${esc(x.id)}" placeholder="só números"></div>` +
+      `<div class="campo campo-botao"><button class="btn-icone" data-evadendo="${esc(x.id)}">Guardar adendo</button></div>` +
+      `</div>`) +
+    `</li>`;
 }
 
 function formEvol(p) {
@@ -7508,32 +7712,93 @@ function formEvol(p) {
     `<div class="linha-form">` +
     `<div class="campo"><label for="evCro">CRO de quem atendeu</label>` +
     `<input id="evCro" placeholder="só números" autocomplete="off"></div>` +
-    `<div class="campo campo-botao"><button class="btn" id="evSalvar">Guardar evolução</button></div></div>` +
-    `<p class="sub">Uma vez guardada, a evolução não pode ser editada nem apagada pela equipe. ` +
-    `É prontuário.</p></div>`;
+    `<div class="campo campo-botao"><button class="btn-icone" id="evRascunho">Salvar rascunho</button></div>` +
+    `<div class="campo campo-botao"><button class="btn" id="evSalvar">Finalizar evolução</button></div></div>` +
+    `<p class="sub" id="evAviso">O rascunho pode ser retomado depois, por quem escreveu. ` +
+    `A evolução <strong>finalizada não pode mais ser editada nem apagada</strong>: para corrigir, ` +
+    `use um adendo. A assinatura do paciente não é exigida para finalizar.</p></div>`;
 }
 
-async function salvaEvol(p) {
-  const texto = $("evTexto").value.trim();
+/* ===== gravação da evolução =====
+   Um documento por evolução, em "evolucoes", com `esquema: 2` e `pid`. O id do
+   documento começa com "pid:<id do paciente>:" para o registro nunca cair na
+   chave de nome, que é compartilhada por homônimos. */
+function baseEvolucao(p) {
+  const pid = pidClinico(p);
+  return { esquema: 2, pid, paciente: p.nome, cpf: soDigitos(p.cpf) };
+}
+
+async function gravaEvolucao(p, { id, texto, cro, finalizar, botao }) {
+  const pid = pidClinico(p);
+  if (!pid) { toast("Sem cadastro único, não dá para gravar no prontuário"); return; }
   if (!texto) { toast("Escreva a evolução antes de guardar"); return; }
-  const e = evolDe(p) || { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, itens: [] };
-  /* Grava na chave onde o registro ja mora. Usar sempre p.chave criaria um
-     segundo documento para quem foi importado com a chave minuscula, partindo
-     o prontuario do paciente em dois. */
-  const chaveGravar = e.chave || p.chave;
   const agora = new Date();
-  const item = {
-    id: novoId("ev"), data: hojeIso(), hora: agora.toTimeString().slice(0, 5),
-    texto: texto.slice(0, 4000), prof: estado.nome || estado.email,
-    cro: soDigitos($("evCro").value), em: agora.toISOString(), por: estado.email,
+  const ref = id || ("pid:" + pid + ":" + novoId("ev"));
+  const jaExiste = (estado.evolNova || []).find(x => x.id === ref) || null;
+  if (jaExiste && jaExiste.status !== "rascunho") {
+    toast("Essa evolução já foi finalizada e não pode ser alterada");
+    return;
+  }
+  if (jaExiste && jaExiste.por !== estado.email) {
+    toast("Só quem escreveu o rascunho pode continuar ou finalizar");
+    return;
+  }
+  if (botao) botao.disabled = true;
+  const reg = {
+    ...baseEvolucao(p),
+    id: ref,
+    status: finalizar ? "final" : "rascunho",
+    texto: texto.slice(0, 4000),
+    cro: soDigitos(cro),
+    prof: jaExiste?.prof || estado.nome || estado.email,
+    por: jaExiste?.por || estado.email,
+    data: jaExiste?.data || hojeIso(),
+    hora: jaExiste?.hora || agora.toTimeString().slice(0, 5),
+    criadoEm: jaExiste?.criadoEm || agora.toISOString(),
+    atualizadoEm: agora.toISOString(),
+    ...(finalizar ? {
+      finalizadoEm: agora.toISOString(),
+      finalizadoPor: estado.email,
+      finalizadoPorNome: estado.nome || estado.email,
+      finalizadoCro: soDigitos(cro),
+    } : {}),
   };
   try {
-    await setDoc(doc(db, "evolucoes", chaveGravar),
-      { ...e, chave: chaveGravar, cpf: e.cpf || soDigitos(p.cpf), nome: e.nome || p.nome,
-        itens: [...(e.itens || []), item] });
-    await registra("Evolução clínica registrada", p.nome, "");
-    toast("Evolução guardada");
-  } catch (err) { toast("Não consegui guardar: " + err.message); }
+    await setDoc(doc(db, "evolucoes", ref), reg);
+    await registra(finalizar ? "Evolução clínica finalizada" : "Rascunho de evolução salvo", p.nome, "");
+    toast(finalizar ? "Evolução finalizada" : "Rascunho salvo");
+    if (!id && $("evTexto")) { $("evTexto").value = ""; }
+  } catch (err) {
+    toast("Não consegui guardar: " + err.message);
+  } finally { if (botao) botao.disabled = false; }
+}
+
+async function gravaAdendo(p, idEvol, texto, cro, botao) {
+  const pid = pidClinico(p);
+  if (!pid) { toast("Sem cadastro único, não dá para gravar no prontuário"); return; }
+  if (!texto) { toast("Escreva o adendo antes de guardar"); return; }
+  const original = (estado.evolNova || []).find(x => x.id === idEvol);
+  if (!original || original.status === "rascunho") {
+    toast("O adendo é para evolução já finalizada");
+    return;
+  }
+  if (botao) botao.disabled = true;
+  const agora = new Date();
+  const ref = idEvol + ":ad" + novoId("a");
+  try {
+    /* o adendo é um documento NOVO. O texto original não é tocado. */
+    await setDoc(doc(db, "evolucoes", ref), {
+      ...baseEvolucao(p), id: ref, tipo: "adendo", refEvolucao: idEvol,
+      status: "final", texto: texto.slice(0, 4000), cro: soDigitos(cro),
+      prof: estado.nome || estado.email, por: estado.email,
+      data: hojeIso(), hora: agora.toTimeString().slice(0, 5),
+      criadoEm: agora.toISOString(),
+    });
+    await registra("Adendo de evolução registrado", p.nome, "");
+    toast("Adendo guardado");
+  } catch (err) {
+    toast("Não consegui guardar o adendo: " + err.message);
+  } finally { if (botao) botao.disabled = false; }
 }
 
 function extraiEvolucoes(wb) {
@@ -9187,10 +9452,18 @@ function arcadaSVG(nums, dados, paraCima) {
 }
 
 function blocoOdontograma(p) {
-  const d = (estado.odo || {})[chaveDe(p.cpf, p.nome)] || { dentes: {} };
+  /* IDENTIDADE: o odontograma passa a morar em "pid:<id do cadastro>". A chave
+     antiga era o CPF ou o NOME, e a de nome é a mesma para todos os homônimos:
+     dois pacientes diferentes desenhavam no mesmo odontograma. Sem um id
+     estável não se lê nem se grava nada aqui. */
+  const alvo = chaveClinica(p);
+  if (!alvo) return blocoSemIdentidade("Odontograma", p);
+  const d = (estado.odo || {})[alvo] || { dentes: {} };
   const den = d.dentes || {};
+  const antigo = odoLegadoDe(p);
   const marcados = Object.values(den).reduce((s, t) => s + Object.keys(t || {}).length, 0);
   return `<h4 style="margin:18px 0 8px">Odontograma</h4>` +
+    (antigo ? avisoLegado("odontograma", antigo) : "") +
     `<div class="odo-paleta" role="group" aria-label="Estado a aplicar">` +
     Object.entries(ODO_ESTADOS).map(([k, [rot, cor]]) =>
       `<button class="odo-tinta${k === odoPincel ? " ativo" : ""}" data-tinta="${k}">` +
@@ -9232,11 +9505,19 @@ function aplicaOdo(ev) {
 }
 
 async function salvaOdo(p) {
-  const chave = chaveDe(p.cpf, p.nome);
+  /* grava SEMPRE em "pid:<id>", nunca na chave de nome. Sem id estável não
+     grava: é melhor recusar do que desenhar no odontograma de outra pessoa. */
+  const chave = chaveClinica(p);
+  if (!chave) {
+    if ($("odoAviso")) $("odoAviso").textContent =
+      "Não dá para salvar: este paciente não tem um cadastro único para identificar o odontograma.";
+    return;
+  }
   const dentes = odoRascunho || ((estado.odo || {})[chave] || {}).dentes || {};
   try {
     await setDoc(doc(db, "odontograma", chave), {
-      chave, cpf: soDigitos(p.cpf), paciente: p.nome, dentes, ...assina()
+      chave, pid: pidClinico(p), esquema: 2,
+      cpf: soDigitos(p.cpf), paciente: p.nome, dentes, ...assina()
     });
     await registra("Odontograma alterado", chave, p.nome);
     odoRascunho = null;
