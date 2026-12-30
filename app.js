@@ -1769,8 +1769,20 @@ async function salvaAlerta(p, digitado) {
      antes daqui. Lendo o campo neste ponto, o alerta era perdido em silêncio. */
   if (typeof digitado !== "string") return "";
   const texto = digitado.trim().slice(0, 300);
-  const atual = ((estado.alertas || {})[pid] || {}).texto || "";
-  if (texto === atual) return "";       /* nada mudou, não grava à toa */
+  /* O QUE ESTAVA NA TELA, não o que estava na coleção nova.
+     Um paciente pode ter alerta só no mapa antigo `alertasPorPid`, sem
+     documento próprio. Comparando só com a coleção nova, apagar esse texto e
+     salvar dava "nada mudou": nada era gravado e o texto antigo voltava ao
+     reabrir a ficha. Agora a comparação é com o alerta EFETIVO, o mesmo que a
+     ficha mostrou, então apagar grava um documento de texto vazio e registra a
+     limpeza. O mapa antigo não é tocado: ele é histórico. */
+  const f = fichaDe(p.chave);
+  const doNovo = (estado.alertas || {})[pid];
+  const doLegado = (f && f.alertasPorPid || {})[pid];
+  const efetivo = String((doNovo ? doNovo.texto : (doLegado ? doLegado.texto : "")) || "").trim();
+  if (texto === efetivo) return "";     /* nada mudou, não grava à toa */
+  /* e se não havia nada e continua não havendo, não nasce documento vazio */
+  if (!texto && !doNovo && !efetivo) return "";
   try {
     if (!texto) await setDoc(doc(db, "alertas", pid), {
       pid, texto: "", limpadoPor: estado.email, em: new Date().toISOString() });
@@ -1921,15 +1933,21 @@ const CAMPOS_EM_EDICAO = ["fiAlerta", "evTexto", "fiTexto", "lembMotivo", "pcNom
 let fichaNaTela = "";
 function guardaDigitado() {
   const g = { pid: fichaNaTela, valores: {} };
-  CAMPOS_EM_EDICAO.forEach(id => { const el = $(id); if (el && el.value) g.valores[id] = el.value; });
-  document.querySelectorAll('[id^="evAd-"]').forEach(el => { if (el.value) g.valores[el.id] = el.value; });
+  /* guarda TAMBÉM o campo vazio. Guardando só o preenchido, apagar não
+     sobrevivia ao redesenho: o alerta que vem do mapa antigo era reposto no
+     campo a cada atualização do banco, e no salvamento o texto apagado já
+     tinha voltado. Resultado: não dava para apagar um alerta legado. */
+  CAMPOS_EM_EDICAO.forEach(id => { const el = $(id); if (el) g.valores[id] = el.value; });
+  document.querySelectorAll('[id^="evAd-"]').forEach(el => { g.valores[el.id] = el.value; });
   return g;
 }
 function devolveDigitado(g) {
   if (!g || !g.pid || g.pid !== pidClinico(fiAtual)) return;   /* nunca para outra pessoa */
   Object.entries(g.valores).forEach(([id, v]) => {
     const el = $(id);
-    if (el && !el.value) el.value = v;               /* só se o campo voltou vazio */
+    /* o que está na tela vale mais que o que o redesenho trouxe: enquanto a
+       ficha está aberta, quem manda no campo é quem está escrevendo nele */
+    if (el && el.value !== v) el.value = v;
   });
 }
 
@@ -9910,32 +9928,56 @@ function blocoProcedimentos(p) {
 
 async function salvaProcedimento(p) {
   const av = $("pcAviso");
+  /* TUDO É LIDO DA TELA AGORA, ANTES DE QUALQUER ESPERA.
+     Comprimir foto demora, e durante essa espera a ficha pode se redesenhar ou
+     o usuário pode abrir outro paciente. Os campos eram lidos DEPOIS da
+     compressão: o procedimento saía com a data, o profissional e o valor que
+     estivessem na tela no fim, que podiam ser de outra pessoa, colados às
+     fotos da primeira. Nada aqui volta a olhar o DOM depois da primeira
+     espera. */
   const nome = $("pcNome").value.trim();
+  const dados = {
+    nome,
+    data: $("pcData").value || hojeIso(),
+    prof: $("pcProf").value.trim(),
+    valor: valorNum($("pcValor").value),
+  };
+  const arquivoAntes = $("pcAntes").files[0] || null;
+  const arquivoDepois = $("pcDepois").files[0] || null;
+  /* o paciente também é congelado aqui: nome e CPF saem do objeto da ficha
+     que chamou, não de `fiAtual`, que pode ter mudado */
+  const dono = { pid: pidClinico(p), nome: p.nome, cpf: soDigitos(p.cpf) };
+
   if (!nome) { av.textContent = "Falta o nome do procedimento."; return; }
   /* procedimento novo nasce preso ao cadastro: sem pid não se grava foto nem
      procedimento, porque depois não há como saber de quem é */
-  const pid = pidClinico(p);
-  if (!pid) {
+  if (!dono.pid) {
     av.textContent = "Não dá para registrar: este paciente não tem um cadastro único para identificar o procedimento.";
     return;
   }
   av.textContent = "Preparando as fotos...";
   try {
-    const antes = await comprimeFoto($("pcAntes").files[0]);
-    const depois = await comprimeFoto($("pcDepois").files[0]);
+    const antes = await comprimeFoto(arquivoAntes);
+    const depois = await comprimeFoto(arquivoDepois);
     const id = novoId("proc");
     await setDoc(doc(db, "procedimentos", id), {
-      id, pid, esquema: 2, chave: "pid:" + pid, cpf: soDigitos(p.cpf), paciente: p.nome,
-      nome, data: $("pcData").value || hojeIso(), prof: $("pcProf").value.trim(),
-      valor: valorNum($("pcValor").value), antes, depois, ...assina()
+      id, pid: dono.pid, esquema: 2, chave: "pid:" + dono.pid,
+      cpf: dono.cpf, paciente: dono.nome,
+      nome: dados.nome, data: dados.data, prof: dados.prof, valor: dados.valor,
+      antes, depois, ...assina()
     });
-    await registra("Procedimento registrado", id, p.nome + " · " + nome);
-    av.textContent = "Procedimento salvo.";
-    toast("Procedimento salvo");
+    await registra("Procedimento registrado", id, dono.nome + " · " + dados.nome);
+    /* o aviso só aparece se a ficha ainda for a mesma: escrever "salvo" na
+       ficha de outro paciente faria pensar que o registro foi para ele */
+    const mesmaFicha = pidClinico(fiAtual) === dono.pid;
+    if (mesmaFicha) { av.textContent = "Procedimento salvo."; toast("Procedimento salvo"); }
+    else toast("Procedimento salvo em " + dono.nome);
   } catch (e) {
-    av.textContent = /1048576|longer than|exceeds/i.test(String(e.message))
+    const msg = /1048576|longer than|exceeds/i.test(String(e.message))
       ? "A foto ficou grande demais para o banco. Tente uma imagem menor."
       : "Não consegui salvar: " + e.message;
+    if (pidClinico(fiAtual) === dono.pid) av.textContent = msg;
+    else toast("Não consegui salvar o procedimento de " + dono.nome);
   }
 }
 
