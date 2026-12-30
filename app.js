@@ -1852,6 +1852,23 @@ function renderFichaAberta() {
     const id = b.getAttribute("data-evadendo");
     gravaAdendo(p, id, ($("evAd-" + id)?.value || "").trim(), $("evAdCro-" + id)?.value || "", b);
   });
+  /* lembrete de contato: o atalho só PREENCHE a data, para ela aparecer na
+     tela antes de salvar. Quem grava é o botão de criar. */
+  cx.querySelectorAll("[data-lembprazo]").forEach(b => b.onclick = () => {
+    const k = b.getAttribute("data-lembprazo");
+    const meses = (PRAZOS_LEMBRETE.find(x => x[0] === k) || [])[2] || 0;
+    if (!meses || !$("lembData")) return;
+    $("lembData").value = dataEmMeses(meses);
+    cx.querySelectorAll("[data-lembprazo]").forEach(x => x.classList.toggle("ativo", x === b));
+    if ($("lembAviso")) $("lembAviso").textContent =
+      "Vai ficar para " + dataBr($("lembData").value) + ". Confira e clique em criar lembrete.";
+  });
+  if ($("lembData")) $("lembData").oninput = () => {
+    cx.querySelectorAll("[data-lembprazo]").forEach(x => x.classList.remove("ativo"));
+    if ($("lembAviso") && $("lembData").value) $("lembAviso").textContent =
+      "Vai ficar para " + dataBr($("lembData").value) + ". Confira e clique em criar lembrete.";
+  };
+  if ($("lembSalvar")) $("lembSalvar").onclick = e => criaLembrete(p, e.target);
   if ($("odoMapa")) {
     $("odoMapa").onclick = aplicaOdo;
     $("odoSalvar").onclick = () => salvaOdo(p);
@@ -5974,8 +5991,154 @@ function preencheQuemTarefa() {
   sel.value = atual;
 }
 
+/* ===== LEMBRETES DE CONTATO =====
+   É um lembrete para a secretaria LIGAR, não uma consulta. Mora em `tarefas`,
+   que já tem dono, prazo e situação, e por isso não ocupa cadeira na grade, não
+   dispara WhatsApp e não entra nas listas de retorno, que são calculadas por
+   outra conta. O vínculo com o paciente é o `pid`, nunca o nome. */
+const ehLembrete = x => x && x.tipo === "lembrete-contato";
+const lembretesDe = p => {
+  const pid = pidClinico(p);
+  if (!pid) return [];
+  return (estado.tar || []).filter(x => ehLembrete(x) && x.pid === pid)
+    .sort((a, b) => String(a.prazo || "9999").localeCompare(String(b.prazo || "9999")));
+};
+const PRAZOS_LEMBRETE = [["4m", "4 meses", 4], ["6m", "6 meses", 6], ["12m", "1 ano", 12]];
+const dataEmMeses = m => {
+  const d = new Date();
+  d.setMonth(d.getMonth() + m);
+  return d.toISOString().slice(0, 10);
+};
+
+function blocoLembrete(p) {
+  if (!chaveClinica(p)) return "";
+  const meus = lembretesDe(p);
+  const hj = hojeIso();
+  return `<h4 style="margin:18px 0 8px">Lembrar de contatar</h4>` +
+    (meus.length
+      ? `<ul class="evol" style="margin:0 0 10px">` + meus.map(x => {
+          const venceu = x.situacao !== "feita" && x.prazo && x.prazo < hj;
+          return `<li><div class="evol-topo"><strong>${esc(dataBr(x.prazo))}</strong>` +
+            `<span class="sub">${esc(x.quem) || "sem responsável"}</span>` +
+            (x.situacao === "feita"
+              ? `<span class="pill ok">contato feito</span>`
+              : venceu ? `<span class="pill crit">vencido</span>` : `<span class="pill neutro">agendado</span>`) +
+            `</div>` + (x.motivo ? `<p>${esc(x.motivo)}</p>` : "") +
+            (x.situacao === "feita" ? "" :
+              `<div class="linha-form" style="margin-top:4px">` +
+              `<button class="btn-icone" data-lembok="${esc(x.id)}">Marcar como contatado</button>` +
+              `<button class="btn-icone" data-lembadia="${esc(x.id)}">Adiar 30 dias</button></div>`) +
+            `</li>`;
+        }).join("") + `</ul>`
+      : "") +
+    `<div class="bloco-form">` +
+    `<div class="linha-form" style="align-items:end">` +
+    `<div class="campo"><label>Quando contatar</label>` +
+    `<div class="ag-cores" role="group" aria-label="Quando contatar">` +
+    PRAZOS_LEMBRETE.map(([k, rot]) =>
+      `<button type="button" class="btn-icone" data-lembprazo="${k}">${rot}</button>`).join("") +
+    `</div></div>` +
+    `<div class="campo"><label for="lembData">Data escolhida</label>` +
+    `<input type="date" id="lembData" value=""></div>` +
+    `<div class="campo"><label for="lembQuem">Responsável</label>` +
+    `<input id="lembQuem" list="listaEquipe" value="${esc(estado.nome || "")}"></div>` +
+    `<div class="campo" style="min-width:240px"><label for="lembMotivo">Motivo, opcional</label>` +
+    `<input id="lembMotivo" placeholder="retorno de canal, avaliar prótese..."></div>` +
+    `<div class="campo campo-botao"><button class="btn" id="lembSalvar">Criar lembrete</button></div>` +
+    `</div>` +
+    `<p class="sub" id="lembAviso">Escolha um atalho ou uma data. A data aparece no campo antes de salvar. ` +
+    `O lembrete <strong>não marca consulta</strong>: não ocupa cadeira na agenda e não manda mensagem sozinho.</p>` +
+    `</div>`;
+}
+
+async function criaLembrete(p, botao) {
+  const pid = pidClinico(p);
+  const av = $("lembAviso");
+  if (!pid) { if (av) av.textContent = "Sem cadastro único, não dá para vincular o lembrete ao paciente."; return; }
+  const data = $("lembData")?.value || "";
+  if (!data) { if (av) av.textContent = "Escolha quando contatar: um dos atalhos ou uma data."; return; }
+  if (data < hojeIso()) { if (av) av.textContent = "Essa data já passou. Escolha uma data de hoje em diante."; return; }
+  if (botao) botao.disabled = true;
+  const id = novoId("lemb");
+  try {
+    await setDoc(doc(db, "tarefas", id), {
+      id, tipo: "lembrete-contato", pid, paciente: p.nome,
+      telefone: p.telefone || "",
+      titulo: "Contatar " + p.nome,
+      motivo: ($("lembMotivo")?.value || "").trim().slice(0, 300),
+      quem: ($("lembQuem")?.value || "").trim(),
+      prazo: data, prio: "normal", situacao: "aberta", ...assina(),
+    });
+    await registra("Lembrete de contato criado", p.nome, dataBr(data));
+    if (av) av.textContent = "Lembrete criado para " + dataBr(data) + ".";
+    if ($("lembMotivo")) $("lembMotivo").value = "";
+    toast("Lembrete criado");
+  } catch (e) {
+    if (av) av.textContent = "Não consegui criar o lembrete: " + e.message;
+  } finally { if (botao) botao.disabled = false; }
+}
+
+async function mexeLembrete(id, acao) {
+  const x = (estado.tar || []).find(t => t.id === id);
+  if (!x) return;
+  try {
+    if (acao === "feito") {
+      await updateDoc(doc(db, "tarefas", id), { situacao: "feita", ...assina() });
+      toast("Contato marcado como feito");
+    } else {
+      const base = x.prazo && x.prazo > hojeIso() ? new Date(x.prazo + "T12:00:00") : new Date();
+      base.setDate(base.getDate() + 30);
+      await updateDoc(doc(db, "tarefas", id),
+        { prazo: base.toISOString().slice(0, 10), ...assina() });
+      toast("Lembrete adiado 30 dias");
+    }
+  } catch (e) { toast("Não consegui: " + e.message); }
+}
+
+/* a visão da secretaria: para hoje e vencidos */
+function renderLembretes() {
+  const cx = $("corpoLembretes");
+  if (!cx) return;
+  const hj = hojeIso();
+  const todos = (estado.tar || []).filter(ehLembrete);
+  const abertos = todos.filter(x => x.situacao !== "feita");
+  const vencidos = abertos.filter(x => x.prazo && x.prazo < hj)
+    .sort((a, b) => String(a.prazo).localeCompare(String(b.prazo)));
+  const hoje = abertos.filter(x => x.prazo === hj);
+  const depois = abertos.filter(x => x.prazo && x.prazo > hj)
+    .sort((a, b) => String(a.prazo).localeCompare(String(b.prazo)));
+
+  const lista = (titulo, itens, cor) => !itens.length ? "" :
+    `<h4 style="margin:10px 0 6px">${esc(titulo)} <span class="pill ${cor}">${itens.length}</span></h4>` +
+    `<div class="rolagem"><table><tbody>` + itens.map(x =>
+      `<tr><td style="white-space:nowrap;width:1%"><span class="pill ${cor}">${esc(dataBr(x.prazo))}</span></td>` +
+      `<td style="white-space:normal"><strong>${esc(x.paciente || x.titulo)}</strong>` +
+      (x.telefone ? ` · <span class="sub">${esc(x.telefone)}</span>` : "") +
+      (x.motivo ? `<div class="pe" style="font-size:11.5px">${esc(x.motivo)}</div>` : "") +
+      `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(x.quem) || "sem responsável"}</div></td>` +
+      `<td style="white-space:nowrap"><button class="btn-icone" data-lembok="${esc(x.id)}">Contatado</button> ` +
+      `<button class="btn-icone" data-lembadia="${esc(x.id)}">Adiar 30 dias</button></td></tr>`).join("") +
+      `</tbody></table></div>`;
+
+  if (!abertos.length) {
+    cx.innerHTML = `<div class="vazio"><strong>Nenhum lembrete em aberto</strong>` +
+      `Os lembretes são criados na ficha do paciente, em "Lembrar de contatar". ` +
+      `Eles não ocupam a grade de atendimentos.</div>`;
+    return;
+  }
+  /* os de frente também entram na lista, com os mesmos botões: adiar um
+     vencido jogava o lembrete para o futuro e tirava dele o botão de marcar
+     como contatado, deixando a secretaria sem como concluir. Medido. */
+  cx.innerHTML = lista("Vencidos", vencidos, "crit") + lista("Para hoje", hoje, "warn") +
+    lista("Mais para a frente", depois.slice(0, 50), "neutro") +
+    (depois.length > 50 ? `<p class="sub" style="margin:10px 0 0">Mostrando os 50 primeiros de ${depois.length}.</p>` : "");
+}
+
 function renderTarefas() {
-  const todas = estado.tar || [];
+  renderLembretes();
+  /* o lembrete de contato tem bloco próprio, acima; a tabela abaixo é das
+     tarefas de trabalho, para os dois não se misturarem na mesma lista */
+  const todas = (estado.tar || []).filter(x => !ehLembrete(x));
   const abertas = todas.filter(x => x.situacao !== "feita");
   const hj = hojeIso();
   const vencidas = abertas.filter(x => x.prazo && x.prazo < hj);
@@ -7193,6 +7356,10 @@ function ligaExtras() {
   document.body.addEventListener("click", async ev => {
     const b = ev.target.closest("button");
     if (!b) return;
+    const lok = b.getAttribute("data-lembok");
+    if (lok) { await mexeLembrete(lok, "feito"); return; }
+    const lad = b.getAttribute("data-lembadia");
+    if (lad) { await mexeLembrete(lad, "adiar"); return; }
     const tk = b.getAttribute("data-tarok");
     if (tk) {
       const x = (estado.tar || []).find(t => t.id === tk);
