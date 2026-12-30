@@ -1063,7 +1063,7 @@ function render() {
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (emAg && !$("v-agd-dent").hidden) { renderAgd(); }
   if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
-  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaEvol(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos();
+  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaEvol(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaAlertas();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
@@ -1559,6 +1559,24 @@ const cadastrosNaChaveDeNome = p => {
   const k = "n:" + slug(p && p.nome || "");
   return (estado.base || []).filter(x => chaveDe(x.cpf, x.nome) === k).length;
 };
+/* o mesmo, para uma chave avulsa vinda de um link antigo */
+const cadastrosNaChave = chave =>
+  (estado.base || []).filter(x => chaveDe(x.cpf, x.nome) === String(chave)).length;
+
+/* Acha a pessoa por referência. `pid:<id>` vale para QUALQUER cadastro, tenha
+   ele homônimo ou não: quando a pessoa é única, a entrada continua guardada
+   pela chave antiga, então procurar só pela chave `pid:` não a encontrava e o
+   link da lista de Cadastro não abria nada. */
+function achaPessoa(ref) {
+  const m = pessoasConhecidas();
+  const direto = m.get(ref);
+  if (direto) return direto;
+  if (/^pid:/.test(String(ref))) {
+    const id = String(ref).slice(4);
+    for (const v of m.values()) if (v.pid === id || (v.pids || []).length === 1 && v.pids[0] === id) return v;
+  }
+  return null;
+}
 
 /* ===== HISTÓRICO ANTIGO, NÃO MIGRADO =====
    Antes desta rodada o prontuário e o odontograma moravam em chaves que não
@@ -1665,7 +1683,18 @@ function fichaDe(chave) { return (estado.contatos || []).find(c => c.chave === c
    apagado, e só aparece como pendência de conferência. */
 function alertaDe(p, f) {
   const pid = pidClinico(p);
-  const doPid = pid ? (f && f.alertasPorPid || {})[pid] || null : null;
+  /* ALERTA CLÍNICO EM DOCUMENTO PRÓPRIO.
+     O alerta morava dentro do documento de CRM (`contatos/<chave>`), primeiro
+     como um campo só e depois como o mapa `alertasPorPid`. Os dois ficavam
+     presos à chave: ao preencher o CPF de um cadastro que estava sem CPF, a
+     chave muda, a ficha passa a ser outro documento e o alerta sumia da tela,
+     embora ainda existisse no documento velho. Agora ele mora em
+     `alertas/<pid>`, endereçado pelo id do cadastro, que não muda quando o
+     nome é corrigido nem quando o CPF é preenchido.
+     O mapa antigo continua sendo LIDO e não é apagado. */
+  const doPid = pid
+    ? (estado.alertas || {})[pid] || (f && f.alertasPorPid || {})[pid] || null
+    : null;
   /* O alerta ANTIGO pode estar em três chaves diferentes, porque os
      importadores de épocas diferentes gravaram de jeitos diferentes: o CPF, a
      chave de nome em maiúsculas e a mesma em minúsculas. Procurar só em
@@ -1729,16 +1758,29 @@ function campoAlerta(p, al) {
       `style="margin-top:6px">Copiar o alerta antigo para cá</button>` : "") + `</div>`;
 }
 
-/* monta o mapa de alertas preservando os dos outros cadastros da mesma chave */
-function novoMapaDeAlertas(p, f) {
-  const mapa = { ...((f && f.alertasPorPid) || {}) };
+/* grava o alerta no documento próprio da pessoa. Devolve "" quando deu certo
+   ou não havia o que fazer, e o motivo quando falhou, para a tela avisar em
+   vez de dar a ficha por salva com o alerta perdido. */
+async function salvaAlerta(p) {
   const pid = pidClinico(p);
-  if (!pid) return mapa;                /* sem id estável, não grava alerta */
-  const texto = ($("fiAlerta")?.value || "").trim().slice(0, 300);
-  if (!texto) delete mapa[pid];
-  else mapa[pid] = { texto, por: estado.email, porNome: estado.nome || estado.email,
-    em: new Date().toISOString() };
-  return mapa;
+  if (!pid) return "";                  /* sem id estável, não grava alerta */
+  const campo = $("fiAlerta");
+  if (!campo) return "";
+  const texto = String(campo.value || "").trim().slice(0, 300);
+  const atual = ((estado.alertas || {})[pid] || {}).texto || "";
+  if (texto === atual) return "";       /* nada mudou, não grava à toa */
+  try {
+    if (!texto) await setDoc(doc(db, "alertas", pid), {
+      pid, texto: "", limpadoPor: estado.email, em: new Date().toISOString() });
+    else await setDoc(doc(db, "alertas", pid), {
+      pid, esquema: 2, texto, paciente: p.nome,
+      por: estado.email, porNome: estado.nome || estado.email, em: new Date().toISOString() });
+    return "";
+  } catch (e) {
+    return /permission|insufficient/i.test(String(e.message))
+      ? "o alerta clínico não foi salvo: o banco ainda não tem a regra da coleção de alertas"
+      : "o alerta clínico não foi salvo: " + e.message;
+  }
 }
 
 /* ===== TELEFONE =====
@@ -2005,7 +2047,12 @@ function renderFichaAberta() {
   if ($("odoMapa")) {
     $("odoMapa").onclick = aplicaOdo;
     $("odoSalvar").onclick = () => salvaOdo(p);
-    $("odoLimpar").onclick = () => { odoRascunho = {}; 
+    $("odoLimpar").onclick = () => {
+      /* limpar também é edição: pertence a um pid, não ao sistema */
+      const pid = pidClinico(p);
+      if (!pid) { $("odoAviso").textContent =
+        "Não dá para editar: este paciente não tem um cadastro único para identificar o odontograma."; return; }
+      odoRascunho = { pid, dentes: {} };
       $("odoMapa").innerHTML = arcadaSVG(DENTES_CIMA, {}, true) + arcadaSVG(DENTES_BAIXO, {}, false);
       $("odoAviso").textContent = "Marcações apagadas na tela. Clique em Salvar para valer."; };
     cx.querySelectorAll("[data-tinta]").forEach(b => b.onclick = () => {
@@ -2013,7 +2060,7 @@ function renderFichaAberta() {
       cx.querySelectorAll("[data-tinta]").forEach(x => x.classList.toggle("ativo", x === b));
     });
   }
-  $("fiFechar").onclick = () => { fiAtual = null; renderFichaAberta(); };
+  $("fiFechar").onclick = () => { fiAtual = null; soltaRascunhoOdo(); renderFichaAberta(); };
   $("fiSalvar").onclick = () => salvaFicha(p);
   $("fiAddInt").onclick = () => addInteracao(p);
 }
@@ -2031,14 +2078,14 @@ async function salvaFicha(p) {
     origem: $("fiOrigem").value.trim(),
     passoData: $("fiPassoData").value || "",
     passoOque: $("fiPassoOque").value.trim(),
-    /* ALERTA CLÍNICO POR PACIENTE.
-       O campo `alerta`, uma string só no documento da chave, era visto e
-       gravado por TODOS os homônimos sem CPF: a alergia de um aparecia na
-       ficha do outro. Ele continua no documento, intocado, como histórico.
-       O alerta que vale agora mora em `alertasPorPid`, endereçado pelo id
-       estável do cadastro. Sem id, não grava alerta nenhum. */
+    /* ALERTA CLÍNICO: SAIU DAQUI.
+       O campo `alerta` (uma string só, vista e gravada por todos os homônimos
+       sem CPF) e o mapa `alertasPorPid` continuam no documento, intocados,
+       como histórico. O alerta que vale mora em `alertas/<pid>`, gravado
+       separadamente por `salvaAlerta`, porque este documento de CRM é
+       endereçado por uma chave que muda quando o CPF é preenchido. */
     alerta: f?.alerta || "",
-    alertasPorPid: novoMapaDeAlertas(p, f),
+    ...(f?.alertasPorPid ? { alertasPorPid: f.alertasPorPid } : {}),
     interacoes: f?.interacoes || [],
     criadoPor: f?.criadoPor || estado.email, criadoEm: f?.criadoEm || new Date().toISOString(),
     porNome: estado.nome, por: estado.email, em: new Date().toISOString() };
@@ -2047,7 +2094,10 @@ async function salvaFicha(p) {
     if (!f) registra("Abriu ficha de paciente", p.nome, "");
     else if (f.etapa !== dados.etapa)
       registra("Mudou etapa do funil", p.nome, (ROT_ETAPA[f.etapa] || f.etapa || "novo") + " para " + ROT_ETAPA[dados.etapa]);
-    toast("Ficha salva");
+    /* o alerta é outro documento: se ele falhar, a pessoa precisa saber, senão
+       sai daqui achando que a alergia ficou registrada */
+    const erroAlerta = await salvaAlerta(p);
+    toast(erroAlerta ? "Ficha salva, mas " + erroAlerta : "Ficha salva");
   } catch (e) { toast("Não consegui salvar a ficha"); }
 }
 async function addInteracao(p) {
@@ -2080,8 +2130,8 @@ document.addEventListener("click", e => {
   const b = e.target.closest?.("[data-fiabre]");
   if (!b) return;
   const k = b.getAttribute("data-fiabre");
-  odoRascunho = null;
-  fiAtual = pessoasConhecidas().get(k) || null;
+  soltaRascunhoOdo();
+  fiAtual = achaPessoa(k);
   renderFichaAberta();
   $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" });
 });
@@ -7757,7 +7807,11 @@ function renderBase() {
   const zapDe = t => { const d = soDigitos(t); return d ? "https://wa.me/55" + d.replace(/^55/, "") : ""; };
 
   const linhaNormal = x => {
-    const ch = chaveDe(x.cpf, x.nome);
+    /* IDENTIDADE: cada linha desta lista É um cadastro, com id próprio, então
+       o link abre ESSE cadastro. Antes o link usava a chave antiga (CPF ou
+       nome): duas pessoas com o mesmo nome e sem CPF tinham linhas diferentes
+       apontando para o mesmo lugar. */
+    const ch = x.id ? "pid:" + x.id : chaveDe(x.cpf, x.nome);
     const zap = zapDe(x.telefone);
     return `<tr><td>` +
       `<a class="nome-link" href="#p-${encodeURIComponent(ch)}" data-abrepessoa="${esc(ch)}">${esc(x.nome)}</a>` +
@@ -7896,12 +7950,26 @@ async function carregaConsultas() {
   }, () => { estado.consultas = {}; });
 }
 
-/* acha o histórico da pessoa pelo CPF e, sem CPF, pelo nome normalizado */
+/* HISTÓRICO DE CONSULTAS — IDENTIDADE
+   O histórico importado do Simples Dental está em chave de CPF ou de nome.
+   O CPF identifica a pessoa quando um único cadastro o tem. A chave de nome
+   é a mesma para todos os homônimos, então o que está nela NÃO é apresentado
+   como sendo desta pessoa: vira pendência de conferência. Nada é copiado,
+   mesclado ou apagado. */
 function consultasDe(p) {
   const d = soDigitos(p.cpf);
-  if (d && estado.consultas[d]) return estado.consultas[d];
-  const n = "n:" + slug(p.nome || "");
-  return estado.consultas[n] || null;
+  if (d && estado.consultas[d] && cadastrosComOCpf(p) === 1) return estado.consultas[d];
+  const pid = pidClinico(p);
+  if (pid && estado.consultas["pid:" + pid]) return estado.consultas["pid:" + pid];
+  return null;
+}
+function consultasPendentes(p) {
+  const n = "n:" + slug(p.nome || ""), nMin = chaveMinuscula(p.nome);
+  const d = soDigitos(p.cpf);
+  const x = estado.consultas[n] || estado.consultas[nMin] ||
+    (d && cadastrosComOCpf(p) > 1 ? estado.consultas[d] : null);
+  if (!x) return null;
+  return { quantos: (x.itens || []).length, cadastros: cadastrosNaChaveDeNome(p) };
 }
 
 /* ---------- evolução clínica ----------
@@ -8250,10 +8318,17 @@ $("impEvArq") && ($("impEvArq").onchange = async () => {
 
 function blocoConsultas(p) {
   const c = consultasDe(p);
+  const pend = consultasPendentes(p);
+  const avisoPend = pend
+    ? `<div class="aviso-legado"><p style="margin:0"><strong>Histórico antigo pendente de conferência: ` +
+      `${pend.quantos} atendimento${pend.quantos === 1 ? "" : "s"}</strong>. Está guardado numa chave que não ` +
+      `identifica a pessoa` + (pend.cadastros > 1 ? ` (há ${pend.cadastros} cadastros com este nome)` : "") +
+      `, então não é apresentado como sendo deste paciente. Continua onde está, sem cópia nem exclusão.</p></div>`
+    : "";
   const itens = (c?.itens || []).slice().sort((a, b) =>
     String(b.data || "").localeCompare(String(a.data || "")));
   if (!itens.length) {
-    return `<h4 style="margin:18px 0 8px">Consultas</h4>` +
+    return `<h4 style="margin:18px 0 8px">Consultas</h4>` + avisoPend +
       `<div class="vazio"><strong>Sem histórico importado</strong>` +
       `O histórico de agendamentos vem do Simples Dental. Importe a planilha de agendamentos pela aba Configurações para preencher esta lista.</div>`;
   }
@@ -8261,7 +8336,7 @@ function blocoConsultas(p) {
   const canc = itens.filter(x => x.situacao === "cancelada").length;
   const primeira = itens[itens.length - 1], ultima = itens[0];
   const mostra = itens.slice(0, 40);
-  return `<h4 style="margin:18px 0 8px">Consultas</h4>` +
+  return `<h4 style="margin:18px 0 8px">Consultas</h4>` + avisoPend +
     `<p class="sub" style="margin:0 0 10px">${itens.length} atendimentos registrados` +
     (primeira?.data ? `, de ${dataBr(primeira.data)} a ${dataBr(ultima.data)}` : "") +
     (faltas ? ` · ${faltas} falta${faltas > 1 ? "s" : ""}` : "") +
@@ -8281,7 +8356,7 @@ function blocoConsultas(p) {
 /* ---------- abrir a ficha de alguém a partir de outra tela ---------- */
 function abrePessoa(chave) {
   if (!chave) return;
-  carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaConsultas(); carregaEvol();
+  carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaAlertas(); carregaConsultas(); carregaEvol();
   if (estado.financeiro) carregaFin();
   abre("t-pac");
   abreSub("s-ficha");
@@ -8297,13 +8372,21 @@ function abrePessoa(chave) {
      Enquanto o Prontuário não entrar, o cartão do agendamento mostra só dados
      cadastrais, lidos direto de `cadastro/<pid>`, sem passar por aqui. */
   const achar = () => {
-    if (/^pid:/.test(String(chave))) {
-      console.warn("abrir ficha por pid está desligado nesta versão; use o cartão do agendamento");
+    /* Abrir por `pid` voltou a funcionar, porque agora a ficha lê e grava
+       prontuário pelo `pid` e não mais pela chave de nome. Enquanto a ficha
+       lia pela chave antiga, abrir por `pid` dava falsa garantia: o id certo
+       chegava e o conteúdo exibido era o do homônimo. */
+    const pes = achaPessoa(chave);
+    if (pes) { soltaRascunhoOdo(); fiAtual = pes; renderFichaAberta();
+      $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" }); return true; }
+    /* Link antigo que não identifica a pessoa: NÃO se escolhe um cadastro por
+       suposição. Diz quantos são e manda escolher na lista. */
+    const quantos = cadastrosNaChave(chave);
+    if (quantos > 1) {
+      toast("Este link antigo não identifica a pessoa: há " + quantos +
+        " cadastros com esse nome. Abra pela lista de Cadastro.");
       return true;
     }
-    const pes = pessoasConhecidas().get(chave);
-    if (pes) { fiAtual = pes; renderFichaAberta();
-      $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" }); return true; }
     return false;
   };
   /* a base pode ainda estar carregando quando a pessoa chega por link */
@@ -9612,14 +9695,42 @@ async function carregaProcs() {
   }, () => { estado.procs = []; });
 }
 
-const procsDe = p => (estado.procs || [])
-  .filter(x => x.chave === chaveDe(p.cpf, p.nome))
-  .sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+/* PROCEDIMENTOS E FOTOS CLÍNICAS — IDENTIDADE
+   Antes: filtrava por `chaveDe(cpf, nome)`. Sem CPF, dois homônimos tinham a
+   MESMA chave, então os procedimentos de um apareciam na ficha do outro, com
+   as fotos de antes e depois junto. Foto clínica é o pior lugar possível para
+   um vínculo por suposição.
+   Agora: vale o `pid`. Registro antigo (sem `pid`) só é exibido como desta
+   pessoa quando está na chave de CPF e um único cadastro tem esse CPF. O que
+   está em chave de nome aparece como pendência de conferência, sem conteúdo e
+   sem foto, e fica onde está: nada é copiado, mesclado ou apagado. */
+const procsDe = p => {
+  const pid = pidClinico(p);
+  const cpf = soDigitos(p.cpf);
+  const cpfSeguro = !!cpf && cadastrosComOCpf(p) === 1;
+  return (estado.procs || [])
+    .filter(x => pid && x.pid === pid || (!x.pid && cpfSeguro && x.chave === cpf))
+    .sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+};
+const procsPendentes = p => {
+  const kNome = "n:" + slug(p.nome || ""), kMin = chaveMinuscula(p.nome);
+  const cpf = soDigitos(p.cpf);
+  const inseguro = !!cpf && cadastrosComOCpf(p) > 1;
+  return (estado.procs || []).filter(x => !x.pid &&
+    (x.chave === kNome || x.chave === kMin || (inseguro && x.chave === cpf)));
+};
 
 function blocoProcedimentos(p) {
   const lista = procsDe(p);
+  const pend = procsPendentes(p);
   const pode = estado.admin || estado.dono || estado.lancamento !== false;
   return `<h4 style="margin:18px 0 8px">Procedimentos</h4>` +
+    (pend.length
+      ? `<div class="aviso-legado"><p style="margin:0"><strong>Procedimentos antigos pendentes de conferência: ` +
+        `${pend.length}</strong>. Estão guardados numa chave que não identifica a pessoa` +
+        (cadastrosNaChaveDeNome(p) > 1 ? ` (há ${cadastrosNaChaveDeNome(p)} cadastros com este nome)` : "") +
+        `, então não são exibidos aqui, nem as fotos. Nada foi copiado, mesclado ou apagado: a conferência é humana.</p></div>`
+      : "") +
     (pode ? `<div class="linha-form" style="margin-bottom:12px">` +
       `<div class="campo"><label for="pcNome">Procedimento</label>` +
       `<input id="pcNome" placeholder="limpeza, clareamento, implante..." autocomplete="off"></div>` +
@@ -9653,13 +9764,20 @@ async function salvaProcedimento(p) {
   const av = $("pcAviso");
   const nome = $("pcNome").value.trim();
   if (!nome) { av.textContent = "Falta o nome do procedimento."; return; }
+  /* procedimento novo nasce preso ao cadastro: sem pid não se grava foto nem
+     procedimento, porque depois não há como saber de quem é */
+  const pid = pidClinico(p);
+  if (!pid) {
+    av.textContent = "Não dá para registrar: este paciente não tem um cadastro único para identificar o procedimento.";
+    return;
+  }
   av.textContent = "Preparando as fotos...";
   try {
     const antes = await comprimeFoto($("pcAntes").files[0]);
     const depois = await comprimeFoto($("pcDepois").files[0]);
     const id = novoId("proc");
     await setDoc(doc(db, "procedimentos", id), {
-      id, chave: chaveDe(p.cpf, p.nome), cpf: soDigitos(p.cpf), paciente: p.nome,
+      id, pid, esquema: 2, chave: "pid:" + pid, cpf: soDigitos(p.cpf), paciente: p.nome,
       nome, data: $("pcData").value || hojeIso(), prof: $("pcProf").value.trim(),
       valor: valorNum($("pcValor").value), antes, depois, ...assina()
     });
@@ -9671,6 +9789,20 @@ async function salvaProcedimento(p) {
       ? "A foto ficou grande demais para o banco. Tente uma imagem menor."
       : "Não consegui salvar: " + e.message;
   }
+}
+
+/* alerta clínico: coleção própria, um documento por cadastro. Se o banco ainda
+   não tiver a regra desta coleção, a leitura falha sem derrubar a ficha e o
+   alerta antigo continua aparecendo pelo caminho de leitura do legado. */
+async function carregaAlertas() {
+  if (estado.alertasCarregado) return;
+  estado.alertasCarregado = true;
+  onSnapshot(collection(db, "alertas"), snap => {
+    const m = {};
+    snap.docs.forEach(d => { const x = d.data(); if (x && x.pid) m[x.pid] = x; });
+    estado.alertas = m;
+    if (!$("v-ficha").hidden) renderFichaAberta();
+  }, () => { estado.alertas = estado.alertas || {}; });
 }
 
 /* ===================== odontograma =====================
@@ -9803,7 +9935,10 @@ function blocoOdontograma(p) {
   const alvo = chaveClinica(p);
   if (!alvo) return blocoSemIdentidade("Odontograma", p);
   const d = (estado.odo || {})[alvo] || { dentes: {} };
-  const den = d.dentes || {};
+  /* se há desenho em andamento DESTA pessoa, a tela mostra o desenho, não o
+     que está gravado: uma atualização do banco no meio da edição redesenhava
+     a ficha e apagava as marcações que o dentista ainda não tinha salvado */
+  const den = rascunhoOdoDe(pidClinico(p)) || d.dentes || {};
   const antigo = odoLegadoDe(p);
   const marcados = Object.values(den).reduce((s, t) => s + Object.keys(t || {}).length, 0);
   return `<h4 style="margin:18px 0 8px">Odontograma</h4>` +
@@ -9828,24 +9963,39 @@ function blocoOdontograma(p) {
 }
 
 /* o desenho é editado na tela e só vai para o banco quando a pessoa salva,
-   para não gravar um registro a cada clique */
-let odoRascunho = null;
+   para não gravar um registro a cada clique.
+
+   O rascunho fica PRESO ao `pid` de quem está aberto. Antes era uma variável
+   solta: o desenho começado na ficha de A continuava em memória ao abrir a
+   ficha de B, e o primeiro toque em B partia da chave ANTIGA (CPF ou nome),
+   trazendo para dentro as faces de outra pessoa. Agora o rascunho carrega o
+   dono, e tudo o que o lê confere o dono antes de usar. */
+let odoRascunho = null;   /* { pid, dentes } */
+
+const rascunhoOdoDe = pid => (pid && odoRascunho && odoRascunho.pid === pid) ? odoRascunho.dentes : null;
+const soltaRascunhoOdo = () => { odoRascunho = null; };
 
 function aplicaOdo(ev) {
   const face = ev.target.closest?.(".face");
   if (!face) return;
   const g = face.closest(".dente");
   if (!g || !fiAtual) return;
+  /* IDENTIDADE: o primeiro toque parte do odontograma DESTE pid, nunca da
+     chave antiga. Sem pid não há onde gravar, então não há o que editar. */
+  const pid = pidClinico(fiAtual);
+  if (!pid) return;
   const num = g.getAttribute("data-dente"), f = face.getAttribute("data-face");
-  const chave = chaveDe(fiAtual.cpf, fiAtual.nome);
-  if (!odoRascunho) odoRascunho = JSON.parse(JSON.stringify(((estado.odo || {})[chave] || {}).dentes || {}));
-  const atual = (odoRascunho[num] || {})[f];
-  odoRascunho[num] = odoRascunho[num] || {};
-  if (atual === odoPincel) delete odoRascunho[num][f];
-  else odoRascunho[num][f] = odoPincel;
-  if (!Object.keys(odoRascunho[num]).length) delete odoRascunho[num];
+  if (!odoRascunho || odoRascunho.pid !== pid)
+    odoRascunho = { pid, dentes: JSON.parse(JSON.stringify(
+      ((estado.odo || {})["pid:" + pid] || {}).dentes || {})) };
+  const dentes = odoRascunho.dentes;
+  const atual = (dentes[num] || {})[f];
+  dentes[num] = dentes[num] || {};
+  if (atual === odoPincel) delete dentes[num][f];
+  else dentes[num][f] = odoPincel;
+  if (!Object.keys(dentes[num]).length) delete dentes[num];
   const mapa = $("odoMapa");
-  if (mapa) mapa.innerHTML = arcadaSVG(DENTES_CIMA, odoRascunho, true) + arcadaSVG(DENTES_BAIXO, odoRascunho, false);
+  if (mapa) mapa.innerHTML = arcadaSVG(DENTES_CIMA, dentes, true) + arcadaSVG(DENTES_BAIXO, dentes, false);
 }
 
 async function salvaOdo(p) {
@@ -9857,14 +10007,16 @@ async function salvaOdo(p) {
       "Não dá para salvar: este paciente não tem um cadastro único para identificar o odontograma.";
     return;
   }
-  const dentes = odoRascunho || ((estado.odo || {})[chave] || {}).dentes || {};
+  /* só aproveita o rascunho se ele for DESTA pessoa: um rascunho de outra
+     ficha nunca é gravado aqui */
+  const dentes = rascunhoOdoDe(pidClinico(p)) || ((estado.odo || {})[chave] || {}).dentes || {};
   try {
     await setDoc(doc(db, "odontograma", chave), {
       chave, pid: pidClinico(p), esquema: 2,
       cpf: soDigitos(p.cpf), paciente: p.nome, dentes, ...assina()
     });
     await registra("Odontograma alterado", chave, p.nome);
-    odoRascunho = null;
+    soltaRascunhoOdo();
     toast("Odontograma salvo");
   } catch (e) { $("odoAviso").textContent = "Não consegui salvar: " + e.message; }
 }
