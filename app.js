@@ -1931,6 +1931,75 @@ const CAMPOS_EM_EDICAO = ["fiAlerta", "evTexto", "fiTexto", "lembMotivo", "pcNom
    está escrito na tela ainda é do anterior. Usando `fiAtual` o texto do
    homônimo passava para a ficha do outro, que é justamente o que não pode. */
 let fichaNaTela = "";
+
+/* ===== O CLIQUE QUE SE PERDIA =====
+   A ficha é redesenhada inteira a cada atualização que chega do Firestore. O
+   navegador só cria o evento `click` quando o apertar e o soltar caem no MESMO
+   elemento. Se um redesenho acontecia entre apertar e soltar, o botão era
+   substituído e o clique simplesmente não nascia: a pessoa apertava Salvar,
+   nenhum aviso aparecia e nada era gravado. Medido com ouvinte no próprio
+   botão: zero cliques recebidos.
+
+   A correção é na causa, não no botão: enquanto alguém está apertando algo
+   dentro da ficha, o redesenho ESPERA. A atualização não é descartada — fica
+   marcada e acontece assim que a interação termina. Assim o acionamento
+   continua sendo o nativo, por mouse, toque ou teclado (Enter e Espaço), e
+   nada é gravado ao pressionar: só no clique, como sempre foi. */
+let apertandoNaFicha = false, redesenhoAdiado = false, apertoTimer = 0;
+
+const dentroDaFicha = el => !!(el && el.closest && el.closest("#fiAberta"));
+
+function comecaAperto() {
+  apertandoNaFicha = true;
+  clearTimeout(apertoTimer);
+  /* válvula de segurança: se o soltar se perder (o ponteiro saiu da janela, a
+     aba mudou), o redesenho não pode ficar parado para sempre */
+  apertoTimer = setTimeout(terminaAperto, 2500);
+}
+function terminaAperto() {
+  if (!apertandoNaFicha) return;
+  apertandoNaFicha = false;
+  clearTimeout(apertoTimer);
+  if (redesenhoAdiado) { redesenhoAdiado = false; renderFichaAberta(); }
+}
+
+document.addEventListener("pointerdown", e => { if (dentroDaFicha(e.target)) comecaAperto(); }, true);
+/* o `click` nasce depois do `pointerup`; soltar só libera no próximo ciclo
+   para o clique chegar ao botão antes de qualquer redesenho */
+document.addEventListener("pointerup", () => { if (apertandoNaFicha) setTimeout(terminaAperto, 0); }, true);
+document.addEventListener("pointercancel", terminaAperto, true);
+/* na bolha: roda depois do manipulador do próprio botão */
+document.addEventListener("click", () => { if (apertandoNaFicha) terminaAperto(); });
+document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " " || e.key === "Spacebar") && dentroDaFicha(e.target)) comecaAperto();
+}, true);
+document.addEventListener("keyup", () => { if (apertandoNaFicha) setTimeout(terminaAperto, 0); }, true);
+window.addEventListener("blur", terminaAperto);
+
+/* ===== UMA GRAVAÇÃO POR VEZ =====
+   Toque duplo, ou um redesenho que recria o botão habilitado no meio do
+   salvamento, não podem virar dois registros. A trava é por ação E por
+   paciente, então salvar a ficha de A não bloqueia a de B. */
+const SALVANDO = new Set();
+const travaDe = (acao, pid) => acao + "|" + (pid || "");
+const estaSalvando = (acao, pid) => SALVANDO.has(travaDe(acao, pid));
+
+/* botões que precisam nascer desabilitados quando a ação já está em andamento,
+   porque o redesenho os recria do zero */
+const BOTOES_DE_SALVAR = {
+  fiSalvar: "ficha", evSalvar: "evolucao", evRascunho: "evolucao",
+  pcSalvar: "procedimento", lembSalvar: "lembrete", odoSalvar: "odontograma",
+};
+function marcaBotoesSalvando() {
+  const pid = pidClinico(fiAtual);
+  Object.entries(BOTOES_DE_SALVAR).forEach(([id, acao]) => {
+    const el = $(id);
+    if (el && estaSalvando(acao, pid)) el.disabled = true;
+  });
+  document.querySelectorAll("[data-evadendo]").forEach(el => {
+    if (estaSalvando("adendo:" + el.getAttribute("data-evadendo"), pid)) el.disabled = true;
+  });
+}
 function guardaDigitado() {
   const g = { pid: fichaNaTela, valores: {} };
   /* guarda TAMBÉM o campo vazio. Guardando só o preenchido, apagar não
@@ -1953,6 +2022,9 @@ function devolveDigitado(g) {
 
 function renderFichaAberta() {
   const cx = $("fiAberta");
+  /* alguém está apertando algo aqui dentro: a atualização não é descartada,
+     fica marcada e o desenho acontece assim que a pessoa soltar */
+  if (apertandoNaFicha) { redesenhoAdiado = true; return; }
   if (!fiAtual) { cx.hidden = true; fichaNaTela = ""; return; }
   const digitado = guardaDigitado();
   const p = fiAtual, f = fichaDe(p.chave), ft = fatosDe(p);
@@ -2115,10 +2187,12 @@ function renderFichaAberta() {
   $("fiFechar").onclick = () => { fiAtual = null; soltaRascunhoOdo(); renderFichaAberta(); };
   $("fiSalvar").onclick = () => salvaFicha(p);
   $("fiAddInt").onclick = () => addInteracao(p);
-  /* por último: registra de quem é a ficha agora na tela e devolve o que a
-     pessoa já tinha escrito e este redesenho acabou de apagar */
+  /* por último: registra de quem é a ficha agora na tela, devolve o que a
+     pessoa já tinha escrito e este redesenho acabou de apagar, e mantém
+     desabilitado o botão de uma gravação que ainda está em andamento */
   fichaNaTela = pidClinico(p);
   devolveDigitado(digitado);
+  marcaBotoesSalvando();
 }
 
 function baseFicha(p) {
@@ -2127,6 +2201,11 @@ function baseFicha(p) {
   return { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, telefone: telefoneDe(p).numero };
 }
 async function salvaFicha(p) {
+  const trava = travaDe("ficha", pidClinico(p));
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  const bt = $("fiSalvar");
+  if (bt) bt.disabled = true;
   const f = fichaDe(p.chave);
   /* lido ANTES de gravar: a gravação redesenha a ficha e esvazia o campo */
   const alertaDigitado = $("fiAlerta") ? String($("fiAlerta").value || "") : null;
@@ -2155,8 +2234,12 @@ async function salvaFicha(p) {
     /* o alerta é outro documento: se ele falhar, a pessoa precisa saber, senão
        sai daqui achando que a alergia ficou registrada */
     const erroAlerta = await salvaAlerta(p, alertaDigitado);
-    toast(erroAlerta ? "Ficha salva, mas " + erroAlerta : "Ficha salva");
-  } catch (e) { toast("Não consegui salvar a ficha"); }
+    const mesma = pidClinico(fiAtual) === pidClinico(p);
+    const quem = mesma ? "" : " de " + p.nome;
+    toast(erroAlerta ? "Ficha" + quem + " salva, mas " + erroAlerta : "Ficha" + quem + " salva");
+  } catch (e) {
+    toast("Não consegui salvar a ficha: " + e.message);
+  } finally { SALVANDO.delete(trava); const b = $("fiSalvar"); if (b) b.disabled = false; }
 }
 async function addInteracao(p) {
   const texto = $("fiTexto").value.trim();
@@ -6310,6 +6393,12 @@ async function criaLembrete(p, botao) {
   const data = $("lembData")?.value || "";
   if (!data) { if (av) av.textContent = "Escolha quando contatar: um dos atalhos ou uma data."; return; }
   if (data < hojeIso()) { if (av) av.textContent = "Essa data já passou. Escolha uma data de hoje em diante."; return; }
+  const trava = travaDe("lembrete", pid);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  /* lido da tela AGORA, antes de qualquer espera */
+  const motivo = ($("lembMotivo")?.value || "").trim().slice(0, 300);
+  const quem = ($("lembQuem")?.value || "").trim();
   if (botao) botao.disabled = true;
   const id = novoId("lemb");
   try {
@@ -6319,17 +6408,21 @@ async function criaLembrete(p, botao) {
          "Sem telefone cadastrado" em vez do número de um homônimo. */
       telefone: telefoneDe(p).numero,
       titulo: "Contatar " + p.nome,
-      motivo: ($("lembMotivo")?.value || "").trim().slice(0, 300),
-      quem: ($("lembQuem")?.value || "").trim(),
+      motivo, quem,
       prazo: data, prio: "normal", situacao: "aberta", ...assina(),
     });
     await registra("Lembrete de contato criado", p.nome, dataBr(data));
-    if (av) av.textContent = "Lembrete criado para " + dataBr(data) + ".";
-    if ($("lembMotivo")) $("lembMotivo").value = "";
-    toast("Lembrete criado");
+    /* o aviso e a limpeza são da ficha que gravou. Se a pessoa já trocou de
+       paciente, não se mexe no formulário do outro */
+    const mesma = pidClinico(fiAtual) === pid;
+    if (mesma && $("lembAviso")) $("lembAviso").textContent = "Lembrete criado para " + dataBr(data) + ".";
+    if (mesma && $("lembMotivo") && $("lembMotivo").value.trim() === motivo) $("lembMotivo").value = "";
+    toast(mesma ? "Lembrete criado" : "Lembrete criado para " + p.nome);
   } catch (e) {
-    if (av) av.textContent = "Não consegui criar o lembrete: " + e.message;
-  } finally { if (botao) botao.disabled = false; }
+    const msg = "Não consegui criar o lembrete: " + e.message;
+    if (pidClinico(fiAtual) === pid && $("lembAviso")) $("lembAviso").textContent = msg;
+    else toast(msg);
+  } finally { SALVANDO.delete(trava); if (botao) botao.disabled = false; }
 }
 
 async function mexeLembrete(id, acao) {
@@ -8316,6 +8409,9 @@ async function gravaEvolucao(p, { id, texto, cro, finalizar, botao }) {
     toast("Só quem escreveu o rascunho pode continuar ou finalizar");
     return;
   }
+  const trava = travaDe("evolucao", pid);
+  if (SALVANDO.has(trava)) return;          /* toque duplo não vira dois registros */
+  SALVANDO.add(trava);
   if (botao) botao.disabled = true;
   const reg = {
     ...baseEvolucao(p),
@@ -8340,10 +8436,17 @@ async function gravaEvolucao(p, { id, texto, cro, finalizar, botao }) {
     await setDoc(doc(db, "evolucoes", ref), reg);
     await registra(finalizar ? "Evolução clínica finalizada" : "Rascunho de evolução salvo", p.nome, "");
     toast(finalizar ? "Evolução finalizada" : "Rascunho salvo");
-    if (!id && $("evTexto")) { $("evTexto").value = ""; }
+    /* limpar o campo é para QUEM GRAVOU, não para quem estiver na tela agora.
+       Começar a salvar a evolução de A e abrir B apagava o que estava sendo
+       escrito em B. E se a pessoa continuou escrevendo na mesma ficha durante
+       a gravação, o texto novo fica: só sai o que foi gravado. */
+    if (!id && pidClinico(fiAtual) === pid) {
+      const campo = $("evTexto");
+      if (campo && campo.value.trim() === texto.trim()) campo.value = "";
+    }
   } catch (err) {
     toast("Não consegui guardar: " + err.message);
-  } finally { if (botao) botao.disabled = false; }
+  } finally { SALVANDO.delete(trava); if (botao) botao.disabled = false; }
 }
 
 async function gravaAdendo(p, idEvol, texto, cro, botao) {
@@ -8355,6 +8458,9 @@ async function gravaAdendo(p, idEvol, texto, cro, botao) {
     toast("O adendo é para evolução já finalizada");
     return;
   }
+  const trava = travaDe("adendo:" + idEvol, pid);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
   if (botao) botao.disabled = true;
   const agora = new Date();
   const ref = idEvol + ":ad" + novoId("a");
@@ -8368,11 +8474,13 @@ async function gravaAdendo(p, idEvol, texto, cro, botao) {
       criadoEm: agora.toISOString(),
     });
     await registra("Adendo de evolução registrado", p.nome, "");
-    if (ADENDO_ABERTO.id === idEvol) ADENDO_ABERTO.id = "";   /* guardou, fecha */
+    /* fecha o formulário só se a ficha na tela ainda for a mesma: fechar o
+       adendo que outra pessoa abriu em outra ficha não faz sentido */
+    if (ADENDO_ABERTO.id === idEvol && pidClinico(fiAtual) === pid) ADENDO_ABERTO.id = "";
     toast("Adendo guardado");
   } catch (err) {
     toast("Não consegui guardar o adendo: " + err.message);
-  } finally { if (botao) botao.disabled = false; }
+  } finally { SALVANDO.delete(trava); if (botao) botao.disabled = false; }
 }
 
 function extraiEvolucoes(wb) {
@@ -9955,6 +10063,11 @@ async function salvaProcedimento(p) {
     av.textContent = "Não dá para registrar: este paciente não tem um cadastro único para identificar o procedimento.";
     return;
   }
+  const trava = travaDe("procedimento", dono.pid);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  const bt = $("pcSalvar");
+  if (bt) bt.disabled = true;
   av.textContent = "Preparando as fotos...";
   try {
     const antes = await comprimeFoto(arquivoAntes);
@@ -9969,16 +10082,19 @@ async function salvaProcedimento(p) {
     await registra("Procedimento registrado", id, dono.nome + " · " + dados.nome);
     /* o aviso só aparece se a ficha ainda for a mesma: escrever "salvo" na
        ficha de outro paciente faria pensar que o registro foi para ele */
+    /* o aviso é procurado de novo: se a ficha foi redesenhada, o elemento
+       guardado lá em cima já saiu da tela e escrever nele não aparece */
     const mesmaFicha = pidClinico(fiAtual) === dono.pid;
-    if (mesmaFicha) { av.textContent = "Procedimento salvo."; toast("Procedimento salvo"); }
+    if (mesmaFicha) { const a = $("pcAviso"); if (a) a.textContent = "Procedimento salvo."; toast("Procedimento salvo"); }
     else toast("Procedimento salvo em " + dono.nome);
   } catch (e) {
     const msg = /1048576|longer than|exceeds/i.test(String(e.message))
       ? "A foto ficou grande demais para o banco. Tente uma imagem menor."
       : "Não consegui salvar: " + e.message;
-    if (pidClinico(fiAtual) === dono.pid) av.textContent = msg;
-    else toast("Não consegui salvar o procedimento de " + dono.nome);
-  }
+    const a = $("pcAviso");
+    if (pidClinico(fiAtual) === dono.pid && a) a.textContent = msg;
+    else toast("Não consegui salvar o procedimento de " + dono.nome + ": " + e.message);
+  } finally { SALVANDO.delete(trava); const b = $("pcSalvar"); if (b) b.disabled = false; }
 }
 
 /* alerta clínico: coleção própria, um documento por cadastro. Se o banco ainda
@@ -10224,16 +10340,29 @@ async function salvaOdo(p) {
   }
   /* só aproveita o rascunho se ele for DESTA pessoa: um rascunho de outra
      ficha nunca é gravado aqui */
-  const dentes = rascunhoOdoDe(pidClinico(p)) || ((estado.odo || {})[chave] || {}).dentes || {};
+  const pid = pidClinico(p);
+  const trava = travaDe("odontograma", pid);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  const dentes = rascunhoOdoDe(pid) || ((estado.odo || {})[chave] || {}).dentes || {};
+  const bt = $("odoSalvar");
+  if (bt) bt.disabled = true;
   try {
     await setDoc(doc(db, "odontograma", chave), {
-      chave, pid: pidClinico(p), esquema: 2,
+      chave, pid, esquema: 2,
       cpf: soDigitos(p.cpf), paciente: p.nome, dentes, ...assina()
     });
     await registra("Odontograma alterado", chave, p.nome);
-    soltaRascunhoOdo();
-    toast("Odontograma salvo");
-  } catch (e) { $("odoAviso").textContent = "Não consegui salvar: " + e.message; }
+    /* o rascunho é desta pessoa; se a ficha já é outra, não se mexe nela */
+    if (!odoRascunho || odoRascunho.pid === pid) soltaRascunhoOdo();
+    const mesma = pidClinico(fiAtual) === pid;
+    if (mesma && $("odoAviso")) $("odoAviso").textContent = "Odontograma salvo.";
+    toast(mesma ? "Odontograma salvo" : "Odontograma de " + p.nome + " salvo");
+  } catch (e) {
+    const msg = "Não consegui salvar: " + e.message;
+    if (pidClinico(fiAtual) === pid && $("odoAviso")) $("odoAviso").textContent = msg;
+    else toast(msg);
+  } finally { SALVANDO.delete(trava); const b = $("odoSalvar"); if (b) b.disabled = false; }
 }
 
 /* ---------- importar o histórico para dentro da grade da Agenda ----------
