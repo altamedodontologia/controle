@@ -1521,14 +1521,22 @@ function pessoasConhecidas() {
   const saida = new Map();
   for (const [k, p] of mapa) {
     const pids = p.pids || [];
-    if (pids.length <= 1) { saida.set(k, { ...p, ref: k, pid: pids[0] || "", homonimos: 1 }); continue; }
+    if (pids.length <= 1) {
+      const c = pids[0] ? (estado.base || []).find(x => x.id === pids[0]) || {} : null;
+      saida.set(k, { ...p, ref: k, pid: pids[0] || "", homonimos: 1,
+        /* com cadastro próprio, o telefone é o do cadastro, não o agregado */
+        telefone: c ? String(c.telefone || "").trim() : p.telefone });
+      continue;
+    }
     /* dois ou mais cadastros na mesma chave: são pessoas diferentes */
     pids.forEach(pid => {
       const c = (estado.base || []).find(x => x.id === pid) || {};
       saida.set("pid:" + pid, { ...p, ref: "pid:" + pid, chave: k, pid, homonimos: pids.length,
         nome: c.nome || p.nome,
         cpf: soDigitos(c.cpf) || p.cpf,
-        telefone: c.telefone || p.telefone,
+        /* telefone do PRÓPRIO cadastro. O agregado é do grupo de homônimos e
+           podia ser o telefone do outro paciente. */
+        telefone: String(c.telefone || "").trim(),
         idade: Number.isFinite(c.idade) ? c.idade : undefined });
     });
   }
@@ -1646,6 +1654,108 @@ function fatosDe(p) {
 
 function fichaDe(chave) { return (estado.contatos || []).find(c => c.chave === chave) || null; }
 
+/* ===== ALERTA CLÍNICO =====
+   Alergia, gestação, anticoagulante. É a informação que, estando na pessoa
+   errada, machuca. Ela morava em `contatos/<chave>.alerta`, uma string por
+   CHAVE: todos os homônimos sem CPF liam e gravavam o mesmo campo.
+
+   Agora o alerta que vale mora em `contatos/<chave>.alertasPorPid[<pid>]`, no
+   mesmo documento, para não reestruturar o funil, mas endereçado pelo id
+   estável do cadastro. O campo antigo fica onde está, sem ser alterado nem
+   apagado, e só aparece como pendência de conferência. */
+function alertaDe(p, f) {
+  const pid = pidClinico(p);
+  const doPid = pid ? (f && f.alertasPorPid || {})[pid] || null : null;
+  /* O alerta ANTIGO pode estar em três chaves diferentes, porque os
+     importadores de épocas diferentes gravaram de jeitos diferentes: o CPF, a
+     chave de nome em maiúsculas e a mesma em minúsculas. Procurar só em
+     `p.chave` deixava um alerta de alergia invisível. Aqui a procura é nas
+     três, SÓ PARA LEITURA: a gravação continua indo para `p.chave`. */
+  const cpf = soDigitos(p && p.cpf);
+  const achaFicha = k => k ? (estado.contatos || []).find(c => c.chave === k) || null : null;
+  const fCpf = cpf ? achaFicha(cpf) : null;
+  const txt = x => (x && typeof x.alerta === "string" ? x.alerta : "").trim();
+  /* vale o primeiro texto NÃO VAZIO entre as chaves de nome, não o primeiro
+     documento achado: depois que esta rodada grava a ficha na chave em
+     maiúsculas, o alerta antigo da minúscula ficava invisível de novo. */
+  const legadoNome = [achaFicha("n:" + slug(p && p.nome || "")),
+    achaFicha(chaveMinuscula(p && p.nome)), f].map(txt).find(Boolean) || "";
+  /* o vínculo do legado só é confirmado quando a chave identifica a pessoa:
+     chave de CPF. Chave de nome é a mesma para todos os homônimos. */
+  const legadoCpf = txt(fCpf);
+  const confirmado = !!legadoCpf && cadastrosComOCpf(p) === 1;
+  return {
+    pid,
+    texto: doPid && typeof doPid.texto === "string" ? doPid.texto.trim() : "",
+    porNome: doPid && doPid.porNome || "", em: doPid && doPid.em || "",
+    legado: legadoCpf || legadoNome,
+    legadoConfirmado: confirmado,
+    legadoPendente: !!legadoNome && !confirmado,
+    cadastrosNaChave: cadastrosNaChaveDeNome(p),
+  };
+}
+const cadastrosComOCpf = p => {
+  const c = soDigitos(p && p.cpf);
+  return c ? (estado.base || []).filter(x => soDigitos(x.cpf) === c).length : 0;
+};
+
+function faixaAlerta(al) {
+  const partes = [];
+  if (al.texto) partes.push(`<div class="faixa-alerta" role="alert"><strong>Atenção</strong>` +
+    `${esc(al.texto)}` + (al.porNome ? ` <span class="sub">anotado por ${esc(al.porNome)}` +
+      (al.em ? " em " + esc(quandoFoi(al.em)) : "") + `</span>` : "") + `</div>`);
+  if (al.legadoPendente) partes.push(`<div class="faixa-alerta faixa-alerta-pend" role="alert">` +
+    `<strong>Alerta legado pendente de conferência</strong>` +
+    `Existe um alerta clínico antigo guardado na chave compartilhada ` +
+    (al.cadastrosNaChave > 1 ? `por ${al.cadastrosNaChave} cadastros com este mesmo nome` : `deste nome`) +
+    `. O conteúdo não é mostrado aqui porque não dá para dizer de quem é. ` +
+    `Confira com a responsável clínica e anote no campo de alerta desta pessoa.</div>`);
+  else if (al.legadoConfirmado && !al.texto) partes.push(
+    `<div class="faixa-alerta faixa-alerta-pend" role="alert">` +
+    `<strong>Alerta legado, ainda não transferido</strong>` +
+    `Há um alerta antigo na chave de CPF desta pessoa: ${esc(al.legado)}. ` +
+    `Ele não foi copiado sozinho. Confira e, se ainda valer, copie para o campo de alerta.</div>`);
+  return partes.join("");
+}
+
+function campoAlerta(p, al) {
+  if (!al.pid) return `<div class="campo" style="min-width:260px"><label>Alerta clínico</label>` +
+    `<p class="sub" style="margin:6px 0 0">Sem cadastro único, o alerta não é gravado: ` +
+    `ele iria para a chave de nome e apareceria na ficha do homônimo.</p></div>`;
+  return `<div class="campo" style="min-width:260px"><label for="fiAlerta">Alerta clínico</label>` +
+    `<input id="fiAlerta" placeholder="alergia, gestante, uso de anticoagulante" ` +
+    `value="${esc(al.texto).replace(/"/g, "&quot;")}">` +
+    (al.legadoConfirmado ? `<button type="button" class="btn-icone" id="fiAlertaCopia" ` +
+      `style="margin-top:6px">Copiar o alerta antigo para cá</button>` : "") + `</div>`;
+}
+
+/* monta o mapa de alertas preservando os dos outros cadastros da mesma chave */
+function novoMapaDeAlertas(p, f) {
+  const mapa = { ...((f && f.alertasPorPid) || {}) };
+  const pid = pidClinico(p);
+  if (!pid) return mapa;                /* sem id estável, não grava alerta */
+  const texto = ($("fiAlerta")?.value || "").trim().slice(0, 300);
+  if (!texto) delete mapa[pid];
+  else mapa[pid] = { texto, por: estado.email, porNome: estado.nome || estado.email,
+    em: new Date().toISOString() };
+  return mapa;
+}
+
+/* ===== TELEFONE =====
+   Para quem tem cadastro próprio, o telefone é o DO CADASTRO. O telefone
+   agregado vinha da junção das listas por chave de nome e podia ser o do
+   homônimo. Vazio é vazio, e a tela diz isso. */
+function telefoneDe(p) {
+  const pid = pidClinico(p);
+  if (pid) {
+    const c = (estado.base || []).find(x => x.id === pid) || {};
+    const t = String(c.telefone || "").trim();
+    return { numero: t, rotulo: t || "Sem telefone cadastrado", doCadastro: true };
+  }
+  const t = String((p && p.telefone) || "").trim();
+  return { numero: t, rotulo: t || "Sem telefone cadastrado", doCadastro: false };
+}
+
 function preencheFiltrosFi() {
   const e = $("fqEtapa"), r = $("fqResp");
   if (!e || e.dataset.pronto) { } else {
@@ -1732,7 +1842,7 @@ function renderFicha() {
       return `<tr><td style="white-space:normal;max-width:240px">` +
         `<div class="nome-prof">${esc(p.nome)}</div>` +
         `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(cpfBr(p.cpf))}` +
-        (p.telefone ? ` · ${esc(p.telefone)}` : "") +
+        ` · ${esc(telefoneDe(p).rotulo)}` +
         (Number.isFinite(p.idade) ? ` · ${p.idade} anos` : "") + `</div>` +
         /* homônimos aparecem como linhas separadas, uma por cadastro, para a
            recepção escolher a pessoa certa em vez de ver as duas como uma */
@@ -1760,10 +1870,11 @@ function renderFichaAberta() {
   const et = f?.etapa || "novo";
   const hist = [...(f?.interacoes || [])].sort((a, b) => String(b.em).localeCompare(String(a.em)));
   cx.hidden = false;
+  const al = alertaDe(p, f);
   cx.innerHTML =
-    (f?.alerta ? `<div class="faixa-alerta" role="alert"><strong>Atenção</strong>${esc(f.alerta)}</div>` : "") +
+    faixaAlerta(al) +
     `<div class="bloco-topo"><h3>${esc(p.nome)}</h3>` +
-    `<span class="sub">${esc(cpfBr(p.cpf) || "sem CPF")}${p.telefone ? " · " + esc(p.telefone) : ""}</span>` +
+    `<span class="sub">${esc(cpfBr(p.cpf) || "sem CPF")} · ${esc(telefoneDe(p).rotulo)}</span>` +
     `<button class="btn-icone" id="fiFechar" style="margin-left:auto">Fechar ficha</button></div>` +
     `<div class="bloco-corpo">` +
 
@@ -1802,9 +1913,7 @@ function renderFichaAberta() {
     `</select></div>` +
     `<div class="campo"><label for="fiResp">Responsável</label>` +
     `<input id="fiResp" list="listaEquipe" value="${esc(f?.responsavel || estado.nome || "")}"></div>` +
-    `<div class="campo" style="min-width:260px"><label for="fiAlerta">Alerta clínico</label>` +
-    `<input id="fiAlerta" placeholder="alergia, gestante, uso de anticoagulante" ` +
-    `value="${esc(f?.alerta || "").replace(/"/g, "&quot;")}"></div>` +
+    campoAlerta(p, al) +
     `<div class="campo"><label for="fiOrigem">Como chegou</label>` +
     `<input id="fiOrigem" list="listaOrigens" value="${esc(f?.origem || "")}" placeholder="Instagram, indicação, Vida Mais..."></div>` +
     `<div class="campo"><label for="fiPassoData">Próximo passo em</label>` +
@@ -1880,6 +1989,15 @@ function renderFichaAberta() {
       "Vai ficar para " + dataBr($("lembData").value) + ". Confira e clique em criar lembrete.";
   };
   if ($("lembSalvar")) $("lembSalvar").onclick = e => criaLembrete(p, e.target);
+  /* copiar o alerta antigo para esta pessoa é um CLIQUE, nunca automático */
+  if ($("fiAlertaCopia")) $("fiAlertaCopia").onclick = () => {
+    const al = alertaDe(p, fichaDe(p.chave));
+    if ($("fiAlerta") && al.legado) {
+      $("fiAlerta").value = al.legado;
+      $("fiAlerta").focus();
+      toast("Confira o texto e salve a ficha");
+    }
+  };
   if ($("odoMapa")) {
     $("odoMapa").onclick = aplicaOdo;
     $("odoSalvar").onclick = () => salvaOdo(p);
@@ -1897,7 +2015,9 @@ function renderFichaAberta() {
 }
 
 function baseFicha(p) {
-  return { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, telefone: p.telefone || "" };
+  /* o telefone guardado na ficha é o do cadastro desta pessoa, quando ela tem
+     cadastro próprio: o agregado podia ser o do homônimo */
+  return { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, telefone: telefoneDe(p).numero };
 }
 async function salvaFicha(p) {
   const f = fichaDe(p.chave);
@@ -1907,7 +2027,14 @@ async function salvaFicha(p) {
     origem: $("fiOrigem").value.trim(),
     passoData: $("fiPassoData").value || "",
     passoOque: $("fiPassoOque").value.trim(),
-    alerta: ($("fiAlerta")?.value || "").trim(),
+    /* ALERTA CLÍNICO POR PACIENTE.
+       O campo `alerta`, uma string só no documento da chave, era visto e
+       gravado por TODOS os homônimos sem CPF: a alergia de um aparecia na
+       ficha do outro. Ele continua no documento, intocado, como histórico.
+       O alerta que vale agora mora em `alertasPorPid`, endereçado pelo id
+       estável do cadastro. Sem id, não grava alerta nenhum. */
+    alerta: f?.alerta || "",
+    alertasPorPid: novoMapaDeAlertas(p, f),
     interacoes: f?.interacoes || [],
     criadoPor: f?.criadoPor || estado.email, criadoEm: f?.criadoEm || new Date().toISOString(),
     porNome: estado.nome, por: estado.email, em: new Date().toISOString() };
@@ -6074,7 +6201,9 @@ async function criaLembrete(p, botao) {
   try {
     await setDoc(doc(db, "tarefas", id), {
       id, tipo: "lembrete-contato", pid, paciente: p.nome,
-      telefone: p.telefone || "",
+      /* telefone do cadastro desta pessoa. Vazio fica vazio: a secretaria vê
+         "Sem telefone cadastrado" em vez do número de um homônimo. */
+      telefone: telefoneDe(p).numero,
       titulo: "Contatar " + p.nome,
       motivo: ($("lembMotivo")?.value || "").trim().slice(0, 300),
       quem: ($("lembQuem")?.value || "").trim(),
@@ -6124,7 +6253,7 @@ function renderLembretes() {
     `<div class="rolagem"><table><tbody>` + itens.map(x =>
       `<tr><td style="white-space:nowrap;width:1%"><span class="pill ${cor}">${esc(dataBr(x.prazo))}</span></td>` +
       `<td style="white-space:normal"><strong>${esc(x.paciente || x.titulo)}</strong>` +
-      (x.telefone ? ` · <span class="sub">${esc(x.telefone)}</span>` : "") +
+      ` · <span class="sub">${esc(x.telefone || "Sem telefone cadastrado")}</span>` +
       (x.motivo ? `<div class="pe" style="font-size:11.5px">${esc(x.motivo)}</div>` : "") +
       `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(x.quem) || "sem responsável"}</div></td>` +
       `<td style="white-space:nowrap"><button class="btn-icone" data-lembok="${esc(x.id)}">Contatado</button> ` +
@@ -7810,7 +7939,9 @@ const evolLegadoDe = p => legadoDe(estado.evol, p);
    que não tocam no texto original. */
 const soEvolucoes = lista => lista.filter(x => x.tipo !== "adendo");
 const adendosDe = (p, idEvol) => (estado.evolNova || [])
-  .filter(x => x.tipo === "adendo" && x.refEvolucao === idEvol)
+  /* o pid entra no filtro junto com a referência: um adendo só aparece na
+     ficha de quem ele é, mesmo que alguém grave uma referência cruzada */
+  .filter(x => x.tipo === "adendo" && x.refEvolucao === idEvol && x.pid === pidClinico(p))
   .sort((a, b) => String(a.criadoEm || "").localeCompare(String(b.criadoEm || "")));
 
 function blocoEvolucao(p) {

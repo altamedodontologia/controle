@@ -658,6 +658,10 @@ td.acoes a.btn-icone{text-decoration:none}
   border-radius:12px;background:color-mix(in srgb,var(--crit) 12%,var(--surface));
   border:1px solid color-mix(in srgb,var(--crit) 45%,var(--line));color:var(--crit);font-size:14px}
 .faixa-alerta strong{font-weight:700;letter-spacing:.02em}
+/* alerta antigo que ainda não foi conferido: avisa sem gritar como o alerta
+   que vale, e sem mostrar conteúdo de dono incerto */
+.faixa-alerta-pend{flex-wrap:wrap;background:color-mix(in srgb,var(--warn) 12%,var(--surface));
+  border-color:color-mix(in srgb,var(--warn) 45%,var(--line));color:var(--warn)}
 
 /* Procedimentos com antes e depois. */
 .procs{display:grid;gap:12px}
