@@ -669,8 +669,16 @@ td.acoes a.btn-icone{text-decoration:none}
 .faixa-alerta strong{font-weight:700;letter-spacing:.02em}
 /* alerta antigo que ainda não foi conferido: avisa sem gritar como o alerta
    que vale, e sem mostrar conteúdo de dono incerto */
+/* o texto usa o tom de atenção escurecido: medido no pixel, `var(--warn)` puro
+   sobre este fundo dá 4,47:1 no tema claro, logo abaixo do mínimo de 4,5:1
+   para texto normal. Escurecer só o texto resolve sem mexer na identidade. */
 .faixa-alerta-pend{flex-wrap:wrap;background:color-mix(in srgb,var(--warn) 12%,var(--surface));
-  border-color:color-mix(in srgb,var(--warn) 45%,var(--line));color:var(--warn)}
+  border-color:color-mix(in srgb,var(--warn) 45%,var(--line));
+  color:color-mix(in srgb,var(--warn) 82%,#000)}
+@media (prefers-color-scheme:dark){
+  /* no escuro o problema é o inverso: escurecer apagaria o texto */
+  .faixa-alerta-pend{color:var(--warn)}
+}
 /* aviso de dado ANTIGO a conferir. Fica em tom de atenção, não de alerta:
    vermelho tem de querer dizer "esta pessoa tem alergia", não "há histórico
    para alguém olhar". */

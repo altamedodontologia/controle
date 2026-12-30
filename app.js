@@ -1761,12 +1761,14 @@ function campoAlerta(p, al) {
 /* grava o alerta no documento próprio da pessoa. Devolve "" quando deu certo
    ou não havia o que fazer, e o motivo quando falhou, para a tela avisar em
    vez de dar a ficha por salva com o alerta perdido. */
-async function salvaAlerta(p) {
+async function salvaAlerta(p, digitado) {
   const pid = pidClinico(p);
   if (!pid) return "";                  /* sem id estável, não grava alerta */
-  const campo = $("fiAlerta");
-  if (!campo) return "";
-  const texto = String(campo.value || "").trim().slice(0, 300);
+  /* o texto vem de quem chamou, lido ANTES de qualquer gravação: salvar a
+     ficha dispara o onSnapshot, a ficha se redesenha e o campo volta vazio
+     antes daqui. Lendo o campo neste ponto, o alerta era perdido em silêncio. */
+  if (typeof digitado !== "string") return "";
+  const texto = digitado.trim().slice(0, 300);
   const atual = ((estado.alertas || {})[pid] || {}).texto || "";
   if (texto === atual) return "";       /* nada mudou, não grava à toa */
   try {
@@ -1905,9 +1907,36 @@ function renderFicha() {
     (lista.length > 300 ? `<tfoot><tr><td colspan="6" class="pe">Mostrando as 300 primeiras. Refine a busca.</td></tr></tfoot>` : "");
 }
 
+/* Campos de texto da ficha que a pessoa pode estar preenchendo. A ficha é
+   redesenhada inteira a cada atualização do banco, e qualquer atualização de
+   qualquer um dos onSnapshot derrubava o que estava escrito e ainda não tinha
+   sido salvo: a evolução que o dentista estava digitando, o alerta, o motivo
+   do lembrete, o texto do adendo. Agora o conteúdo é guardado antes de
+   redesenhar e devolvido depois, preso ao paciente aberto. */
+const CAMPOS_EM_EDICAO = ["fiAlerta", "evTexto", "fiTexto", "lembMotivo", "pcNome", "fiPassoOque"];
+/* de quem é a ficha que está DESENHADA agora. Não dá para usar `fiAtual`: ao
+   trocar de paciente, `fiAtual` já é o novo quando o redesenho começa, e o que
+   está escrito na tela ainda é do anterior. Usando `fiAtual` o texto do
+   homônimo passava para a ficha do outro, que é justamente o que não pode. */
+let fichaNaTela = "";
+function guardaDigitado() {
+  const g = { pid: fichaNaTela, valores: {} };
+  CAMPOS_EM_EDICAO.forEach(id => { const el = $(id); if (el && el.value) g.valores[id] = el.value; });
+  document.querySelectorAll('[id^="evAd-"]').forEach(el => { if (el.value) g.valores[el.id] = el.value; });
+  return g;
+}
+function devolveDigitado(g) {
+  if (!g || !g.pid || g.pid !== pidClinico(fiAtual)) return;   /* nunca para outra pessoa */
+  Object.entries(g.valores).forEach(([id, v]) => {
+    const el = $(id);
+    if (el && !el.value) el.value = v;               /* só se o campo voltou vazio */
+  });
+}
+
 function renderFichaAberta() {
   const cx = $("fiAberta");
-  if (!fiAtual) { cx.hidden = true; return; }
+  if (!fiAtual) { cx.hidden = true; fichaNaTela = ""; return; }
+  const digitado = guardaDigitado();
   const p = fiAtual, f = fichaDe(p.chave), ft = fatosDe(p);
   const et = f?.etapa || "novo";
   const hist = [...(f?.interacoes || [])].sort((a, b) => String(b.em).localeCompare(String(a.em)));
@@ -2063,6 +2092,10 @@ function renderFichaAberta() {
   $("fiFechar").onclick = () => { fiAtual = null; soltaRascunhoOdo(); renderFichaAberta(); };
   $("fiSalvar").onclick = () => salvaFicha(p);
   $("fiAddInt").onclick = () => addInteracao(p);
+  /* por último: registra de quem é a ficha agora na tela e devolve o que a
+     pessoa já tinha escrito e este redesenho acabou de apagar */
+  fichaNaTela = pidClinico(p);
+  devolveDigitado(digitado);
 }
 
 function baseFicha(p) {
@@ -2072,6 +2105,8 @@ function baseFicha(p) {
 }
 async function salvaFicha(p) {
   const f = fichaDe(p.chave);
+  /* lido ANTES de gravar: a gravação redesenha a ficha e esvazia o campo */
+  const alertaDigitado = $("fiAlerta") ? String($("fiAlerta").value || "") : null;
   const dados = { ...baseFicha(p), ...(f || {}),
     etapa: $("fiEtapa").value,
     responsavel: $("fiResp").value.trim(),
@@ -2096,7 +2131,7 @@ async function salvaFicha(p) {
       registra("Mudou etapa do funil", p.nome, (ROT_ETAPA[f.etapa] || f.etapa || "novo") + " para " + ROT_ETAPA[dados.etapa]);
     /* o alerta é outro documento: se ele falhar, a pessoa precisa saber, senão
        sai daqui achando que a alergia ficou registrada */
-    const erroAlerta = await salvaAlerta(p);
+    const erroAlerta = await salvaAlerta(p, alertaDigitado);
     toast(erroAlerta ? "Ficha salva, mas " + erroAlerta : "Ficha salva");
   } catch (e) { toast("Não consegui salvar a ficha"); }
 }
