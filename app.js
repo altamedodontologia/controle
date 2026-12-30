@@ -1607,7 +1607,7 @@ function avisoLegado(tipo, l) {
         `Nada foi atribuído automaticamente.`) +
     ` Encaminhe para conferência da responsável clínica.</p>`);
   if (!partes.length) return "";
-  return `<div class="aviso-login" style="margin:0 0 10px">` + partes.join("") + `</div>`;
+  return `<div class="aviso-legado">` + partes.join("") + `</div>`;
 }
 
 function blocoSemIdentidade(titulo, p) {
@@ -1719,10 +1719,10 @@ function faixaAlerta(al) {
 }
 
 function campoAlerta(p, al) {
-  if (!al.pid) return `<div class="campo" style="min-width:260px"><label>Alerta clínico</label>` +
+  if (!al.pid) return `<div class="campo" style="min-width:min(260px,100%)"><label>Alerta clínico</label>` +
     `<p class="sub" style="margin:6px 0 0">Sem cadastro único, o alerta não é gravado: ` +
     `ele iria para a chave de nome e apareceria na ficha do homônimo.</p></div>`;
-  return `<div class="campo" style="min-width:260px"><label for="fiAlerta">Alerta clínico</label>` +
+  return `<div class="campo" style="min-width:min(260px,100%)"><label for="fiAlerta">Alerta clínico</label>` +
     `<input id="fiAlerta" placeholder="alergia, gestante, uso de anticoagulante" ` +
     `value="${esc(al.texto).replace(/"/g, "&quot;")}">` +
     (al.legadoConfirmado ? `<button type="button" class="btn-icone" id="fiAlertaCopia" ` +
@@ -1918,7 +1918,7 @@ function renderFichaAberta() {
     `<input id="fiOrigem" list="listaOrigens" value="${esc(f?.origem || "")}" placeholder="Instagram, indicação, Vida Mais..."></div>` +
     `<div class="campo"><label for="fiPassoData">Próximo passo em</label>` +
     `<input type="date" id="fiPassoData" value="${esc(f?.passoData || "")}"></div>` +
-    `<div class="campo" style="min-width:220px"><label for="fiPassoOque">Qual é o próximo passo</label>` +
+    `<div class="campo" style="min-width:min(220px,100%)"><label for="fiPassoOque">Qual é o próximo passo</label>` +
     `<input id="fiPassoOque" value="${esc(f?.passoOque || "")}" placeholder="ligar, mandar orçamento..."></div>` +
     `<div class="campo" style="align-self:end"><button class="btn" id="fiSalvar">Salvar</button></div>` +
     `</div>` +
@@ -1927,7 +1927,7 @@ function renderFichaAberta() {
     `<div class="linha-form" style="margin-top:4px">` +
     `<div class="campo"><label for="fiCanal">Registrar contato por</label><select id="fiCanal">` +
     CANAIS.map(c => `<option>${c}</option>`).join("") + `</select></div>` +
-    `<div class="campo" style="min-width:300px"><label for="fiTexto">O que aconteceu</label>` +
+    `<div class="campo" style="min-width:min(300px,100%)"><label for="fiTexto">O que aconteceu</label>` +
     `<input id="fiTexto" placeholder="atendeu, pediu para ligar na segunda..."></div>` +
     `<div class="campo" style="align-self:end"><button class="btn" id="fiAddInt">Registrar contato</button></div>` +
     `</div>` +
@@ -1972,6 +1972,10 @@ function renderFichaAberta() {
     const id = b.getAttribute("data-evadendo");
     gravaAdendo(p, id, ($("evAd-" + id)?.value || "").trim(), $("evAdCro-" + id)?.value || "", b);
   });
+  /* abre e fecha o formulário de adendo por pedido */
+  /* abrir e fechar o adendo é tratado no ouvinte delegado de `ligaExtras`,
+     como o resto do sistema. Medido: um `onclick` posto aqui não chegava a
+     rodar no clique de verdade, porque a ficha se redesenha e troca o botão. */
   /* lembrete de contato: o atalho só PREENCHE a data, para ela aparecer na
      tela antes de salvar. Quem grava é o botão de criar. */
   cx.querySelectorAll("[data-lembprazo]").forEach(b => b.onclick = () => {
@@ -6180,7 +6184,9 @@ function blocoLembrete(p) {
     `<input type="date" id="lembData" value=""></div>` +
     `<div class="campo"><label for="lembQuem">Responsável</label>` +
     `<input id="lembQuem" list="listaEquipe" value="${esc(estado.nome || "")}"></div>` +
-    `<div class="campo" style="min-width:240px"><label for="lembMotivo">Motivo, opcional</label>` +
+    /* min() em vez de min-width fixo: dentro da coluna estreita da ficha, um
+       campo de 240px fixos empurrava a linha para fora da tela no tablet */
+    `<div class="campo" style="min-width:min(240px,100%)"><label for="lembMotivo">Motivo, opcional</label>` +
     `<input id="lembMotivo" placeholder="retorno de canal, avaliar prótese..."></div>` +
     `<div class="campo campo-botao"><button class="btn" id="lembSalvar">Criar lembrete</button></div>` +
     `</div>` +
@@ -7496,6 +7502,22 @@ function ligaExtras() {
   document.body.addEventListener("click", async ev => {
     const b = ev.target.closest("button");
     if (!b) return;
+    /* adendo: abre e fecha pelo estado guardado, e redesenha a ficha. Assim o
+       formulário continua aberto quando o banco manda uma atualização. */
+    const abread = b.getAttribute("data-evabread");
+    if (abread) {
+      ADENDO_ABERTO.id = ADENDO_ABERTO.id === abread ? "" : abread;
+      renderFichaAberta();
+      if (ADENDO_ABERTO.id) $("evAd-" + ADENDO_ABERTO.id)?.focus();
+      return;
+    }
+    const adfecha = b.getAttribute("data-evadfecha");
+    if (adfecha) {
+      if (ADENDO_ABERTO.id === adfecha) ADENDO_ABERTO.id = "";
+      renderFichaAberta();
+      document.querySelector(`[data-evabread="${adfecha}"]`)?.focus();
+      return;
+    }
     const lok = b.getAttribute("data-lembok");
     if (lok) { await mexeLembrete(lok, "feito"); return; }
     const lad = b.getAttribute("data-lembadia");
@@ -7937,6 +7959,11 @@ const evolLegadoDe = p => legadoDe(estado.evol, p);
 /* um registro por documento, e por isso o banco consegue recusar a alteração
    de uma evolução já finalizada. `tipo: "adendo"` são correções posteriores,
    que não tocam no texto original. */
+/* qual formulário de adendo está aberto. Fica fora do HTML porque a ficha se
+   redesenha a cada chegada do banco: guardar só no atributo `hidden` fazia o
+   formulário fechar sozinho no meio da digitação. */
+const ADENDO_ABERTO = { id: "" };
+
 const soEvolucoes = lista => lista.filter(x => x.tipo !== "adendo");
 const adendosDe = (p, idEvol) => (estado.evolNova || [])
   /* o pid entra no filtro junto com a referência: um adendo só aparece na
@@ -8003,13 +8030,20 @@ function linhaEvolucao(x, p, rascunho) {
           (a.cro ? `<span class="sub">CRO ${esc(a.cro)}</span>` : "") + `</div>` +
           `<p>${esc(a.texto || "").replace(/\n/g, "<br>")}</p></li>`).join("") + `</ul>`
       : "") +
+    /* o formulário de adendo fica FECHADO. Abrir um em cada evolução enchia a
+       ficha de campos que quase nunca são usados. */
     (rascunho ? "" :
-      `<div class="linha-form" style="margin-top:6px">` +
-      `<div class="campo" style="flex:1 1 100%"><label for="evAd-${esc(x.id)}">Acrescentar adendo</label>` +
+      `<p style="margin:6px 0 0"><button type="button" class="btn-icone" ` +
+      `data-evabread="${esc(x.id)}" aria-expanded="${ADENDO_ABERTO.id === x.id ? "true" : "false"}" ` +
+      `aria-controls="evAdBox-${esc(x.id)}">` +
+      `Acrescentar adendo</button></p>` +
+      `<div class="linha-form" id="evAdBox-${esc(x.id)}"${ADENDO_ABERTO.id === x.id ? "" : " hidden"} style="margin-top:6px">` +
+      `<div class="campo" style="flex:1 1 100%"><label for="evAd-${esc(x.id)}">Adendo</label>` +
       `<textarea id="evAd-${esc(x.id)}" rows="2" placeholder="correção ou complemento; o texto original não muda"></textarea></div>` +
       `<div class="campo"><label for="evAdCro-${esc(x.id)}">CRO</label>` +
-      `<input id="evAdCro-${esc(x.id)}" placeholder="só números"></div>` +
-      `<div class="campo campo-botao"><button class="btn-icone" data-evadendo="${esc(x.id)}">Guardar adendo</button></div>` +
+      `<input id="evAdCro-${esc(x.id)}" placeholder="só números" inputmode="numeric"></div>` +
+      `<div class="campo campo-botao"><button class="btn" data-evadendo="${esc(x.id)}">Guardar adendo</button></div>` +
+      `<div class="campo campo-botao"><button type="button" class="btn-icone" data-evadfecha="${esc(x.id)}">Cancelar</button></div>` +
       `</div>`) +
     `</li>`;
 }
@@ -8104,6 +8138,7 @@ async function gravaAdendo(p, idEvol, texto, cro, botao) {
       criadoEm: agora.toISOString(),
     });
     await registra("Adendo de evolução registrado", p.nome, "");
+    if (ADENDO_ABERTO.id === idEvol) ADENDO_ABERTO.id = "";   /* guardou, fecha */
     toast("Adendo guardado");
   } catch (err) {
     toast("Não consegui guardar o adendo: " + err.message);

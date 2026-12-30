@@ -193,8 +193,17 @@ td.n,th.n{text-align:right}
 .linha-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
 .campo{display:flex;flex-direction:column;gap:5px;min-width:0}
 .campo label{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
-.campo input,.campo select{background:var(--surface-2);border:1px solid var(--line);border-radius:9px;
+.campo input,.campo select,.campo textarea{background:var(--surface-2);border:1px solid var(--line);border-radius:9px;
   padding:8px 10px;width:100%}
+/* textarea estava de fora do width:100% e usava a largura padrão de colunas:
+   no celular, campos como o próximo passo e a evolução saíam da tela */
+.campo textarea{max-width:100%;box-sizing:border-box;resize:vertical}
+textarea{max-width:100%;box-sizing:border-box}
+
+/* FOCO VISÍVEL no teclado. Os campos já mudavam a borda ao focar, mas os
+   botões não mostravam nada: quem navega por Tab ficava sem saber onde está. */
+button:focus-visible,.btn:focus-visible,.btn-icone:focus-visible,
+a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--azul);outline-offset:2px;border-radius:9px}
 .campo input:focus,.campo select:focus{border-color:var(--azul)}
 
 /* olho de mostrar e ocultar a senha no login */
@@ -662,6 +671,17 @@ td.acoes a.btn-icone{text-decoration:none}
    que vale, e sem mostrar conteúdo de dono incerto */
 .faixa-alerta-pend{flex-wrap:wrap;background:color-mix(in srgb,var(--warn) 12%,var(--surface));
   border-color:color-mix(in srgb,var(--warn) 45%,var(--line));color:var(--warn)}
+/* aviso de dado ANTIGO a conferir. Fica em tom de atenção, não de alerta:
+   vermelho tem de querer dizer "esta pessoa tem alergia", não "há histórico
+   para alguém olhar". */
+.aviso-legado{margin:0 0 10px;padding:10px 13px;border-radius:12px;font-size:13.5px;line-height:1.45;
+  background:color-mix(in srgb,var(--warn) 10%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--warn) 38%,var(--line));color:var(--texto)}
+.aviso-legado p{margin:0}
+.aviso-legado p+p{margin-top:6px}
+.aviso-legado strong{color:var(--warn)}
+.aviso-legado code{font-size:12px;padding:1px 5px;border-radius:5px;
+  background:color-mix(in srgb,var(--warn) 16%,transparent)}
 
 /* Procedimentos com antes e depois. */
 .procs{display:grid;gap:12px}
