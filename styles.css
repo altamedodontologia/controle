@@ -1192,3 +1192,16 @@ td.acoes a.btn-icone{text-decoration:none}
 .reg-legado:first-of-type{border-top:0;padding-top:0}
 .linha-escolha{margin-top:8px}
 .linha-escolha select{max-width:100%}
+
+/* ===== função de acesso: comparação antes de gravar =====
+   O aviso-login é vermelho, de erro. Esta nota é informativa: mostra
+   lado a lado o que a pessoa tem hoje e o que a função sugere, para a
+   escolha ser consciente e não um clique no escuro. */
+.nota-funcao{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;
+  padding:10px 12px;font-size:13px;margin:0 0 14px;line-height:1.5}
+.nota-funcao strong{font-weight:600}
+.nota-funcao .muda{color:var(--crit)}
+.nota-funcao ul{margin:6px 0 0;padding-inline-start:18px}
+.nota-funcao li{margin:2px 0}
+.cel-funcao{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.cel-funcao .conta-perm{color:var(--muted);font-size:12px;white-space:nowrap}

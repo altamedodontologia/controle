@@ -982,6 +982,83 @@ document.addEventListener("change", async e => {
   catch (err) { toast("Não consegui atualizar"); }
 });
 
+/* ===== FUNÇÃO DE ACESSO =====
+   O cadastro da equipe sabia o que cada pessoa pode apagar, nao o que ela
+   faz. Sem "dentista" como funcao, dar um poder pequeno a alguem virou
+   marcar gestao, que da todos os outros junto.
+   A regra aqui: a funcao sugere, quem concede confirma, o banco le a
+   permissao. Nada le a funcao para decidir acesso, nem aqui nem nas regras,
+   entao trocar um rotulo nunca muda sozinho o que alguem alcanca.
+   Nesta rodada a funcao, o profissional ligado e as unidades sao gravados e
+   mostrados, e as tres permissoes de prontuario sao gravadas sem efeito: so
+   passam a valer quando as regras novas estiverem publicadas. Por isso admin,
+   gerencia e financeiro ficam de fora deste editor: esses tres a regra ja le
+   hoje, e mexer neles aqui mudaria acesso de verdade, o que esta rodada nao
+   faz. Eles continuam nos seletores da tabela, com a conta dona. */
+const FUNCOES = [
+  ["", "— sem função definida —"],
+  ["dentista", "Dentista"],
+  ["dentista_gestao", "Dentista administrador"],
+  ["auxiliar", "Auxiliar"],
+  ["radiologia", "Radiologia"],
+  ["recepcao", "Recepção"],
+  ["financeiro", "Financeiro"],
+  ["marketing", "Marketing"],
+  ["gestao", "Gestão"],
+];
+const ROTULO_FUNCAO = Object.fromEntries(FUNCOES);
+/* Decisao da clinica, 31/12/2026: escreve no prontuario a administracao, a
+   gestao e os dentistas. Auxiliar, radiologia, recepcao e financeiro so
+   consultam. Radiologia anexa imagem e laudo sem escrever evolucao, e quem
+   escreve evolucao anexa junto. Conferir historico antigo fica com dentistas e
+   gestao. */
+const SUGERE_FUNCAO = {
+  dentista: { clinicoEscrever: true, clinicoAnexa: true, decideLegado: true },
+  dentista_gestao: { clinicoEscrever: true, clinicoAnexa: true, decideLegado: true },
+  auxiliar: { clinicoEscrever: false, clinicoAnexa: false, decideLegado: false },
+  radiologia: { clinicoEscrever: false, clinicoAnexa: true, decideLegado: false },
+  recepcao: { clinicoEscrever: false, clinicoAnexa: false, decideLegado: false },
+  financeiro: { clinicoEscrever: false, clinicoAnexa: false, decideLegado: false },
+  marketing: { clinicoEscrever: false, clinicoAnexa: false, decideLegado: false },
+  gestao: { clinicoEscrever: true, clinicoAnexa: true, decideLegado: true },
+};
+const ROTULO_PERM = {
+  clinicoEscrever: "escrever no prontuário",
+  clinicoAnexa: "anexar imagem e laudo",
+  decideLegado: "conferir histórico antigo",
+};
+const UNI_EQUIPE = [
+  ["", "— não definida —", []],
+  ["sjb", "São Joaquim da Barra", ["São Joaquim da Barra"]],
+  ["guara", "Guará", ["Guará"]],
+  ["ambas", "As duas", ["São Joaquim da Barra", "Guará"]],
+];
+const chaveUnidades = u => {
+  const l = Array.isArray(u) ? u.filter(Boolean) : [];
+  if (l.length >= 2) return "ambas";
+  if (l.length === 1) return String(l[0]).startsWith("Gua") ? "guara" : "sjb";
+  return "";
+};
+const unidadesDaChave = k => (UNI_EQUIPE.find(u => u[0] === k) || UNI_EQUIPE[0])[2];
+const rotuloUnidades = u => {
+  const k = chaveUnidades(u);
+  return k ? (UNI_EQUIPE.find(x => x[0] === k) || [])[1] : "";
+};
+/* Sete permissoes, como no desenho: ler, escrever e anexar prontuario,
+   conferir historico antigo, financeiro, alterar usuarios e sistema. A conta
+   so e contada enquanto nao estiver desativada, porque desativado corta tudo.
+   Antes de a funcao estar preenchida nao da para dizer quantas a pessoa tem:
+   o sistema de hoje nao guarda as tres de prontuario, e dizer "nao tem" seria
+   descrever errado o que acontece hoje, em que qualquer um escreve. Por isso
+   a coluna so mostra o numero depois que a funcao foi definida. */
+const PERMS_CONTADAS = ["clinicoEscrever", "clinicoAnexa", "decideLegado",
+  "financeiro", "gerencia", "admin"];
+function contaPermissoes(a) {
+  if (!a || a.desativado === true) return 0;
+  return 1 + PERMS_CONTADAS.reduce((n, k) => n + (a[k] === true ? 1 : 0), 0);
+}
+const profPorId = id => estado.profs.find(p => p.id === id) || null;
+
 /* ===================== equipe e acesso ===================== */
 function renderAcesso() {
   const t = $("tabAcesso");
@@ -990,11 +1067,31 @@ function renderAcesso() {
       `Libere acima o e-mail de cada pessoa da equipe.</div></td></tr></tbody>`;
     $("acSub").textContent = ""; return;
   }
-  t.innerHTML = `<thead><tr><th>E-mail</th><th>Nome</th><th>Nível</th><th>Altera usuários</th>` +
-    `<th>Financeiro</th><th></th></tr></thead><tbody>` +
-    estado.acesso.map(a => `<tr><td class="nome-prof">${esc(a.id)}` +
+  t.innerHTML = `<thead><tr><th class="col-nome">E-mail</th><th>Nome</th><th>Função</th><th>Nível</th>` +
+    `<th>Altera usuários</th><th>Financeiro</th><th></th></tr></thead><tbody>` +
+    estado.acesso.map(a => `<tr><td class="nome-prof col-nome">${esc(a.id)}` +
     (a.desativado === true ? ` <span class="pill crit">desativado</span>` : "") +
     `</td><td>${esc(a.nome || "—")}</td>` +
+      /* o controle da funcao fica na coluna da funcao, e nao junto de Desativar
+         e Remover: naquela ponta, com a coluna do nome fixa no celular, um
+         terceiro botao empurrava o primeiro para debaixo do nome e ele ficava
+         fora do alcance do dedo mesmo rolando a tabela ate o fim */
+      `<td><div class="cel-funcao">` +
+      (estado.dono
+        ? `<button class="btn-icone" data-afun="${esc(a.id)}">` +
+          (a.funcao && ROTULO_FUNCAO[a.funcao] ? esc(ROTULO_FUNCAO[a.funcao]) : "Definir função") +
+          `</button>`
+        : (a.funcao && ROTULO_FUNCAO[a.funcao]
+            ? `<span class="pill azul">${esc(ROTULO_FUNCAO[a.funcao])}</span>`
+            : `<span class="pill neutro">a definir</span>`)) +
+      (a.funcao && ROTULO_FUNCAO[a.funcao]
+        ? `<span class="conta-perm">${contaPermissoes(a)} de 7 permissões</span>` +
+          (profPorId(a.profissionalId)
+            ? `<span class="conta-perm">${esc(profPorId(a.profissionalId).nome)}</span>` : "") +
+          (rotuloUnidades(a.unidades)
+            ? `<span class="conta-perm">${esc(rotuloUnidades(a.unidades))}</span>` : "")
+        : "") +
+      `</div></td>` +
       `<td>${a.admin === true ? '<span class="pill azul">gestão</span>' : '<span class="pill neutro">lança dados</span>'}</td>` +
       `<td>${estado.dono
           ? `<select data-ager="${esc(a.id)}" aria-label="Pode alterar usuários">` +
@@ -1014,6 +1111,135 @@ function renderAcesso() {
       .join("") + `</tbody>`;
   $("acSub").textContent = estado.acesso.length + " além da gestão";
 }
+/* ===== editor da funcao =====
+   Um painel por pessoa, como na tela que a clinica ja conhece, em vez de mais
+   tres colunas numa tabela que ja rolava de lado. Antes de gravar, mostra lado
+   a lado o que a pessoa tem hoje e o que a funcao sugere: a escolha precisa
+   ser consciente, nao um clique no escuro. */
+let acEditando = "";
+const achaAcesso = id => estado.acesso.find(x => x.id === id) || null;
+
+function enchePermSelects(reg) {
+  const sf = $("acEdFuncao");
+  if (sf) {
+    sf.innerHTML = "";
+    FUNCOES.forEach(([v, r]) => sf.add(new Option(r, v)));
+    sf.value = ROTULO_FUNCAO[reg.funcao] ? reg.funcao : "";
+  }
+  const sp = $("acEdProf");
+  if (sp) {
+    sp.innerHTML = "";
+    sp.add(new Option("— nenhum —", ""));
+    estado.profs.forEach(p => sp.add(new Option(p.nome, p.id)));
+    sp.value = profPorId(reg.profissionalId) ? reg.profissionalId : "";
+  }
+  const su = $("acEdUni");
+  if (su) {
+    su.innerHTML = "";
+    UNI_EQUIPE.forEach(([v, r]) => su.add(new Option(r, v)));
+    su.value = chaveUnidades(reg.unidades);
+  }
+}
+
+function mostraSugestaoFuncao() {
+  const cx = $("acEdSugestao"), reg = achaAcesso(acEditando);
+  if (!cx || !reg) return;
+  const f = $("acEdFuncao") ? $("acEdFuncao").value : "";
+  if (!f) {
+    cx.hidden = false;
+    cx.className = "nota-funcao";
+    cx.innerHTML = "Sem função definida as permissões do prontuário ficam como " +
+      "estão. Escolha uma função para ver o que ela sugere.";
+    return;
+  }
+  const s = SUGERE_FUNCAO[f] || {};
+  const linhas = Object.keys(ROTULO_PERM).map(k => {
+    const tem = reg[k] === true, vai = s[k] === true;
+    const guardado = reg[k] === true || reg[k] === false;
+    const hoje = guardado ? (tem ? "tem" : "não tem") : "ainda não registrado";
+    return `<li>${esc(ROTULO_PERM[k])}: <strong>${vai ? "sim" : "não"}</strong>` +
+      ` <span class="${guardado && tem !== vai ? "muda" : ""}">(hoje: ${hoje})</span></li>`;
+  }).join("");
+  const prof = $("acEdProf") ? $("acEdProf").value : "";
+  const pedeProf = f === "dentista" || f === "dentista_gestao" || f === "radiologia";
+  cx.hidden = false;
+  cx.className = "nota-funcao";
+  cx.innerHTML = `<strong>${esc(ROTULO_FUNCAO[f])}</strong> deixa as permissões ` +
+    `do prontuário assim:<ul>${linhas}</ul>` +
+    (pedeProf && !prof
+      ? `<p class="muda" style="margin:8px 0 0">Esta função atende pacientes. ` +
+        `Sem um profissional ligado, a evolução clínica continua pedindo o CRO digitado.</p>`
+      : "") +
+    `<p style="margin:8px 0 0">Nível de acesso, alteração de usuários e financeiro ` +
+    `não mudam aqui. As três acima ficam gravadas e passam a valer quando as ` +
+    `regras novas forem publicadas.</p>`;
+}
+
+function abreEditorFuncao(id) {
+  if (!estado.dono) { toast("Só a conta dona define a função"); return; }
+  const reg = achaAcesso(id);
+  if (!reg) { toast("Cadastro não encontrado"); return; }
+  acEditando = id;
+  if ($("acEdQuem")) $("acEdQuem").textContent = reg.nome || reg.id;
+  enchePermSelects(reg);
+  if ($("acEditor")) {
+    $("acEditor").hidden = false;
+    $("acEditor").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  mostraSugestaoFuncao();
+}
+
+function fechaEditorFuncao() {
+  acEditando = "";
+  if ($("acEditor")) $("acEditor").hidden = true;
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-afun]");
+  if (b) abreEditorFuncao(b.getAttribute("data-afun"));
+});
+document.addEventListener("change", e => {
+  if (acEditando && (e.target === $("acEdFuncao") || e.target === $("acEdProf")))
+    mostraSugestaoFuncao();
+});
+if ($("acEdCancelar")) $("acEdCancelar").onclick = () => fechaEditorFuncao();
+if ($("acEdSalvar")) $("acEdSalvar").onclick = async () => {
+  if (!estado.dono) { toast("Só a conta dona define a função"); return; }
+  const id = acEditando, reg = achaAcesso(id);
+  if (!id || !reg) { toast("Cadastro não encontrado"); return; }
+  const trava = travaDe("funcao", id);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  if ($("acEdSalvar")) $("acEdSalvar").disabled = true;
+  try {
+    const f = $("acEdFuncao").value;
+    const s = SUGERE_FUNCAO[f] || {};
+    const prof = $("acEdProf").value;
+    const dados = {
+      funcao: f,
+      profissionalId: prof,
+      unidades: unidadesDaChave($("acEdUni").value),
+    };
+    /* Sem funcao nao se inventa permissao: o que ja estava gravado fica como
+       estava, para limpar o rotulo nunca ser o mesmo que tirar acesso. */
+    if (f) Object.keys(ROTULO_PERM).forEach(k => { dados[k] = s[k] === true; });
+    await updateDoc(doc(db, "equipe", id), dados);
+    await registra("Definiu função", id,
+      (f ? ROTULO_FUNCAO[f] : "sem função") +
+      (prof && profPorId(prof) ? ", ligada a " + profPorId(prof).nome : "") +
+      (rotuloUnidades(dados.unidades) ? ", " + rotuloUnidades(dados.unidades) : ""));
+    toast(f ? "Função definida: " + ROTULO_FUNCAO[f] : "Função removida");
+    fechaEditorFuncao();
+  } catch (err) {
+    toast(String(err.code || "").includes("permission")
+      ? "O banco recusou. Só a conta dona define a função."
+      : "Não consegui salvar: " + err.message);
+  } finally {
+    SALVANDO.delete(trava);
+    if ($("acEdSalvar")) $("acEdSalvar").disabled = false;
+  }
+};
+
 $("aAdd").onclick = async () => {
   if (!podeEquipe()) { toast("Só as contas autorizadas alteram os usuários"); return; }
   const email = $("aEmail").value.trim().toLowerCase();
@@ -1077,28 +1303,86 @@ function renderEquipe() {
       `Inclua os profissionais acima.</div></td></tr></tbody>`;
     $("eqSub").textContent = ""; return;
   }
-  t.innerHTML = `<thead><tr><th>Profissional</th><th>Unidade</th><th class="n">Agend. no ano</th><th></th></tr></thead><tbody>` +
+  t.innerHTML = `<thead><tr><th class="col-nome">Profissional</th><th>CRO</th>` +
+    `<th>Especialidade</th><th>Unidade</th><th class="n">Agend. no ano</th><th></th></tr></thead><tbody>` +
     estado.profs.map(p => {
       let a = 0;
       for (let m = 1; m <= 12; m++) {
         const d = estado.agenda[chave(estado.ano, m, p.id)]?.dias || {};
         Object.values(d).forEach(v => { a += +v.a || 0; });
       }
-      return `<tr><td class="nome-prof">${esc(p.nome)}</td><td>${esc(p.unidade || "—")}</td>` +
+      return `<tr><td class="nome-prof col-nome">${esc(p.nome)}</td>` +
+        `<td>${p.cro ? esc(p.cro) : '<span class="pill neutro">a preencher</span>'}</td>` +
+        `<td>${esc(p.especialidade || "—")}</td><td>${esc(p.unidade || "—")}</td>` +
         `<td class="n">${a || "—"}</td>` +
-        `<td><button class="btn-icone" data-delp="${esc(p.id)}">Remover</button></td></tr>`;
+        `<td class="acoes"><button class="btn-icone" data-editp="${esc(p.id)}">Editar</button> ` +
+        `<button class="btn-icone" data-delp="${esc(p.id)}">Remover</button></td></tr>`;
     }).join("") + `</tbody>`;
   $("eqSub").textContent = estado.profs.length + " na grade";
 }
+/* ===== cadastro do profissional =====
+   Acrescentar CRO e especialidade num formulario que so incluia deixaria os
+   profissionais que ja existem sem jeito de ganhar um CRO, entao o mesmo
+   formulario passou a editar. Em edicao a gravacao e com merge: trocar o CRO
+   nao pode apagar a ordem da grade nem a unidade que nao foi tocada. */
+let profEditando = "";
+function limpaFormProf() {
+  profEditando = "";
+  ["pNome", "pCro", "pEspec"].forEach(k => { if ($(k)) $(k).value = ""; });
+  if ($("pFormTit")) $("pFormTit").textContent = "Incluir profissional na grade";
+  if ($("pAdd")) $("pAdd").textContent = "Incluir";
+  if ($("pCampoCancelar")) $("pCampoCancelar").hidden = true;
+  if ($("pNome")) $("pNome").disabled = false;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-editp]");
+  if (!b) return;
+  const p = profPorId(b.getAttribute("data-editp"));
+  if (!p) { toast("Profissional não encontrado"); return; }
+  profEditando = p.id;
+  if ($("pNome")) { $("pNome").value = p.nome || ""; $("pNome").disabled = true; }
+  if ($("pCro")) $("pCro").value = p.cro || "";
+  if ($("pEspec")) $("pEspec").value = p.especialidade || "";
+  if ($("pUnidade")) $("pUnidade").value = p.unidade || "São Joaquim da Barra";
+  if ($("pFormTit")) $("pFormTit").textContent = "Editar profissional";
+  if ($("pAdd")) $("pAdd").textContent = "Salvar";
+  if ($("pCampoCancelar")) $("pCampoCancelar").hidden = false;
+  if ($("pCro")) { $("pCro").focus(); $("pCro").scrollIntoView({ behavior: "smooth", block: "center" }); }
+});
+if ($("pCancelar")) $("pCancelar").onclick = () => limpaFormProf();
 $("pAdd").onclick = async () => {
   const nome = $("pNome").value.trim();
   if (!nome) { toast("Digite o nome"); $("pNome").focus(); return; }
-  const id = slug(nome);
+  if (profEditando && !profPorId(profEditando)) {
+    limpaFormProf();
+    toast("Esse profissional saiu da grade. O formulário voltou para inclusão.");
+    return;
+  }
+  const editando = profEditando && profPorId(profEditando);
+  const id = editando ? profEditando : slug(nome);
+  const campos = {
+    cro: $("pCro") ? $("pCro").value.trim() : "",
+    especialidade: $("pEspec") ? $("pEspec").value.trim() : "",
+    unidade: $("pUnidade").value,
+  };
   try {
-    await setDoc(doc(db, "profissionais", id),
-      { id, nome: nome.toUpperCase(), unidade: $("pUnidade").value, ordem: estado.profs.length + 1 });
-    $("pNome").value = ""; toast("Incluída na grade");
-  } catch (e) { toast("Não consegui incluir"); }
+    if (editando) {
+      await setDoc(doc(db, "profissionais", id), campos, { merge: true });
+      registra("Editou profissional", id,
+        (campos.cro ? "CRO " + campos.cro : "sem CRO") +
+        (campos.especialidade ? ", " + campos.especialidade : ""));
+      toast("Cadastro atualizado");
+    } else {
+      await setDoc(doc(db, "profissionais", id),
+        { id, nome: nome.toUpperCase(), ordem: estado.profs.length + 1, ...campos });
+      toast("Incluída na grade");
+    }
+    limpaFormProf();
+  } catch (e) {
+    toast(String(e.code || "").includes("permission")
+      ? "O banco recusou: seu acesso não altera a grade"
+      : (editando ? "Não consegui salvar" : "Não consegui incluir"));
+  }
 };
 document.addEventListener("click", async e => {
   const b = e.target.closest?.("[data-delp]");
@@ -1203,7 +1487,16 @@ function iniciar() {
      é da equipe não é o mesmo que poder alterar, e as regras do Firestore
      já separam as duas coisas. */
   onSnapshot(collection(db, "equipe"), snap => {
-    estado.acesso = snap.docs.map(d => d.data());
+    /* o id do documento E o e-mail, por construcao, mas a lista lia so o campo
+       id de dentro do documento. Cadastro criado fora do formulario do sistema,
+       pela importacao ou a mao no Console, nao tem esse campo: a linha aparecia
+       com o e-mail em branco e com Remover, Desativar e os seletores de
+       gerencia e financeiro todos apontando para lugar nenhum, entao a conta
+       existia, dava acesso e nao dava para administrar. */
+    estado.acesso = snap.docs.map(d => {
+      const x = d.data() || {};
+      return { ...x, id: String(x.id || d.id || "") };
+    });
     if (!$("v-equipe").hidden) renderEquipe();
     if (!$("v-painel").hidden) renderDiaDeHoje();
   }, () => {});
