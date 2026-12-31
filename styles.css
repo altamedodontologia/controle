@@ -1170,3 +1170,25 @@ td.acoes a.btn-icone{text-decoration:none}
    enquanto a pessoa tenta marcar uma face. `contain` encerra o gesto na
    própria caixa. A rolagem vertical da página segue normal. */
 .rolagem,.odo-mapa{overscroll-behavior-x:contain}
+
+/* ===== HISTÓRICO LEGADO =====
+   Um cartão por registro antigo, igual na ficha e na tela de conferência,
+   para que a mesma coisa não mude de cara ao trocar de tela. */
+.cartao-legado{margin:0 0 12px;padding:12px 14px;border-radius:var(--r);
+  border:1px solid var(--line);background:var(--surface-2)}
+.cartao-legado:last-child{margin-bottom:0}
+.cartao-legado code{font-size:12px;padding:1px 5px;border-radius:5px;
+  background:color-mix(in srgb,var(--fg) 8%,transparent)}
+.cartao-legado table{font-size:13px}
+/* as fotos ficam lado a lado e quebram para baixo na tela estreita, em vez de
+   esticar o cartão e criar rolagem lateral */
+.fotos-proc{display:flex;flex-wrap:wrap;gap:12px;margin:0}
+.fotos-proc figure{flex:1 1 180px;min-width:0;max-width:260px}
+.fotos-proc img{display:block;width:100%;height:auto;border-radius:10px}
+
+/* um registro antigo dentro do cartão da origem: a lista é de registros, não
+   de documentos, porque é registro a registro que a decisão acontece */
+.reg-legado{padding:10px 0;border-top:1px solid var(--line)}
+.reg-legado:first-of-type{border-top:0;padding-top:0}
+.linha-escolha{margin-top:8px}
+.linha-escolha select{max-width:100%}

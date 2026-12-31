@@ -87,6 +87,9 @@ const estado = {
   orc: [], orcCarregado: false, prot: [], protCarregado: false, est: [], estCarregado: false, ret2: [], ret2Carregado: false, esAba: "est",
   tar: [], tarCarregado: false, agd: [], ret: [], retCarregado: false,
   base: [], baseCarregado: false, baseEdit: null,
+  /* decisões sobre o histórico antigo: vínculo por registro de origem e
+     recusa por par de origem e paciente */
+  vinculos: {}, descartes: {}, vincCarregado: false, legadoAberto: null,
   /* basePronta: a lista do cadastro JÁ CHEGOU do banco, mesmo que venha vazia.
      Sem esta bandeira o app usava "base.length === 0" como se fosse "ainda
      está carregando", e numa clínica com o cadastro realmente vazio a recepção
@@ -1134,7 +1137,7 @@ function render() {
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (emAg && !$("v-agd-dent").hidden) { renderAgd(); }
   if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
-  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaEvol(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaAlertas();
+  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaEvol(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaAlertas(); carregaVinculosLegado();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
@@ -1678,6 +1681,405 @@ const tamanhoLegado = (tipo, x) => {
   return (x.itens || []).length + " registro" + ((x.itens || []).length === 1 ? "" : "s");
 };
 
+/* ===== VÍNCULO DO HISTÓRICO ANTIGO =====
+   O histórico que veio do Simples Dental está guardado em chaves que nem
+   sempre identificam a pessoa. O CPF identifica. A chave de nome NÃO: ela é a
+   mesma para todos os homônimos, e um mesmo documento pode reunir o histórico
+   de mais de uma pessoa.
+
+   Por isso a unidade de decisão NÃO é o documento: é o REGISTRO.
+
+   Um documento de prontuário antigo traz uma lista de evoluções, e um de
+   consultas traz uma lista de atendimentos. Numa chave dividida por homônimos,
+   essa lista é de duas pessoas ao mesmo tempo. Confirmar o documento inteiro
+   para uma delas levaria junto o atendimento da outra, e isso é erro de
+   prontuário, não de tela. Então cada evolução e cada atendimento é decidido
+   por si. Odontograma e procedimento são um registro só, e aí a unidade é o
+   próprio documento.
+
+   O que ninguém decidir continua pendente, e continua aparecendo para os dois.
+
+     vinculosLegado/<coleção>|<id da origem>|<unidade>
+       diz de quem é AQUELE registro. O id do documento é o identificador
+       completo da unidade, então o banco aceita uma decisão por registro: duas
+       decisões ao mesmo tempo para pacientes diferentes não passam as duas, e
+       quem recusa é o banco, não o botão.
+
+     descartesLegado/<coleção>|<id da origem>|<unidade>|<pid>
+       recusa SÓ aquela associação. O registro original não é alterado, não é
+       copiado e não é apagado, e continua inteiro para os outros pacientes. */
+const ORIGENS_LEGADO = ["evolucoes", "odontograma", "consultas", "procedimentos"];
+const ROTULO_ORIGEM = { evolucoes: "Prontuário antigo", odontograma: "Odontograma antigo",
+  consultas: "Consultas antigas", procedimentos: "Procedimento antigo" };
+/* coleções cujo documento guarda uma LISTA de registros */
+const ORIGEM_COM_LISTA = { evolucoes: true, consultas: true };
+const UNIDADE_TODA = "*";
+
+const limpaId = s => String(s == null ? "" : s).replace(/\|/g, "-");
+const idUnidadeLegado = (colecao, doc, unidade) =>
+  limpaId(colecao) + "|" + limpaId(doc) + "|" + limpaId(unidade);
+const idDescarteLegado = (colecao, doc, unidade, pid) =>
+  idUnidadeLegado(colecao, doc, unidade) + "|" + limpaId(pid);
+
+/* A chave de um registro dentro da lista. Usa o id que a importação deixou
+   quando existe; quando não existe, monta uma a partir da posição e da data,
+   que é estável porque a regra do banco só deixa ACRESCENTAR itens a um
+   documento antigo, nunca reordenar nem remover. */
+const chaveItemLegado = (it, i) => limpaId(
+  (it && it.id) ? it.id : ("i" + i + ":" + ((it && it.data) || "") + ":" + ((it && it.hora) || ""))
+).slice(0, 90);
+
+/* As unidades de decisão de uma origem. */
+function unidadesDe(e) {
+  const d = (e && e.dado) || {};
+  if (ORIGEM_COM_LISTA[e.colecao]) {
+    return (d.itens || []).map((it, i) => ({ chave: chaveItemLegado(it, i), item: it, indice: i }));
+  }
+  return [{ chave: UNIDADE_TODA, item: d, indice: 0 }];
+}
+
+const vinculoDe = (colecao, doc, unidade) =>
+  (estado.vinculos || {})[idUnidadeLegado(colecao, doc, unidade)] || null;
+const descarteDe = (colecao, doc, unidade, pid) =>
+  (estado.descartes || {})[idDescarteLegado(colecao, doc, unidade, pid)] || null;
+
+/* Quem decide. Nesta primeira entrega, só ADM e donos. A regra do banco exige
+   o mesmo; isto aqui só evita oferecer um botão que seria recusado. */
+const podeDecidirLegado = () => estado.admin === true || estado.dono === true;
+
+/* Os cadastros que PODEM ser o dono de um registro guardado nesta chave. Para
+   uma chave de nome, é todo mundo que tem aquele nome, inclusive quem já ganhou
+   CPF depois da migração: o registro antigo continua onde sempre esteve. */
+function candidatosDaChave(chave) {
+  const k = String(chave || "");
+  const base = estado.base || [];
+  if (/^n:/.test(k)) {
+    const alvo = k.toUpperCase();
+    return base.filter(x => ("n:" + slug(x.nome || "")).toUpperCase() === alvo ||
+      String(chaveMinuscula(x.nome) || "").toUpperCase() === alvo);
+  }
+  const d = soDigitos(k);
+  return d ? base.filter(x => soDigitos(x.cpf) === d) : [];
+}
+
+async function carregaVinculosLegado() {
+  if (estado.vincCarregado) return;
+  estado.vincCarregado = true;
+  const redesenha = () => { if (!$("v-ficha").hidden) renderFichaAberta(); };
+  onSnapshot(collection(db, "vinculosLegado"), snap => {
+    const m = {};
+    snap.docs.forEach(d => {
+      const x = d.data();
+      if (x && x.pid && x.colecao && x.docOrigem) m[d.id] = { ...x, id: d.id };
+    });
+    estado.vinculos = m;
+    redesenha();
+  }, () => { estado.vinculos = estado.vinculos || {}; });
+  onSnapshot(collection(db, "descartesLegado"), snap => {
+    const m = {};
+    snap.docs.forEach(d => { m[d.id] = { ...(d.data() || {}), id: d.id }; });
+    estado.descartes = m;
+    redesenha();
+  }, () => { estado.descartes = estado.descartes || {}; });
+}
+
+/* Os registros antigos que PODEM ser desta pessoa, cada um com o id do
+   documento onde está guardado. Procura pela chave de CPF e pelas formas da
+   chave de nome que a migração deixou. */
+function candidatosLegado(p) {
+  if (!p) return [];
+  const cpf = soDigitos(p && p.cpf);
+  const kNome = "n:" + slug((p && p.nome) || "");
+  const kMin = chaveMinuscula(p && p.nome);
+  const fora = [], vistos = new Set();
+  const junta = (colecao, chave, via, dado) => {
+    if (!dado || !dado.id) return;
+    const k = colecao + "|" + dado.id;
+    if (vistos.has(k)) return;
+    vistos.add(k);
+    fora.push({ colecao, doc: dado.id, chave, via, dado });
+  };
+  const porMapa = (colecao, mapa) => {
+    if (!mapa) return;
+    if (cpf) junta(colecao, cpf, "cpf", mapa[cpf]);
+    junta(colecao, kNome, "nome", mapa[kNome]);
+    junta(colecao, kMin, "nome", mapa[kMin]);
+  };
+  porMapa("evolucoes", estado.evol);
+  porMapa("odontograma", estado.odo);
+  porMapa("consultas", estado.consultas);
+  /* procedimento é um documento por procedimento, então o registro de origem é
+     o próprio documento. O que já tem pid é prontuário atual, não legado. */
+  (estado.procs || []).forEach(x => {
+    if (!x || !x.idDoc || x.pid) return;
+    const ch = String(x.chave || "");
+    if (!ch) return;
+    if (cpf && ch === cpf) junta("procedimentos", ch, "cpf", { ...x, id: x.idDoc });
+    else if (ch === kNome || ch === kMin) junta("procedimentos", ch, "nome", { ...x, id: x.idDoc });
+  });
+  return fora;
+}
+
+/* Três estados, e só três, agora contados por REGISTRO:
+     confirmado  este registro é desta pessoa. Ou porque está na chave de CPF e
+                 o CPF identifica um cadastro só, ou porque alguém decidiu.
+     pendente    o registro pode ser desta pessoa e ninguém decidiu.
+     nada        não existe registro nenhum. Ter homônimo, sozinho, não é
+                 pendência: pendência precisa de registro.
+   Um registro decidido para OUTRO pid não é desta ficha e não aparece nela.
+   Um registro descartado para esta ficha também não, e continua inteiro para
+   as outras. */
+function legadoDoPaciente(p) {
+  const pid = pidClinico(p);
+  if (!p || !pid) return { origens: [], confirmados: 0, pendentes: 0, pid };
+  const comCpf = cadastrosComOCpf(p);
+  const origens = [];
+  let nConf = 0, nPend = 0;
+  candidatosLegado(p).forEach(e => {
+    const candidatos = candidatosDaChave(e.chave);
+    const confirmados = [], pendentes = [];
+    unidadesDe(e).forEach(u => {
+      const v = vinculoDe(e.colecao, e.doc, u.chave);
+      if (v) { if (String(v.pid) === String(pid)) confirmados.push({ ...u, decisao: v }); return; }
+      if (e.via === "cpf" && comCpf === 1) { confirmados.push({ ...u, porCpf: true }); return; }
+      if (descarteDe(e.colecao, e.doc, u.chave, pid)) return;
+      pendentes.push(u);
+    });
+    if (!confirmados.length && !pendentes.length) return;
+    nConf += confirmados.length; nPend += pendentes.length;
+    origens.push({ ...e, candidatos, confirmados, pendentes,
+      dividida: candidatos.length > 1 });
+  });
+  return { origens, confirmados: nConf, pendentes: nPend, pid };
+}
+
+/* ===== AS DUAS DECISÕES =====
+   Decidir grava o vínculo NO ID DA UNIDADE. Se aquele registro já foi decidido,
+   o documento existe e o banco recusa: é isso, e não o botão, que impede duas
+   decisões simultâneas apontarem o mesmo registro para pessoas diferentes.
+   Descartar recusa SÓ a associação com esta ficha. */
+async function gravaDecisaoLegado(tipo, e, unidade, pid, p) {
+  if (!podeDecidirLegado()) { toast("Só a gestão e os donos decidem vínculo"); return; }
+  if (!pid) { toast("Sem cadastro não há vínculo a gravar"); return; }
+  const colecao = e.colecao, docOrigem = e.doc;
+  const id = tipo === "vinculo"
+    ? idUnidadeLegado(colecao, docOrigem, unidade)
+    : idDescarteLegado(colecao, docOrigem, unidade, pid);
+  const trava = travaDe("legado", id);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  try {
+    await setDoc(doc(db, tipo === "vinculo" ? "vinculosLegado" : "descartesLegado", id), {
+      esquema: 2, colecao, docOrigem, unidade, pid,
+      paciente: String((p && p.nome) || ""),
+      por: estado.email, porNome: estado.nome || estado.email,
+      em: new Date().toISOString(),
+    });
+    try { await registra(tipo === "vinculo" ? "vinculo-legado" : "descarte-legado",
+      pid, colecao + "/" + docOrigem + "/" + unidade); } catch (err) { }
+    toast(tipo === "vinculo" ? "Registro vinculado" :
+      "Descartado para esta ficha. O registro antigo continua onde está.");
+  } catch (err) {
+    toast(/permission|insufficient/i.test(String(err.message))
+      ? "o banco recusou: ou este registro já foi decidido, ou seu acesso não decide vínculo"
+      : "não deu para gravar: " + err.message);
+  } finally { SALVANDO.delete(trava); marcaBotoesSalvando(); }
+}
+
+/* O conteúdo de UM registro antigo, sempre em leitura. */
+function unidadeLegadoHTML(e, u) {
+  const x = u.item || {};
+  if (e.colecao === "consultas") {
+    return `<div class="sub">${esc(x.data ? dataBr(x.data) : "sem data")}` +
+      `${x.hora ? " · " + esc(x.hora) : ""}${x.prof ? " · " + esc(x.prof) : ""}</div>` +
+      `<div>${esc(x.proc || "atendimento")}${x.situacao ? " · " + esc(x.situacao) : ""}</div>`;
+  }
+  if (e.colecao === "evolucoes") {
+    return `<div class="sub">${esc(x.data ? dataBr(x.data) : "sem data")}` +
+      `${x.hora ? " · " + esc(x.hora) : ""}${x.prof ? " · " + esc(x.prof) : ""}` +
+      `${x.origem ? " · " + esc(x.origem) : ""}</div>` +
+      `<div>${esc(x.texto || "")}</div>`;
+  }
+  if (e.colecao === "odontograma") {
+    const dentes = x.dentes || {};
+    const linhas = [];
+    Object.keys(dentes).sort().forEach(n => {
+      const faces = dentes[n] || {};
+      Object.keys(faces).sort().forEach(f => {
+        const est = ODO_ESTADOS[faces[f]];
+        linhas.push(`<tr><td>${esc(n)}</td>` +
+          `<td>${esc((FACES.find(y => y[0] === f) || [f, f])[1])}</td>` +
+          `<td>${esc(est ? est[0] : faces[f])}</td></tr>`);
+      });
+    });
+    if (!linhas.length) return `<p class="sub" style="margin:0">Nenhuma face marcada.</p>`;
+    return `<div class="rolagem"><table><thead><tr><th>Dente</th><th>Face</th>` +
+      `<th>Estado</th></tr></thead><tbody>` + linhas.join("") + `</tbody></table></div>`;
+  }
+  if (e.colecao === "procedimentos") {
+    const foto = qual => fotoValida(x[qual])
+      ? `<figure style="margin:0"><img class="foto-proc" data-foto="${esc(x.id || x.idDoc || "")}:${qual}" ` +
+        `alt="${qual === "antes" ? "Antes" : "Depois"} do procedimento">` +
+        `<figcaption class="sub">${qual === "antes" ? "Antes" : "Depois"}</figcaption></figure>`
+      : "";
+    const v = Number(x.valor);
+    return `<div><strong>${esc(x.nome || "Procedimento sem nome")}</strong></div>` +
+      `<div class="sub" style="margin:0 0 8px">${esc(x.data ? dataBr(x.data) : "sem data")}` +
+      `${x.prof ? " · " + esc(x.prof) : ""}` +
+      `${v ? " · " + esc(v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })) : ""}</div>` +
+      `<div class="fotos-proc">${foto("antes")}${foto("depois")}</div>`;
+  }
+  return "";
+}
+
+/* De onde o registro veio. */
+function cabecalhoLegadoHTML(e) {
+  return `<p class="sub" style="margin:0 0 6px">` +
+    `${esc(ROTULO_ORIGEM[e.colecao] || e.colecao)} · guardado em <code>${esc(e.chave || "")}</code>` +
+    `${e.via === "cpf" ? ", que é a chave de CPF desta pessoa" : ", que é uma chave de nome"}` +
+    `${quandoDe(e.dado)}</p>`;
+}
+
+/* ===== A SEÇÃO DA FICHA =====
+   Sem registro confirmado e sem pendência real, não aparece nada: nem seção,
+   nem botão. Ter homônimo, sozinho, não é pendência. Quando existem os dois,
+   aparecem os dois, separados: um homônimo não esconde o que já foi
+   confirmado. */
+function blocoLegado(p) {
+  const L = legadoDoPaciente(p);
+  if (!L.confirmados && !L.pendentes) return "";
+  const comConf = L.origens.filter(o => o.confirmados.length);
+  const conf = comConf.length
+    ? `<p class="sub" style="margin:0 0 10px">Veio do Simples Dental e está vinculado a este ` +
+      `paciente. Somente leitura: não se escreve aqui, e o registro antigo não é alterado.</p>` +
+      comConf.map(o => `<div class="cartao-legado">` + cabecalhoLegadoHTML(o) +
+        o.confirmados.map(u => `<div class="reg-legado">` + unidadeLegadoHTML(o, u) +
+          (u.decisao
+            ? `<div class="sub" style="margin-top:4px">Vinculado por ` +
+              `${esc(u.decisao.porNome || u.decisao.por || "")}` +
+              `${u.decisao.em ? " em " + esc(dataBr(String(u.decisao.em).slice(0, 10))) : ""}.</div>`
+            : "") + `</div>`).join("") + `</div>`).join("")
+    : "";
+  const n = L.pendentes;
+  const pend = n
+    ? `<div class="aviso-legado"><p style="margin:0 0 8px">` +
+      `<strong>${n} registro${n === 1 ? "" : "s"} antigo${n === 1 ? "" : "s"} ainda não ` +
+      `vinculado${n === 1 ? "" : "s"} a este paciente.</strong> ` +
+      `Não entra${n === 1 ? "" : "m"} no prontuário antes da conferência, porque a chave onde ` +
+      `está${n === 1 ? "" : "ão"} guardado${n === 1 ? "" : "s"} não identifica a pessoa.</p>` +
+      `<button type="button" class="btn" id="legConferir">Conferir histórico legado</button></div>`
+    : "";
+  return `<h4 style="margin:18px 0 8px">Histórico legado</h4>` + conf + pend;
+}
+
+/* ===== A TELA DE CONFERÊNCIA =====
+   Ocupa o lugar da ficha, com título próprio e volta explícita, para que o
+   material pendente não fique misturado ao prontuário. Toda a equipe ativa
+   consulta aqui; decidir é outra coisa, e nesta entrega só ADM e donos
+   decidem — o seletor some para os outros e o banco recusa de qualquer jeito.
+   A decisão é POR REGISTRO: numa chave dividida por homônimos, cada evolução e
+   cada atendimento recebe o seu dono, e o que ficar sem escolha continua
+   pendente para os dois. */
+function descreveCandidato(c) {
+  const partes = [String(c.nome || "sem nome")];
+  if (c.idade) partes.push(c.idade + " anos");
+  const t = soDigitos(c.telefone);
+  if (t) partes.push(telBr ? telBr(c.telefone) : c.telefone);
+  const cp = soDigitos(c.cpf);
+  partes.push(cp ? "CPF " + cpfBr(c.cpf) : "sem CPF");
+  return partes.join(" · ");
+}
+
+function telaLegadoHTML(p) {
+  const L = legadoDoPaciente(p);
+  const decide = podeDecidirLegado();
+  const topo =
+    `<div class="bloco-topo"><h3>Conferir histórico legado</h3>` +
+    `<button class="btn-icone" id="legVoltar" style="margin-left:auto">Voltar para a ficha</button></div>` +
+    `<div class="bloco-corpo">` +
+    `<div class="aviso-legado"><p style="margin:0"><strong>Ainda não vinculado a este paciente.</strong> ` +
+    `O que está abaixo veio do Simples Dental e está guardado numa chave que não identifica a ` +
+    `pessoa. Pode ser consultado aqui, mas não faz parte do prontuário enquanto o vínculo não ` +
+    `for confirmado.</p></div>` +
+    `<div class="cartao-legado"><p class="sub" style="margin:0 0 4px">Ficha de destino</p>` +
+    `<p style="margin:0"><strong>${esc(p.nome)}</strong> · ${esc(cpfBr(p.cpf) || "sem CPF")} · ` +
+    `cadastro <code>${esc(L.pid || "")}</code></p></div>`;
+
+  const comPend = L.origens.filter(o => o.pendentes.length);
+  if (!comPend.length) {
+    return topo + `<div class="vazio"><strong>Nada pendente de conferência</strong>` +
+      `Nenhum registro antigo em aberto para esta ficha.</div></div>`;
+  }
+
+  /* o aviso da chave dividida vale para a tela inteira e aparece UMA vez: */
+  const divididas = comPend.filter(o => o.dividida);
+  const avisoGeral = divididas.length
+    ? `<div class="aviso-login"><strong>Esta chave é dividida por ` +
+      `${Math.max(...divididas.map(o => o.candidatos.length))} cadastros com o mesmo nome.</strong> ` +
+      `O material abaixo pode reunir o histórico de mais de uma pessoa, por isso a escolha é ` +
+      `registro por registro, e não de uma vez. O que ficar sem escolha continua pendente para ` +
+      `todos eles.</div>`
+    : "";
+
+  const cartoes = comPend.map(o => {
+    const aviso = "";
+    const regs = o.pendentes.map(u => {
+      const id = idUnidadeLegado(o.colecao, o.doc, u.chave);
+      const escolha = !decide
+        ? `<p class="sub" style="margin:8px 0 0">Decidir é de ADM e donos. Você pode consultar.</p>`
+        : `<div class="linha-escolha">` +
+          `<label class="sr" for="sel-${esc(id)}">De quem é este registro</label>` +
+          `<select id="sel-${esc(id)}" data-legsel="${esc(id)}">` +
+          `<option value="">ainda não decidido</option>` +
+          o.candidatos.map(c => `<option value="${esc(c.id)}"` +
+            `${String(c.id) === String(L.pid) ? " data-este=\"1\"" : ""}>` +
+            `${esc(descreveCandidato(c))}${String(c.id) === String(L.pid) ? " (esta ficha)" : ""}` +
+            `</option>`).join("") +
+          `<option value="__nenhum">não é de nenhum destes</option>` +
+          `</select></div>`;
+      return `<div class="reg-legado">` + unidadeLegadoHTML(o, u) + escolha + `</div>`;
+    }).join("");
+    return `<div class="cartao-legado">` + cabecalhoLegadoHTML(o) +
+      `<p class="sub" style="margin:0 0 10px">Registro de origem: ` +
+      `<code>${esc(o.colecao)}/${esc(o.doc)}</code> · ` +
+      `${o.pendentes.length} registro${o.pendentes.length === 1 ? "" : "s"} em aberto</p>` +
+      aviso + regs + `</div>`;
+  }).join("");
+
+  return topo + avisoGeral + cartoes + `</div>`;
+}
+
+function ligaTelaLegado(p) {
+  const cx = $("fiAberta");
+  if (!cx) return;
+  if ($("legVoltar")) $("legVoltar").onclick = () => { estado.legadoAberto = null; renderFichaAberta(); };
+  const L = legadoDoPaciente(p);
+  const acha = id => {
+    for (const o of L.origens) {
+      for (const u of o.pendentes) {
+        if (idUnidadeLegado(o.colecao, o.doc, u.chave) === id) return { o, u };
+      }
+    }
+    return null;
+  };
+  cx.querySelectorAll("[data-legsel]").forEach(sel => {
+    sel.onchange = () => {
+      const alvo = acha(sel.getAttribute("data-legsel"));
+      if (!alvo) return;
+      const v = sel.value;
+      if (!v) return;                                   /* voltou para indeciso */
+      if (v === "__nenhum") gravaDecisaoLegado("descarte", alvo.o, alvo.u.chave, L.pid, p);
+      else gravaDecisaoLegado("vinculo", alvo.o, alvo.u.chave, v, p);
+    };
+  });
+  /* as fotos entram pelo DOM, nunca interpoladas no HTML */
+  const procs = [];
+  L.origens.forEach(o => { if (o.colecao === "procedimentos")
+    o.pendentes.forEach(u => procs.push(u.item)); });
+  ligaFotos(procs);
+}
+
+
 /* UM AVISO, UMA LINHA.
    Este aviso aparecia quatro vezes na mesma ficha, uma por bloco, com dois
    parágrafos cada: quase quatrocentos pixels de altura repetindo o mesmo
@@ -2101,7 +2503,17 @@ function renderFichaAberta() {
   /* alguém está apertando algo aqui dentro: a atualização não é descartada,
      fica marcada e o desenho acontece assim que a pessoa soltar */
   if (apertandoNaFicha) { redesenhoAdiado = true; return; }
-  if (!fiAtual) { cx.hidden = true; fichaNaTela = ""; return; }
+  if (!fiAtual) { cx.hidden = true; fichaNaTela = ""; estado.legadoAberto = null; return; }
+  /* a conferência do histórico antigo é uma tela à parte: ocupa o lugar da
+     ficha, com título próprio e volta explícita, para que o material pendente
+     não apareça misturado ao prontuário */
+  if (estado.legadoAberto && estado.legadoAberto === pidClinico(fiAtual)) {
+    cx.hidden = false;
+    fichaNaTela = pidClinico(fiAtual);
+    cx.innerHTML = telaLegadoHTML(fiAtual);
+    ligaTelaLegado(fiAtual);
+    return;
+  }
   const digitado = guardaDigitado();
   const p = fiAtual, f = fichaDe(p.chave), ft = fatosDe(p);
   const et = f?.etapa || "novo";
@@ -2186,8 +2598,17 @@ function renderFichaAberta() {
 
     /* odontograma, procedimentos com antes e depois, e consultas */
     blocoConsultas(p) +
+    /* o histórico antigo vem por último, depois do histórico atual, e só
+       aparece quando há o que mostrar ou o que conferir */
+    blocoLegado(p) +
     `</div>`;
 
+  if ($("legConferir")) $("legConferir").onclick = () => {
+    estado.legadoAberto = pidClinico(p);
+    renderFichaAberta();
+    const c = $("fiAberta");
+    if (c && c.scrollIntoView) c.scrollIntoView({ block: "start" });
+  };
   if ($("pcSalvar")) $("pcSalvar").onclick = () => salvaProcedimento(p);
   /* evolução: rascunho, finalização e adendo */
   const novoTexto = () => ($("evTexto")?.value || "").trim();
@@ -2278,7 +2699,12 @@ function renderFichaAberta() {
   devolveDigitado(digitado);
   marcaBotoesSalvando();
   /* as fotos entram agora, pela API do DOM, e não pelo HTML */
-  ligaFotos(procsDe(p));
+  /* as fotos do que já está vinculado entram junto com as do prontuário
+     atual, sempre pelo DOM e nunca interpoladas no HTML */
+  ligaFotos(procsDe(p).concat(
+    legadoDoPaciente(p).origens
+      .filter(o => o.colecao === "procedimentos")
+      .flatMap(o => o.confirmados.map(u => u.item))));
 }
 
 function baseFicha(p) {
@@ -8304,7 +8730,9 @@ async function carregaConsultas() {
   estado.consultasCarregado = true;
   onSnapshot(collection(db, "consultas"), snap => {
     const m = {};
-    snap.docs.forEach(d => { const x = d.data(); if (x && x.chave) m[x.chave] = x; });
+    /* o id do documento entra junto: é ele, e não a chave, que identifica o
+       registro de origem na hora de conferir o vínculo do histórico antigo */
+    snap.docs.forEach(d => { const x = d.data(); if (x && x.chave) m[x.chave] = { ...x, id: d.id }; });
     estado.consultas = m;
     if (!$("v-ficha").hidden) renderFichaAberta();
   }, () => { estado.consultas = {}; });
@@ -8316,9 +8744,11 @@ async function carregaConsultas() {
    é a mesma para todos os homônimos, então o que está nela NÃO é apresentado
    como sendo desta pessoa: vira pendência de conferência. Nada é copiado,
    mesclado ou apagado. */
+/* O histórico ATUAL é o que está preso ao pid. O que veio do Simples Dental,
+   inclusive o que está na chave de CPF, passou a aparecer na seção "Histórico
+   legado", no fim da ficha, em leitura: assim o mesmo conteúdo não fica em
+   dois lugares da mesma ficha com dois significados diferentes. */
 function consultasDe(p) {
-  const d = soDigitos(p.cpf);
-  if (d && estado.consultas[d] && cadastrosComOCpf(p) === 1) return estado.consultas[d];
   const pid = pidClinico(p);
   if (pid && estado.consultas["pid:" + pid]) return estado.consultas["pid:" + pid];
   return null;
@@ -8354,7 +8784,7 @@ async function carregaEvol() {
       const x = d.data();
       if (!x) return;
       if (x.esquema === 2 && x.pid) novos.push({ ...x, id: d.id });
-      else if (x.chave) antigos[x.chave] = x;
+      else if (x.chave) antigos[x.chave] = { ...x, id: d.id };
     });
     estado.evol = antigos;
     estado.evolNova = novos;
@@ -8407,7 +8837,8 @@ function blocoEvolucao(p) {
   const legado = evolLegadoDe(p);
 
   return `<h4 style="margin:18px 0 8px">Evolução clínica</h4>` +
-    (legado ? avisoLegado("prontuario", legado) : "") +
+    /* o histórico antigo não é mais só anunciado aqui: tem seção própria no
+       fim da ficha, onde dá para conferir e decidir */
     (rascunhos.length
       ? `<h5 class="sub" style="margin:10px 0 6px;text-transform:uppercase;letter-spacing:.04em">` +
         `Rascunho${rascunhos.length > 1 ? "s" : ""}, ainda não finalizado${rascunhos.length > 1 ? "s" : ""}</h5>` +
@@ -8693,14 +9124,9 @@ $("impEvArq") && ($("impEvArq").onchange = async () => {
 
 function blocoConsultas(p) {
   const c = consultasDe(p);
-  const pend = consultasPendentes(p);
-  const avisoPend = pend
-    ? `<div class="aviso-legado" title="${esc(POR_QUE_LEGADO)}"><p style="margin:0">` +
-      `<strong>${pend.quantos} atendimento${pend.quantos === 1 ? "" : "s"} antigo` +
-      `${pend.quantos === 1 ? "" : "s"} pendente${pend.quantos === 1 ? "" : "s"} de conferência</strong>` +
-      (pend.cadastros > 1 ? `, numa chave dividida por ${pend.cadastros} cadastros com este nome` : "") +
-      `.</p></div>`
-    : "";
+  /* a pendência saiu daqui: tem seção própria no fim da ficha, onde o
+     material pode ser conferido em vez de só anunciado */
+  const avisoPend = "";
   const itens = (c?.itens || []).slice().sort((a, b) =>
     String(b.data || "").localeCompare(String(a.data || "")));
   if (!itens.length) {
@@ -8732,7 +9158,7 @@ function blocoConsultas(p) {
 /* ---------- abrir a ficha de alguém a partir de outra tela ---------- */
 function abrePessoa(chave) {
   if (!chave) return;
-  carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaAlertas(); carregaConsultas(); carregaEvol();
+  carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaAlertas(); carregaVinculosLegado(); carregaConsultas(); carregaEvol();
   if (estado.financeiro) carregaFin();
   abre("t-pac");
   abreSub("s-ficha");
@@ -10070,7 +10496,7 @@ async function carregaProcs() {
   if (estado.procsCarregado) return;
   estado.procsCarregado = true;
   onSnapshot(collection(db, "procedimentos"), snap => {
-    estado.procs = snap.docs.map(d => d.data()).filter(Boolean);
+    estado.procs = snap.docs.map(d => d.data() ? { ...d.data(), idDoc: d.id } : null).filter(Boolean);
     if (!$("v-ficha").hidden) renderFichaAberta();
   }, () => { estado.procs = []; });
 }
@@ -10087,9 +10513,11 @@ async function carregaProcs() {
 const procsDe = p => {
   const pid = pidClinico(p);
   const cpf = soDigitos(p.cpf);
-  const cpfSeguro = !!cpf && cadastrosComOCpf(p) === 1;
+  /* procedimento atual é o que tem pid. O antigo, mesmo na chave de CPF, vai
+     para a seção "Histórico legado". */
+  if (!pid) return [];
   return (estado.procs || [])
-    .filter(x => pid && x.pid === pid || (!x.pid && cpfSeguro && x.chave === cpf))
+    .filter(x => x.pid === pid)
     .sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
 };
 const procsPendentes = p => {
@@ -10125,17 +10553,10 @@ function ligaFotos(lista) {
 
 function blocoProcedimentos(p) {
   const lista = procsDe(p);
-  const pend = procsPendentes(p);
   const pode = estado.admin || estado.dono || estado.lancamento !== false;
+  /* o procedimento antigo não é mais só anunciado aqui: aparece na seção
+     "Histórico legado", no fim da ficha, onde dá para conferir e decidir */
   return `<h4 style="margin:18px 0 8px">Procedimentos</h4>` +
-    (pend.length
-      ? `<div class="aviso-legado" title="${esc(POR_QUE_LEGADO)}"><p style="margin:0">` +
-        `<strong>${pend.length} procedimento${pend.length === 1 ? "" : "s"} antigo` +
-        `${pend.length === 1 ? "" : "s"} pendente${pend.length === 1 ? "" : "s"} de conferência</strong>` +
-        (cadastrosNaChaveDeNome(p) > 1
-          ? `, numa chave dividida por ${cadastrosNaChaveDeNome(p)} cadastros com este nome` : "") +
-        `. Nem os registros nem as fotos aparecem aqui.</p></div>`
-      : "") +
     (pode ? `<div class="linha-form" style="margin-bottom:12px">` +
       `<div class="campo"><label for="pcNome">Procedimento</label>` +
       `<input id="pcNome" placeholder="limpeza, clareamento, implante..." autocomplete="off"></div>` +
@@ -10279,7 +10700,7 @@ async function carregaOdo() {
   estado.odoCarregado = true;
   onSnapshot(collection(db, "odontograma"), snap => {
     const m = {};
-    snap.docs.forEach(d => { const x = d.data(); if (x && x.chave) m[x.chave] = x; });
+    snap.docs.forEach(d => { const x = d.data(); if (x && x.chave) m[x.chave] = { ...x, id: d.id }; });
     estado.odo = m;
     if (!$("v-ficha").hidden) renderFichaAberta();
   }, () => { estado.odo = {}; });
@@ -10387,7 +10808,7 @@ function blocoOdontograma(p) {
   const antigo = odoLegadoDe(p);
   const marcados = Object.values(den).reduce((s, t) => s + Object.keys(t || {}).length, 0);
   return `<h4 style="margin:18px 0 8px">Odontograma</h4>` +
-    (antigo ? avisoLegado("odontograma", antigo) : "") +
+    /* o odontograma antigo tem lugar próprio na seção "Histórico legado" */
     `<div class="odo-paleta" role="group" aria-label="Estado a aplicar">` +
     Object.entries(ODO_ESTADOS).map(([k, [rot, cor]]) =>
       `<button class="odo-tinta${k === odoPincel ? " ativo" : ""}" data-tinta="${k}">` +
