@@ -96,10 +96,18 @@ select:hover,.btn-icone:hover{border-color:var(--line-forte)}
 .topo .btn-icone:hover{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.42)}
 .topo .btn-icone span{color:var(--topo-fg)}
 .btn-icone span{color:var(--fg);font-weight:600;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.btn-primario{background:var(--azul);border:1px solid var(--azul);color:#fff;border-radius:9px;
+/* `.btn` e `.btn-primario` são o MESMO botão.
+   Metade dos botões do sistema é escrita como `class="btn"`, e `.btn` não
+   tinha aparência nenhuma: só tamanho de fonte e uma transição. O navegador
+   caía no botão padrão dele, que no tema escuro é um retângulo cinza. Era
+   isso que fazia "Salvar odontograma", "Finalizar evolução", "Salvar
+   procedimento" e "Registrar contato" parecerem desligados em todas as
+   telas. As duas classes passam a apontar para a mesma regra, para não
+   haver dois botões primários com caras diferentes. */
+.btn-primario,.btn{background:var(--azul);border:1px solid var(--azul);color:#fff;border-radius:9px;
   padding:8px 16px;font-weight:600;cursor:pointer;white-space:nowrap}
-.btn-primario:hover{filter:brightness(1.08)}
-.btn-primario:disabled{opacity:.5;cursor:not-allowed}
+.btn-primario:hover,.btn:hover{filter:brightness(1.08)}
+.btn-primario:disabled,.btn:disabled{opacity:.5;cursor:not-allowed}
 
 .abas{border-top:1px solid var(--topo-linha);overflow-x:auto;background:var(--topo-bg)}
 .abas-in{display:flex;gap:2px;max-width:1320px;margin:0 auto;
@@ -546,14 +554,13 @@ body{
 .cartao-login{border-radius:20px}
 
 /* botões com volume */
-.btn-primario{background:linear-gradient(180deg,
+.btn-primario,.btn{background:linear-gradient(180deg,
     color-mix(in srgb, var(--azul) 86%, #fff) 0%, var(--azul) 100%);
   box-shadow:0 1px 1px rgba(255,255,255,.3) inset, 0 2px 8px rgba(34,110,170,.30);
   transition:transform .12s ease, box-shadow .12s ease, filter .12s ease}
-.btn-primario:hover{filter:brightness(1.05);box-shadow:0 1px 1px rgba(255,255,255,.3) inset,
+.btn-primario:hover,.btn:hover{filter:brightness(1.05);box-shadow:0 1px 1px rgba(255,255,255,.3) inset,
   0 4px 14px rgba(34,110,170,.38)}
-.btn-primario:active{transform:translateY(1px)}
-.btn{transition:border-color .12s ease, background .12s ease}
+.btn-primario:active,.btn:active{transform:translateY(1px)}
 
 /* cabeçalho de tabela com um fundo discreto, para a leitura descansar */
 thead th{background:color-mix(in srgb, var(--surface-2) 70%, var(--azul-fundo));
@@ -975,6 +982,113 @@ td.acoes a.btn-icone{text-decoration:none}
    texto longo de empurrar a coluna e criar rolagem lateral na página. */
 .ficha-clinica{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
 .ficha-clinica>*{min-width:0}
-@media (min-width:1100px){
-  .ficha-clinica{grid-template-columns:minmax(0,460px) minmax(0,1fr);column-gap:24px}
+/* DUAS COLUNAS SÓ QUANDO O ODONTOGRAMA CABE INTEIRO.
+   O desenho da arcada tem 816px de largura própria. A coluna da esquerda era
+   de 460px, então em tela de notebook o odontograma nascia com rolagem
+   lateral dentro da própria caixa: metade dos dentes ficava escondida e era
+   preciso arrastar para marcar uma face. Encolher o desenho também não serve,
+   porque cada face passaria de nove pixels e ninguém acerta o clique.
+   Abaixo de 1430px a ficha vira uma coluna só: o odontograma ocupa a largura
+   inteira, aparece completo, e a evolução vem logo abaixo. */
+@media (min-width:1430px){
+  .ficha-clinica{grid-template-columns:minmax(0,836px) minmax(0,1fr);column-gap:24px}
 }
+
+/* ===== BOTÕES DENTRO DE FORMULÁRIO =====
+   O botão nascia esticado na largura inteira da célula do grid, porque
+   `.campo` é uma coluna flex e o padrão dela é esticar o filho. "Salvar
+   procedimento" chegava a 341px, três vezes o texto que carrega, e ficava
+   com cara de barra, não de botão. Também havia alturas diferentes lado a
+   lado, 27px num e 43px no vizinho. Agora o botão tem a largura do próprio
+   texto e todos a mesma altura. */
+.campo>.btn,.campo>.btn-primario,.campo>.btn-icone{align-self:start;width:auto;min-height:38px}
+.linha-form .btn,.linha-form .btn-primario,.linha-form .btn-icone{min-height:38px}
+/* `.campo-botao` existia para alinhar o botão no fim da linha de campos, mas
+   mandava o botão ocupar a célula inteira: "Salvar procedimento" com 341px e
+   "Finalizar evolução" com 331px viravam barras. No monitor o botão tem a
+   largura do texto; no celular, onde o dedo agradece o alvo grande, volta a
+   ocupar a linha. */
+.campo-botao>.btn,.campo-botao>.btn-primario{align-self:start;width:auto;min-width:150px}
+@media (max-width:700px){
+  .campo-botao>.btn,.campo-botao>.btn-primario{align-self:stretch;width:100%}
+}
+/* botão solto dentro de uma linha de campos não é um campo: não estica para
+   preencher a célula do grid */
+.linha-form>.btn,.linha-form>.btn-primario,.linha-form>.btn-icone{justify-self:start;width:auto}
+
+/* A barra de ações do odontograma é uma barra, não uma linha de campos. Como
+   linha de campos, cada botão ganhava uma célula do grid e esticava junto com
+   ela: "Limpar tudo" chegou a 341px. */
+.odo-barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.odo-barra .btn,.odo-barra .btn-icone{flex:0 0 auto}
+
+/* Apagar não é a mesma ação que salvar, e não pode ter o mesmo botão azul.
+   Estes são os "Selecionar todos e apagar", que limpam lançamentos inteiros. */
+.btn.zerar{background:var(--crit);border-color:var(--crit);
+  box-shadow:0 1px 1px rgba(255,255,255,.22) inset, 0 2px 8px rgba(166,47,42,.28)}
+.btn.zerar:hover{filter:brightness(1.06);
+  box-shadow:0 1px 1px rgba(255,255,255,.22) inset, 0 4px 14px rgba(166,47,42,.36)}
+
+/* ===== CAMPOS QUE CABEM NO QUE RECEBEM =====
+   A linha de campos dividia o espaço em colunas de no mínimo 150px. Com seis
+   campos lado a lado cada um ficava com cerca de 180px: o rótulo "QUAL É O
+   PRÓXIMO PASSO" quebrava em duas linhas e o e-mail do responsável aparecia
+   cortado no meio. 220px é a largura em que um rótulo desses cabe numa linha
+   só. Quem não couber desce para a linha seguinte, que é o que o grid já
+   sabe fazer. */
+.linha-form{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+/* campos que guardam endereço de e-mail ou texto longo pedem o dobro */
+.linha-form .campo.largo{grid-column:span 2}
+
+/* ===== ESCOLHER ARQUIVO =====
+   O seletor de arquivo é o controle nativo do navegador e destoava de todo o
+   resto: fonte diferente, botão cinza colado à esquerda, altura própria.
+   Aqui ele ganha a moldura dos outros campos e o botão interno ganha a cara
+   dos botões secundários do sistema. */
+.campo input[type="file"]{padding:6px 8px;cursor:pointer;line-height:1.4}
+.campo input[type="file"]::file-selector-button{
+  background:var(--surface-2);border:1px solid var(--line);border-radius:8px;
+  color:var(--fg);font:inherit;font-size:13px;font-weight:600;
+  padding:5px 11px;margin-right:10px;cursor:pointer}
+.campo input[type="file"]::file-selector-button:hover{border-color:var(--line-forte)}
+
+/* ===== A COLUNA DE AÇÕES NÃO SAI DA TELA =====
+   Nas tabelas largas, a coluna dos botões é a primeira a passar da borda
+   direita: quem rolava para ler o profissional perdia "Registrar" e
+   "Histórico" de vista, e a tela parecia não ter botão nenhum. Grudando a
+   coluna na direita, os botões ficam alcançáveis em qualquer posição da
+   rolagem, e o resto da tabela corre por baixo. */
+.rolagem td.acoes,.rolagem th.acoes{position:sticky;right:0;z-index:2;
+  background:var(--surface);box-shadow:-10px 0 10px -10px rgba(0,0,0,.45)}
+.rolagem thead th.acoes{background:color-mix(in srgb, var(--surface-2) 70%, var(--azul-fundo));z-index:3}
+/* a linha listrada precisa continuar por baixo da coluna grudada, senão a
+   célula fixa aparece de outra cor no meio da tabela */
+.rolagem tbody tr:nth-child(even) td.acoes{background:var(--surface-2)}
+
+/* O seletor de situação dentro da tabela crescia até caber a opção mais
+   longa da lista, "Tentativa sem retorno", e levava a coluna junto. A caixa
+   mostra o texto escolhido; a lista aberta continua mostrando tudo. */
+.rolagem td select{max-width:125px}
+
+/* ===== BOTÃO PRIMÁRIO NO TEMA ESCURO =====
+   No escuro o azul da marca clareia, porque ele também é cor de link e
+   precisa de leitura sobre fundo escuro. Como preenchimento de botão com
+   texto branco, esse azul claro dá 2,49:1, abaixo do mínimo de 4,5:1 da
+   WCAG 2.1 para texto normal: as palavras somem dentro do botão. Com texto
+   escuro sobre o mesmo azul o contraste passa de 6:1, que é como botões
+   coloridos se comportam em tema escuro. */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn,
+  :root:not([data-theme="light"]) .btn-primario{
+  background:linear-gradient(180deg, color-mix(in srgb, var(--azul) 92%, #fff) 0%, var(--azul) 100%);
+  color:#0B1620;border-color:var(--azul);
+  box-shadow:0 1px 1px rgba(255,255,255,.18) inset, 0 2px 8px rgba(0,0,0,.40)}}
+:root[data-theme="dark"] .btn,:root[data-theme="dark"] .btn-primario{
+  background:linear-gradient(180deg, color-mix(in srgb, var(--azul) 92%, #fff) 0%, var(--azul) 100%);
+  color:#0B1620;border-color:var(--azul);
+  box-shadow:0 1px 1px rgba(255,255,255,.18) inset, 0 2px 8px rgba(0,0,0,.40)}
+/* o vermelho do tema escuro também clareia, então o botão de apagar segue a
+   mesma regra: texto escuro sobre a cor, e não branco, que daria 2,6:1 */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn.zerar{
+  background:var(--crit);border-color:var(--crit);color:#1C0B0A}}
+:root[data-theme="dark"] .btn.zerar{
+  background:var(--crit);border-color:var(--crit);color:#1C0B0A}
