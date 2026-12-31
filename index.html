@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=1798728366">
+<link rel="stylesheet" href="styles.css?v=1798740792">
 </head>
 <body>
 
@@ -1290,14 +1290,35 @@
           <div class="bloco-topo"><h3>Com acesso</h3><span class="sub" id="acSub"></span></div>
           <div class="rolagem"><table id="tabAcesso"></table></div>
         </div>
+        <div class="bloco" id="acEditor" hidden>
+          <div class="bloco-topo"><h3>Função de <span id="acEdQuem"></span></h3>
+            <span class="sub">A função diz o que a pessoa faz e sugere as permissões do prontuário. Nada aqui muda o acesso ao sistema agora: nível, alteração de usuários e financeiro continuam nos controles da tabela acima, e as permissões do prontuário só passam a valer quando as regras do banco forem publicadas.</span></div>
+          <div class="bloco-corpo">
+            <div class="linha-form">
+              <div class="campo"><label for="acEdFuncao">Função</label><select id="acEdFuncao"></select></div>
+              <div class="campo"><label for="acEdProf">Profissional na grade</label><select id="acEdProf"></select></div>
+              <div class="campo"><label for="acEdUni">Unidades</label><select id="acEdUni"></select></div>
+            </div>
+            <div id="acEdSugestao" hidden></div>
+            <div class="linha-form">
+              <div class="campo campo-botao"><button class="btn-primario" id="acEdSalvar">Salvar função</button></div>
+              <div class="campo campo-botao"><button class="btn" id="acEdCancelar">Cancelar</button></div>
+            </div>
+          </div>
+        </div>
         <div class="bloco">
-          <div class="bloco-topo"><h3>Incluir profissional na grade</h3></div>
+          <div class="bloco-topo"><h3 id="pFormTit">Incluir profissional na grade</h3>
+            <span class="sub">O CRO e a especialidade ficam aqui, no cadastro do profissional, para a evolução clínica parar de pedir o CRO digitado a cada registro.</span></div>
           <div class="bloco-corpo">
             <div class="linha-form">
               <div class="campo"><label for="pNome">Nome</label><input id="pNome" placeholder="MARIA BEATRIZ" autocomplete="off"></div>
+              <div class="campo"><label for="pCro">CRO</label><input id="pCro" placeholder="CRO-SP 00000" autocomplete="off"></div>
+              <div class="campo"><label for="pEspec">Especialidade</label>
+                <input id="pEspec" list="listaGrupos" placeholder="ortodontia, implantodontia..." autocomplete="off"></div>
               <div class="campo"><label for="pUnidade">Unidade</label>
                 <select id="pUnidade"><option>São Joaquim da Barra</option><option>Guará</option><option>As duas</option></select></div>
-              <div class="campo"><label for="pAdd">&nbsp;</label><button class="btn-primario" id="pAdd">Incluir</button></div>
+              <div class="campo campo-botao"><label for="pAdd">&nbsp;</label><button class="btn-primario" id="pAdd">Incluir</button></div>
+              <div class="campo campo-botao" id="pCampoCancelar" hidden><label for="pCancelar">&nbsp;</label><button class="btn" id="pCancelar">Cancelar</button></div>
             </div>
           </div>
         </div>
@@ -1940,6 +1961,6 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
   integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
   crossorigin="anonymous"></script>
-<script type="module" src="app.js?v=1798728366"></script>
+<script type="module" src="app.js?v=1798740792"></script>
 </body>
 </html>
