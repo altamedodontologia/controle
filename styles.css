@@ -1185,3 +1185,10 @@ td.acoes a.btn-icone{text-decoration:none}
 .fotos-proc{display:flex;flex-wrap:wrap;gap:12px;margin:0}
 .fotos-proc figure{flex:1 1 180px;min-width:0;max-width:260px}
 .fotos-proc img{display:block;width:100%;height:auto;border-radius:10px}
+
+/* um registro antigo dentro do cartão da origem: a lista é de registros, não
+   de documentos, porque é registro a registro que a decisão acontece */
+.reg-legado{padding:10px 0;border-top:1px solid var(--line)}
+.reg-legado:first-of-type{border-top:0;padding-top:0}
+.linha-escolha{margin-top:8px}
+.linha-escolha select{max-width:100%}
