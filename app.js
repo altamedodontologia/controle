@@ -469,6 +469,43 @@ window.addEventListener("storage", async ev => {
 $("btnSair").onclick = ev => sai(ev.currentTarget);
 $("btnSairBloqueio").onclick = ev => sai(ev.currentTarget);
 
+/* ===== RECOLHER O MENU LATERAL =====
+   Vale em todas as telas do sistema. Recolhido, o menu passa de 238px para
+   60px e devolve a largura ao conteúdo, que é o que falta para as tabelas
+   largas caberem sem rolagem. A escolha fica no navegador de quem usa, então
+   cada pessoa e cada aparelho guardam a sua, e nada disso vai para o banco.
+   Se o navegador recusar o armazenamento, em aba anônima por exemplo, o menu
+   simplesmente volta aberto na próxima visita: nada quebra. */
+const CHAVE_MENU = "altamed:menu-recolhido";
+function aplicaMenu(recolhido) {
+  const app = $("app"), b = $("btnMenu");
+  if (app) app.classList.toggle("menu-recolhido", !!recolhido);
+  if (b) {
+    b.setAttribute("aria-expanded", recolhido ? "false" : "true");
+    const t = recolhido ? "Abrir o menu" : "Recolher o menu";
+    b.title = t;
+    const s = b.querySelector(".sr");
+    if (s) s.textContent = t;
+  }
+}
+function leMenuGuardado() {
+  try { return localStorage.getItem(CHAVE_MENU) === "1"; } catch (e) { return false; }
+}
+/* com o menu recolhido sobra só o ícone, então cada aba ganha o próprio nome
+   no title: lido do rótulo que já existe, para não haver duas fontes do mesmo
+   texto e uma delas envelhecer */
+document.querySelectorAll(".abas .aba").forEach(b => {
+  const s = b.querySelector("span");
+  const t = s ? (s.textContent || "").trim() : "";
+  if (t && !b.title) b.title = t;
+});
+aplicaMenu(leMenuGuardado());
+if ($("btnMenu")) $("btnMenu").onclick = () => {
+  const novo = !$("app").classList.contains("menu-recolhido");
+  aplicaMenu(novo);
+  try { localStorage.setItem(CHAVE_MENU, novo ? "1" : "0"); } catch (e) { }
+};
+
 /* Uma sessão que existiu e terminou recarrega a página, e avisa as outras
    abas. A recarga mora aqui, e não só no botão, porque a sessão também cai sem
    clique nenhum: token revogado, token expirado, ou saída feita noutra aba.
@@ -565,6 +602,15 @@ onAuthStateChanged(auth, async user => {
     estado.admin = liberado && ficha.admin === true;
     estado.financeiro = liberado && ficha.financeiro === true;
     estado.gerencia = liberado && ficha.gerencia === true;
+    /* O nome da pessoa vem do cadastro da equipe quando a conta não tem nome
+       próprio. Quem entra com e-mail e senha costuma não ter: aí o sistema
+       escrevia o endereço inteiro em todo campo de responsável, que no celular
+       não cabe na caixa e, em relatório, fica estranho de ler. O endereço
+       continua sendo a identidade; isto é só o nome que aparece. */
+    if (liberado && !((auth.currentUser || {}).displayName || "").trim()) {
+      const n = String((ficha && ficha.nome) || "").trim();
+      if (n) estado.nome = n;
+    }
   } catch (e) { liberado = false; }
   if (ehDono) liberado = true;
 
@@ -2213,7 +2259,7 @@ function renderFichaAberta() {
         "Não dá para editar: este paciente não tem um cadastro único para identificar o odontograma."; return; }
       odoRascunhos[pid] = { pid, dentes: {} };
       odoRascunho = odoRascunhos[pid];
-      $("odoMapa").innerHTML = arcadaSVG(DENTES_CIMA, {}, true) + arcadaSVG(DENTES_BAIXO, {}, false);
+      desenhaOdo({});
       $("odoAviso").textContent = "Marcações apagadas na tela. Clique em Salvar para valer."; };
     cx.querySelectorAll("[data-tinta]").forEach(b => b.onclick = () => {
       odoPincel = b.getAttribute("data-tinta");
@@ -3512,7 +3558,7 @@ function renderRecup() {
      extenso, eram eles que definiam a largura da coluna, não o conteúdo.
      "Compareceu" ocupava 110px para mostrar um dígito. O termo inteiro fica no
      title, para quem parar o mouse. */
-  t.innerHTML = `<thead><tr><th>Prioridade</th><th>Paciente</th><th>Telefone</th>` +
+  t.innerHTML = `<thead><tr><th>Prioridade</th><th class="col-nome">Paciente</th><th>Telefone</th>` +
     `<th title="Data da última consulta">Última</th>` +
     `<th>Profissional</th><th class="n">Faltas</th>` +
     `<th class="n" title="Quantas vezes compareceu">Compar.</th><th>Situação</th>` +
@@ -3531,14 +3577,14 @@ function renderRecup() {
            sugestão e a coluna cresce do mesmo jeito */
         /* nome precisa de um piso, não só de um teto: espremido em 120px ele
            quebrava em quatro linhas e a linha da tabela virava um parágrafo */
-        `<td style="white-space:normal"><div class="nome-prof" style="min-width:175px;max-width:220px">${esc(r.nome)}</div>` +
+        `<td class="col-nome" style="white-space:normal"><div class="nome-prof" style="min-width:165px;max-width:190px">${esc(r.nome)}</div>` +
         `<div class="pe" style="font-size:11.5px;color:var(--muted)">nº ${esc(r.id)}` +
         (r.unidade ? ` · ${esc(r.unidade)}` : "") + `</div></td>` +
         `<td>${esc(telBr(r.telefone))}` +
         (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a></div>` : "") +
         `</td>` +
         `<td>${esc(dataBr(r.ultima))}<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(r.situacaoUlt || "")}</div></td>` +
-        `<td style="white-space:normal"><div style="min-width:140px;max-width:170px">${esc(r.prof || "—")}</div></td>` +
+        `<td style="white-space:normal"><div style="min-width:125px;max-width:145px">${esc(r.prof || "—")}</div></td>` +
         `<td class="n">${r.faltas ?? "—"}</td><td class="n">${r.compareceu ?? "—"}</td>` +
         `<td><select data-rsit="${esc(r.id)}" aria-label="Situação">` +
         ORDEM_R.map(k => `<option value="${k}"${k === st ? " selected" : ""}>${SITR[k][0]}</option>`).join("") +
@@ -8020,7 +8066,10 @@ function renderBase() {
        apontando para o mesmo lugar. */
     const ch = x.id ? "pid:" + x.id : chaveDe(x.cpf, x.nome);
     const zap = zapDe(x.telefone);
-    return `<tr><td>` +
+    /* a coluna do nome fica presa à esquerda na tela estreita: é o que
+       identifica a linha, e sem ela os botões de WhatsApp e de editar ficam
+       visíveis sobre uma linha que a pessoa não sabe de quem é */
+    return `<tr><td class="col-nome">` +
       `<a class="nome-link" href="#p-${encodeURIComponent(ch)}" data-abrepessoa="${esc(ch)}">${esc(x.nome)}</a>` +
       (ehVMB(vmb, x) ? ` <span class="selo vmb" title="Associado do Vida Mais Benefícios">V+B</span>` : "") +
       `</td>` +
@@ -8035,7 +8084,7 @@ function renderBase() {
       `</td></tr>`;
   };
 
-  t.innerHTML = `<thead><tr><th>Paciente</th><th>Idade</th><th>CPF</th><th>Celular</th><th></th></tr></thead><tbody>` +
+  t.innerHTML = `<thead><tr><th class="col-nome">Paciente</th><th>Idade</th><th>CPF</th><th>Celular</th><th></th></tr></thead><tbody>` +
     mostra.map(x => (podeMexer && estado.baseEdit === x.id) ? linhaEdicao(x) : linhaNormal(x)).join("") +
     (itens.length > mostra.length
       ? `<tr><td colspan="5"><span class="sub">Mostrando os primeiros ${mostra.length}. Refine a busca para ver o resto.</span></td></tr>`
@@ -10349,7 +10398,9 @@ function blocoOdontograma(p) {
     arcadaSVG(DENTES_BAIXO, den, false) +
     `</div>` +
     `<div class="odo-barra">` +
-    `<span class="sub" style="flex:1 1 180px;min-width:0">${marcados ? marcados + " faces marcadas" : "nenhuma face marcada"}` +
+    /* o contador tem id próprio: quem redesenha só o mapa atualiza este texto
+       junto, senão a tela mostra faces marcadas e diz que não há nenhuma */
+    `<span class="sub" id="odoContador" style="flex:1 1 180px;min-width:0">${textoContadorOdo(marcados)}` +
     (d.em ? ` · última alteração em ${dataBr(String(d.em).slice(0, 10))} por ${esc(d.porNome || d.por || "")}` : "") +
     `</span>` +
     `<button class="btn" id="odoSalvar" style="margin-left:auto">Salvar odontograma</button>` +
@@ -10387,6 +10438,31 @@ const retomaRascunhoOdo = pid => { odoRascunho = (pid && odoRascunhos[pid]) || n
 const copiaDesenho = d => JSON.parse(JSON.stringify(d || {}));
 /* comparação estável: a ordem em que as faces foram marcadas não importa,
    só quais faces estão marcadas e com quê */
+/* ===== O CONTADOR ANDA JUNTO COM O DESENHO =====
+   Marcar uma face redesenha só o mapa, para não refazer a ficha inteira a cada
+   toque. O texto "nenhuma face marcada" ficava parado onde estava desde o
+   último desenho completo, então a tela mostrava dentes pintados e, logo
+   abaixo, dizia que não havia nada marcado. Quem olha o contador para conferir
+   o que marcou recebia informação errada. Agora quem redesenha o mapa
+   redesenha o contador, nos quatro caminhos: marcar, desmarcar, limpar tudo e
+   reabrir a ficha. */
+const contaFaces = d => Object.values(d || {})
+  .reduce((s, t) => s + Object.keys(t || {}).length, 0);
+const textoContadorOdo = n =>
+  n ? n + (n === 1 ? " face marcada" : " faces marcadas") : "nenhuma face marcada";
+function desenhaOdo(dentes) {
+  const mapa = $("odoMapa");
+  if (mapa) mapa.innerHTML = arcadaSVG(DENTES_CIMA, dentes, true) +
+    arcadaSVG(DENTES_BAIXO, dentes, false);
+  const c = $("odoContador");
+  if (!c) return;
+  /* só a contagem muda; o resto do texto, como a data da última alteração,
+     continua a cargo do desenho completo da ficha */
+  if (c.firstChild && c.firstChild.nodeType === 3)
+    c.firstChild.nodeValue = textoContadorOdo(contaFaces(dentes));
+  else c.textContent = textoContadorOdo(contaFaces(dentes));
+}
+
 function mesmoDesenho(a, b) {
   const canon = d => JSON.stringify(Object.keys(d || {}).sort().map(n =>
     [n, Object.keys(d[n] || {}).sort().map(f => [f, d[n][f]])]));
@@ -10437,8 +10513,7 @@ function marcaFace(num, f) {
   if (atual === odoPincel) delete dentes[num][f];
   else dentes[num][f] = odoPincel;
   if (!Object.keys(dentes[num]).length) delete dentes[num];
-  const mapa = $("odoMapa");
-  if (mapa) mapa.innerHTML = arcadaSVG(DENTES_CIMA, dentes, true) + arcadaSVG(DENTES_BAIXO, dentes, false);
+  desenhaOdo(dentes);
 }
 
 async function salvaOdo(p) {

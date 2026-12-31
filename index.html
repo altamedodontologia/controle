@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=1798720404">
+<link rel="stylesheet" href="styles.css?v=1798723504">
 </head>
 <body>
 
@@ -100,6 +100,15 @@
 <div id="app" hidden>
   <header class="topo">
     <div class="topo-in">
+      <!-- Recolher o menu devolve 178px de largura para o conteúdo, que é o
+           que falta para uma tabela larga caber sem rolagem lateral. Os ícones
+           continuam na tela, com o nome da aba no title. -->
+      <button id="btnMenu" class="btn-menu" type="button" aria-expanded="true"
+              aria-controls="navAbas" title="Recolher o menu">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
+        <span class="sr">Recolher o menu</span>
+      </button>
       <div class="marca">
         <img src="logo-simbolo.png" alt="" class="logo-topo">
         <div>
@@ -117,7 +126,7 @@
 
   </header>
 
-  <nav class="abas"><div class="abas-in" role="tablist">
+  <nav class="abas" id="navAbas"><div class="abas-in" role="tablist">
     <button class="aba" role="tab" id="t-painel" aria-selected="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 13.5 9 7l4 4 5-6"/><path d="M3 19h18"/></svg><span>Painel</span></button>
     <button class="aba" role="tab" id="t-lanc" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M3 9h18M8 2.5v3M16 2.5v3"/><path d="M7.5 14h3M13.5 14h3M7.5 17.5h3M13.5 17.5h3"/></svg><span>Resumo atendimentos mensal</span></button>
     <button class="aba" role="tab" id="t-pac" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.6-3.8 3.7-6 7.5-6s6.9 2.2 7.5 6"/></svg><span>Pacientes</span></button>
@@ -1931,6 +1940,6 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
   integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
   crossorigin="anonymous"></script>
-<script type="module" src="app.js?v=1798720404"></script>
+<script type="module" src="app.js?v=1798723504"></script>
 </body>
 </html>

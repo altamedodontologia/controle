@@ -1037,8 +1037,14 @@ td.acoes a.btn-icone{text-decoration:none}
    só. Quem não couber desce para a linha seguinte, que é o que o grid já
    sabe fazer. */
 .linha-form{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
-/* campos que guardam endereço de e-mail ou texto longo pedem o dobro */
-.linha-form .campo.largo{grid-column:span 2}
+/* campos que guardam endereço de e-mail ou texto longo pedem o dobro, mas só
+   onde existem duas colunas. Na tela estreita a linha tem uma coluna só, e
+   pedir duas fazia o navegador inventar uma segunda faixa de 64px: o campo
+   largo encolhia para 272px em vez de ocupar os 294 disponíveis, que é o
+   oposto do que a classe quer dizer. */
+@media (min-width:620px){
+  .linha-form .campo.largo{grid-column:span 2}
+}
 
 /* ===== ESCOLHER ARQUIVO =====
    O seletor de arquivo é o controle nativo do navegador e destoava de todo o
@@ -1061,14 +1067,17 @@ td.acoes a.btn-icone{text-decoration:none}
 .rolagem td.acoes,.rolagem th.acoes{position:sticky;right:0;z-index:2;
   background:var(--surface);box-shadow:-10px 0 10px -10px rgba(0,0,0,.45)}
 .rolagem thead th.acoes{background:color-mix(in srgb, var(--surface-2) 70%, var(--azul-fundo));z-index:3}
-/* a linha listrada precisa continuar por baixo da coluna grudada, senão a
-   célula fixa aparece de outra cor no meio da tabela */
-.rolagem tbody tr:nth-child(even) td.acoes{background:var(--surface-2)}
+/* a célula grudada precisa ser OPACA, senão o resto da tabela passa por
+   baixo e aparece through. E a cor dela tem de acompanhar a linha: estas
+   tabelas não são listradas, mas mudam de cor ao passar o mouse, e sem esta
+   regra a coluna fixa ficava de uma cor e o resto da linha de outra. */
+.rolagem tbody tr:hover td.acoes{
+  background:color-mix(in srgb, var(--azul-fundo) 55%, var(--surface))}
 
 /* O seletor de situação dentro da tabela crescia até caber a opção mais
    longa da lista, "Tentativa sem retorno", e levava a coluna junto. A caixa
    mostra o texto escolhido; a lista aberta continua mostrando tudo. */
-.rolagem td select{max-width:125px}
+.rolagem td select{max-width:118px}
 
 /* ===== BOTÃO PRIMÁRIO NO TEMA ESCURO =====
    No escuro o azul da marca clareia, porque ele também é cor de link e
@@ -1092,3 +1101,62 @@ td.acoes a.btn-icone{text-decoration:none}
   background:var(--crit);border-color:var(--crit);color:#1C0B0A}}
 :root[data-theme="dark"] .btn.zerar{
   background:var(--crit);border-color:var(--crit);color:#1C0B0A}
+
+/* ===== MENU LATERAL RECOLHÍVEL =====
+   O menu ocupa 238px fixos. Numa tela de notebook isso é a diferença entre a
+   tabela larga caber ou não: recolhido, o conteúdo ganha 178px de volta e a
+   maioria das tabelas passa a caber sem rolagem lateral. Os ícones continuam
+   visíveis, então ninguém fica sem navegação; o nome da aba vem no `title` e
+   continua existindo para leitor de tela. A escolha fica guardada no próprio
+   navegador de quem usa, por pessoa e por aparelho. */
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;
+  clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.btn-menu{display:none;background:none;border:1px solid transparent;border-radius:9px;
+  color:var(--topo-sub);cursor:pointer;padding:7px;line-height:0}
+.btn-menu .ico{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;
+  stroke-linecap:round}
+.btn-menu:hover{color:var(--topo-fg);background:rgba(255,255,255,.10)}
+.btn-menu:focus-visible{outline:2px solid var(--ciano);outline-offset:2px}
+
+@media (min-width:900px){
+  /* o botão só existe onde existe menu lateral para recolher */
+  .btn-menu{display:inline-flex;align-items:center}
+  #app.menu-recolhido{grid-template-columns:60px minmax(0,1fr)}
+  #app.menu-recolhido .aba{padding:11px 0;justify-content:center;gap:0}
+  #app.menu-recolhido .aba>span{display:none}
+  #app.menu-recolhido .aba{border-left-width:0;border-right:3px solid transparent}
+  #app.menu-recolhido .aba[aria-selected="true"]{border-right-color:var(--ciano)}
+  /* o ícone fica um pouco maior, já que é a única pista que sobrou */
+  #app.menu-recolhido .aba .ico{width:21px;height:21px;flex-basis:21px}
+}
+
+/* com o menu recolhido a página também respira menos nas laterais: são mais
+   20px para o conteúdo, e é o que falta para a tabela de perdidos caber */
+@media (min-width:900px){
+  #app.menu-recolhido .pagina{padding-inline:16px}
+}
+
+/* ===== NOME E AÇÕES JUNTOS NA TELA ESTREITA =====
+   No celular a tabela rola de lado e o nome do paciente sai pela esquerda
+   enquanto os botões de WhatsApp e de editar continuam à direita: dá para
+   agir sobre uma linha sem saber de quem ela é. Com 5.466 pacientes e
+   homônimos no meio, é assim que se manda mensagem para a pessoa errada.
+   A coluna do nome passa a ficar presa à esquerda, do mesmo jeito que a de
+   ações já fica presa à direita. As duas pontas visíveis, o meio rolando. */
+@media (max-width:860px){
+  .rolagem td.col-nome,.rolagem th.col-nome{position:sticky;left:0;z-index:2;
+    background:var(--surface);min-width:118px;max-width:165px;
+    box-shadow:10px 0 10px -10px rgba(0,0,0,.45)}
+  .rolagem thead th.col-nome{z-index:3;
+    background:color-mix(in srgb, var(--surface-2) 70%, var(--azul-fundo))}
+  .rolagem tbody tr:hover td.col-nome{
+    background:color-mix(in srgb, var(--azul-fundo) 55%, var(--surface))}
+  .rolagem td.col-nome{white-space:normal}
+}
+
+/* ===== A ROLAGEM DE LADO FICA ONDE COMEÇOU =====
+   Quando o dedo chega ao fim da rolagem lateral de uma tabela ou do
+   odontograma, o navegador continua o gesto na página inteira: a tela escapa
+   enquanto a pessoa tenta marcar uma face. `contain` encerra o gesto na
+   própria caixa. A rolagem vertical da página segue normal. */
+.rolagem,.odo-mapa{overscroll-behavior-x:contain}
