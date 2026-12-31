@@ -1064,15 +1064,25 @@ td.acoes a.btn-icone{text-decoration:none}
    "Histórico" de vista, e a tela parecia não ter botão nenhum. Grudando a
    coluna na direita, os botões ficam alcançáveis em qualquer posição da
    rolagem, e o resto da tabela corre por baixo. */
-.rolagem td.acoes,.rolagem th.acoes{position:sticky;right:0;z-index:2;
-  background:var(--surface);box-shadow:-10px 0 10px -10px rgba(0,0,0,.45)}
-.rolagem thead th.acoes{background:color-mix(in srgb, var(--surface-2) 70%, var(--azul-fundo));z-index:3}
+/* NO CELULAR A COLUNA DE AÇÕES NÃO FICA PRESA.
+   Prender as duas pontas numa tela de 390px consome quase toda a largura: o
+   nome de um lado, os botões do outro, e sobram poucos pixels para o CPF e o
+   telefone passarem no meio. Lá, só o nome fica preso, que é o que identifica
+   a linha; os botões andam junto com o resto e aparecem no fim da rolagem.
+   No monitor sobra largura, então a coluna de ações continua presa. */
+@media (min-width:861px){
+  .rolagem td.acoes,.rolagem th.acoes{position:sticky;right:0;z-index:2;
+    background:var(--surface);box-shadow:-10px 0 10px -10px rgba(0,0,0,.45)}
+  .rolagem thead th.acoes{background:color-mix(in srgb, var(--surface-2) 70%, var(--azul-fundo));z-index:3}
+}
 /* a célula grudada precisa ser OPACA, senão o resto da tabela passa por
    baixo e aparece through. E a cor dela tem de acompanhar a linha: estas
    tabelas não são listradas, mas mudam de cor ao passar o mouse, e sem esta
    regra a coluna fixa ficava de uma cor e o resto da linha de outra. */
-.rolagem tbody tr:hover td.acoes{
-  background:color-mix(in srgb, var(--azul-fundo) 55%, var(--surface))}
+@media (min-width:861px){
+  .rolagem tbody tr:hover td.acoes{
+    background:color-mix(in srgb, var(--azul-fundo) 55%, var(--surface))}
+}
 
 /* O seletor de situação dentro da tabela crescia até caber a opção mais
    longa da lista, "Tentativa sem retorno", e levava a coluna junto. A caixa
