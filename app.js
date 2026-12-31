@@ -31,23 +31,41 @@ const db = getFirestore(app);
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const MESC  = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const hoje = new Date();
-/* Conta dona do sistema. E o e-mail oficial, no dominio da clinica.
-   Para passar a administracao para outra conta, troque o endereco aqui e
-   tambem na funcao fundadora() das regras do Firestore. Os dois precisam
-   combinar: um manda na tela, o outro manda no banco. */
-/* Os donos do sistema: acesso completo. */
-const DONOS = [
-  "marketing@altamedodontologia.com.br",
-  "barbaramarialucas@gmail.com",
-  "rubens.caliento@gmail.com",
-  "lleandrodemenezes2011@gmail.com",
-  "andrevitor86@gmail.com",
-];
-/* A conta original. A auditoria registra o que a gestao mexe no sistema, e
-   tres dos donos acima sao gestao, entao ler esse registro e tirar backup do
-   banco inteiro ficam so aqui. Quem e auditado nao le a propria auditoria. */
-const CONTA_ORIGINAL = "marketing@altamedodontologia.com.br";
-const DONO = DONOS[0];
+/* ===== OS DONOS DO SISTEMA MORAM NO BANCO =====
+   A lista de e-mails saiu daqui. Ela fica em `config/donos`, que a equipe lê e
+   só a conta dona escreve. Dois motivos:
+
+   1. este arquivo é servido em endereço público, nos dois canais, então a
+      lista de endereços pessoais estava à vista de qualquer pessoa que abrisse
+      o código da página;
+   2. trocar, incluir ou tirar um dono virou uma edição no banco, sem publicar
+      versão nova do sistema.
+
+   A AUTORIDADE DE VERDADE CONTINUA NAS REGRAS DO FIRESTORE, onde `dona()` tem
+   a sua própria lista. O que está aqui decide o que a TELA mostra, nada mais:
+   mesmo que alguém altere esta lista no navegador, o banco recusa o que a
+   pessoa não pode fazer. As duas precisam combinar, como antes.
+
+   A leitura acontece no login, antes de decidir quem entra, porque a conta
+   dona entra mesmo sem registro na coleção `equipe`. */
+let DONOS = [];
+let CONTA_ORIGINAL = "";
+const ehDonoAgora = email => DONOS.includes(String(email || "").toLowerCase());
+
+/* devolve false quando não deu para ler a lista. Quem chama precisa saber a
+   diferença entre "não é dono" e "não consegui descobrir", senão um erro de
+   leitura tranca a dona para fora do próprio sistema sem explicar por quê. */
+async function carregaDonos() {
+  try {
+    const d = await getDoc(doc(db, "config", "donos"));
+    if (!d.exists()) return false;
+    const x = d.data() || {};
+    const lista = Array.isArray(x.emails) ? x.emails : [];
+    DONOS = lista.map(e => String(e || "").trim().toLowerCase()).filter(Boolean);
+    CONTA_ORIGINAL = String(x.original || DONOS[0] || "").trim().toLowerCase();
+    return DONOS.length > 0;
+  } catch (e) { return false; }
+}
 /* Alterar usuários é uma permissão à parte, gravada na ficha de cada
    pessoa. Ter senha de gestão libera o resto do sistema, não a criação
    e a remoção de usuários. Só a conta dona concede essa permissão. */
@@ -530,7 +548,11 @@ onAuthStateChanged(auth, async user => {
      lista da equipe, senao um cadastro apagado por engano, ou um e-mail novo
      que ainda nao foi incluido, tranca a dona para fora do proprio sistema.
      As regras do Firestore ja tratam a fundadora da mesma forma. */
-  const ehDono = DONOS.includes(estado.email);
+  /* a lista vem do banco antes de decidir quem entra. `temLista` separa "não é
+     dono" de "não consegui ler": sem essa diferença, uma falha de leitura
+     tranca a conta dona para fora e a tela diz que ela não tem acesso. */
+  const temLista = await carregaDonos();
+  const ehDono = ehDonoAgora(estado.email);
   try {
     const d = await getDoc(doc(db, "equipe", estado.email));
     /* Desativado perde o acesso pelas regras do banco. Sem conferir aqui, a
@@ -547,7 +569,10 @@ onAuthStateChanged(auth, async user => {
   if (ehDono) liberado = true;
 
   if (!liberado) {
-    $("emailBloqueado").textContent = estado.email;
+    $("emailBloqueado").textContent = estado.email +
+      /* a pessoa precisa saber se foi recusada ou se o sistema não conseguiu
+         descobrir quem ela é: são problemas diferentes, com saídas diferentes */
+      (temLista ? "" : " — e não consegui ler a lista de donos em config/donos");
     $("telaLogin").hidden = true; $("telaBloqueio").hidden = false;
     $("telaVerifica").hidden = true; $("app").hidden = true;
     return;
@@ -556,8 +581,8 @@ onAuthStateChanged(auth, async user => {
   $("telaVerifica").hidden = true; $("app").hidden = false;
   $("quem").textContent = (estado.nome || "").split(" ")[0];
   $("blocoNovoContrato").hidden = !estado.admin;
-  estado.dono = DONOS.includes(estado.email);
-  estado.contaOriginal = estado.email === CONTA_ORIGINAL;
+  estado.dono = ehDonoAgora(estado.email);
+  estado.contaOriginal = !!CONTA_ORIGINAL && estado.email === CONTA_ORIGINAL;
   estado.equipeAdmin = podeEquipe();
   ligaPonte();
   if (estado.dono) { estado.admin = true; estado.financeiro = true; }
@@ -1607,25 +1632,30 @@ const tamanhoLegado = (tipo, x) => {
   return (x.itens || []).length + " registro" + ((x.itens || []).length === 1 ? "" : "s");
 };
 
+/* UM AVISO, UMA LINHA.
+   Este aviso aparecia quatro vezes na mesma ficha, uma por bloco, com dois
+   parágrafos cada: quase quatrocentos pixels de altura repetindo o mesmo
+   recado e empurrando o prontuário para baixo. O que a equipe precisa saber
+   cabe numa frase: o que existe, onde está, e por que não foi atribuído. O
+   "por quê" detalhado está no título do aviso, para quem parar o mouse. */
+const POR_QUE_LEGADO = "Chave antiga do Simples Dental. O sistema não atribui " +
+  "histórico por nome, porque o mesmo nome pode ser de mais de uma pessoa. " +
+  "Nada foi copiado, mesclado ou apagado: a conferência é humana.";
+
 function avisoLegado(tipo, l) {
-  const rot = tipo === "odontograma" ? "odontograma" : "prontuário";
+  const rot = tipo === "odontograma" ? "Odontograma" : "Prontuário";
   const partes = [];
   if (l.doCpf) partes.push(
-    `<p style="margin:0 0 6px"><strong>Há um ${rot} antigo na chave de CPF desta pessoa</strong> ` +
-    `(<code>${esc(l.chaveCpf)}</code>, ${esc(tamanhoLegado(tipo, l.doCpf))}${esc(quandoDe(l.doCpf))}). ` +
-    `O CPF identifica a pessoa, mas este registro <strong>não foi copiado</strong> para cá: ` +
-    `copiar é decisão de quem confere, não do sistema.</p>`);
+    `<p style="margin:0"><strong>${rot} antigo na chave de CPF</strong> ` +
+    `(<code>${esc(l.chaveCpf)}</code>, ${esc(tamanhoLegado(tipo, l.doCpf))}). Não foi copiado para cá.</p>`);
   if (l.doNome) partes.push(
-    `<p style="margin:0"><strong>Há um ${rot} antigo guardado na chave de nome</strong> ` +
-    `(<code>${esc(l.chaveNome)}</code>, ${esc(tamanhoLegado(tipo, l.doNome))}${esc(quandoDe(l.doNome))}). ` +
+    `<p style="margin:0"><strong>${rot} antigo na chave de nome</strong> ` +
+    `(<code>${esc(l.chaveNome)}</code>, ${esc(tamanhoLegado(tipo, l.doNome))})` +
     (l.cadastrosNaChave > 1
-      ? `Essa chave é <strong>compartilhada por ${l.cadastrosNaChave} cadastros com este mesmo nome</strong>, ` +
-        `então não dá para dizer de quem é. Nada foi atribuído a ninguém.`
-      : `Hoje só um cadastro usa esse nome, mas a chave de nome não identifica a pessoa. ` +
-        `Nada foi atribuído automaticamente.`) +
-    ` Encaminhe para conferência da responsável clínica.</p>`);
+      ? `, dividida por ${l.cadastrosNaChave} cadastros com este nome. Não dá para dizer de quem é.`
+      : `. A chave de nome não identifica a pessoa.`) + `</p>`);
   if (!partes.length) return "";
-  return `<div class="aviso-legado">` + partes.join("") + `</div>`;
+  return `<div class="aviso-legado" title="${esc(POR_QUE_LEGADO)}">` + partes.join("") + `</div>`;
 }
 
 function blocoSemIdentidade(titulo, p) {
@@ -2072,7 +2102,8 @@ function renderFichaAberta() {
     `<div class="campo"><label for="fiEtapa">Etapa do funil</label><select id="fiEtapa">` +
     ETAPAS.map(x => `<option value="${x[0]}"${x[0] === et ? " selected" : ""}>${x[1]}</option>`).join("") +
     `</select></div>` +
-    `<div class="campo"><label for="fiResp">Responsável</label>` +
+    /* guarda endereço de e-mail: pede o dobro da coluna, senão aparece cortado */
+    `<div class="campo largo"><label for="fiResp">Responsável</label>` +
     `<input id="fiResp" list="listaEquipe" value="${esc(f?.responsavel || estado.nome || "")}"></div>` +
     campoAlerta(p, al) +
     `<div class="campo"><label for="fiOrigem">Como chegou</label>` +
@@ -3477,23 +3508,37 @@ function renderRecup() {
       `Limpe a busca ou troque a situação para ver os resolvidos.</div></td></tr></tbody>`;
     return;
   }
-  t.innerHTML = `<thead><tr><th>Prioridade</th><th>Paciente</th><th>Telefone</th><th>Última consulta</th>` +
-    `<th>Profissional</th><th class="n">Faltas</th><th class="n">Compareceu</th><th>Situação</th>` +
-    `<th>Agendado para</th><th></th></tr></thead><tbody>` +
+  /* títulos curtos nas colunas que guardam um número ou uma data: escritos por
+     extenso, eram eles que definiam a largura da coluna, não o conteúdo.
+     "Compareceu" ocupava 110px para mostrar um dígito. O termo inteiro fica no
+     title, para quem parar o mouse. */
+  t.innerHTML = `<thead><tr><th>Prioridade</th><th>Paciente</th><th>Telefone</th>` +
+    `<th title="Data da última consulta">Última</th>` +
+    `<th>Profissional</th><th class="n">Faltas</th>` +
+    `<th class="n" title="Quantas vezes compareceu">Compar.</th><th>Situação</th>` +
+    /* a coluna de ações gruda na direita: numa tabela de dez colunas ela era a
+       primeira a sair da tela, e quem rolava para ler o profissional perdia os
+       botões de registrar e de histórico */
+    `<th title="Agendado para">Agendado</th><th class="acoes"></th></tr></thead><tbody>` +
     itens.slice(0, 500).map(r => {
       const st = r.status || "pendente";
       const zap = linkZap(r.telefone);
       const ult = (r.contatos || []).slice(-1)[0];
       return `<tr><td><span class="prio p${r._prio}">${ROTPRIO[r._prio]}</span>` +
         `<div class="pe" style="font-size:11.5px;color:var(--muted)">${r._dias} dias</div></td>` +
-        `<td style="white-space:normal;max-width:260px"><div class="nome-prof">${esc(r.nome)}</div>` +
+        /* o limite vai no bloco de dentro, não na célula: numa tabela de
+           largura automática o navegador trata max-width na célula como
+           sugestão e a coluna cresce do mesmo jeito */
+        /* nome precisa de um piso, não só de um teto: espremido em 120px ele
+           quebrava em quatro linhas e a linha da tabela virava um parágrafo */
+        `<td style="white-space:normal"><div class="nome-prof" style="min-width:175px;max-width:220px">${esc(r.nome)}</div>` +
         `<div class="pe" style="font-size:11.5px;color:var(--muted)">nº ${esc(r.id)}` +
         (r.unidade ? ` · ${esc(r.unidade)}` : "") + `</div></td>` +
         `<td>${esc(telBr(r.telefone))}` +
-        (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">abrir no WhatsApp</a></div>` : "") +
+        (zap ? `<div><a class="zap" href="${zap}" target="_blank" rel="noopener">WhatsApp</a></div>` : "") +
         `</td>` +
         `<td>${esc(dataBr(r.ultima))}<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(r.situacaoUlt || "")}</div></td>` +
-        `<td style="white-space:normal;max-width:200px">${esc(r.prof || "—")}</td>` +
+        `<td style="white-space:normal"><div style="min-width:140px;max-width:170px">${esc(r.prof || "—")}</div></td>` +
         `<td class="n">${r.faltas ?? "—"}</td><td class="n">${r.compareceu ?? "—"}</td>` +
         `<td><select data-rsit="${esc(r.id)}" aria-label="Situação">` +
         ORDEM_R.map(k => `<option value="${k}"${k === st ? " selected" : ""}>${SITR[k][0]}</option>`).join("") +
@@ -3502,7 +3547,7 @@ function renderRecup() {
           `<div class="nome-prof" style="font-size:12px">${esc(ult.porNome || ult.por || "—")}</div>` : "") +
         `</td>` +
         `<td>${r.dataAgendada ? `<span class="pill ok">${esc(dataBr(r.dataAgendada))}</span>` : "—"}</td>` +
-        `<td><button class="btn-icone" data-rcont="${esc(r.id)}">Registrar</button>` +
+        `<td class="acoes"><button class="btn-icone" data-rcont="${esc(r.id)}">Registrar</button>` +
         ((r.eventos || []).length ? ` <button class="btn-icone" data-rhist="${esc(r.id)}">Histórico</button>` : "") +
         `</td></tr>`;
     }).join("") + `</tbody>`;
@@ -6384,7 +6429,7 @@ function blocoLembrete(p) {
     `</div></div>` +
     `<div class="campo"><label for="lembData">Data escolhida</label>` +
     `<input type="date" id="lembData" value=""></div>` +
-    `<div class="campo"><label for="lembQuem">Responsável</label>` +
+    `<div class="campo largo"><label for="lembQuem">Responsável</label>` +
     `<input id="lembQuem" list="listaEquipe" value="${esc(estado.nome || "")}"></div>` +
     /* min() em vez de min-width fixo: dentro da coluna estreita da ficha, um
        campo de 240px fixos empurrava a linha para fora da tela no tablet */
@@ -8601,10 +8646,11 @@ function blocoConsultas(p) {
   const c = consultasDe(p);
   const pend = consultasPendentes(p);
   const avisoPend = pend
-    ? `<div class="aviso-legado"><p style="margin:0"><strong>Histórico antigo pendente de conferência: ` +
-      `${pend.quantos} atendimento${pend.quantos === 1 ? "" : "s"}</strong>. Está guardado numa chave que não ` +
-      `identifica a pessoa` + (pend.cadastros > 1 ? ` (há ${pend.cadastros} cadastros com este nome)` : "") +
-      `, então não é apresentado como sendo deste paciente. Continua onde está, sem cópia nem exclusão.</p></div>`
+    ? `<div class="aviso-legado" title="${esc(POR_QUE_LEGADO)}"><p style="margin:0">` +
+      `<strong>${pend.quantos} atendimento${pend.quantos === 1 ? "" : "s"} antigo` +
+      `${pend.quantos === 1 ? "" : "s"} pendente${pend.quantos === 1 ? "" : "s"} de conferência</strong>` +
+      (pend.cadastros > 1 ? `, numa chave dividida por ${pend.cadastros} cadastros com este nome` : "") +
+      `.</p></div>`
     : "";
   const itens = (c?.itens || []).slice().sort((a, b) =>
     String(b.data || "").localeCompare(String(a.data || "")));
@@ -10034,10 +10080,12 @@ function blocoProcedimentos(p) {
   const pode = estado.admin || estado.dono || estado.lancamento !== false;
   return `<h4 style="margin:18px 0 8px">Procedimentos</h4>` +
     (pend.length
-      ? `<div class="aviso-legado"><p style="margin:0"><strong>Procedimentos antigos pendentes de conferência: ` +
-        `${pend.length}</strong>. Estão guardados numa chave que não identifica a pessoa` +
-        (cadastrosNaChaveDeNome(p) > 1 ? ` (há ${cadastrosNaChaveDeNome(p)} cadastros com este nome)` : "") +
-        `, então não são exibidos aqui, nem as fotos. Nada foi copiado, mesclado ou apagado: a conferência é humana.</p></div>`
+      ? `<div class="aviso-legado" title="${esc(POR_QUE_LEGADO)}"><p style="margin:0">` +
+        `<strong>${pend.length} procedimento${pend.length === 1 ? "" : "s"} antigo` +
+        `${pend.length === 1 ? "" : "s"} pendente${pend.length === 1 ? "" : "s"} de conferência</strong>` +
+        (cadastrosNaChaveDeNome(p) > 1
+          ? `, numa chave dividida por ${cadastrosNaChaveDeNome(p)} cadastros com este nome` : "") +
+        `. Nem os registros nem as fotos aparecem aqui.</p></div>`
       : "") +
     (pode ? `<div class="linha-form" style="margin-bottom:12px">` +
       `<div class="campo"><label for="pcNome">Procedimento</label>` +
@@ -10300,8 +10348,8 @@ function blocoOdontograma(p) {
     arcadaSVG(DENTES_CIMA, den, true) +
     arcadaSVG(DENTES_BAIXO, den, false) +
     `</div>` +
-    `<div class="linha-form" style="margin-top:10px;align-items:center">` +
-    `<span class="sub">${marcados ? marcados + " faces marcadas" : "nenhuma face marcada"}` +
+    `<div class="odo-barra">` +
+    `<span class="sub" style="flex:1 1 180px;min-width:0">${marcados ? marcados + " faces marcadas" : "nenhuma face marcada"}` +
     (d.em ? ` · última alteração em ${dataBr(String(d.em).slice(0, 10))} por ${esc(d.porNome || d.por || "")}` : "") +
     `</span>` +
     `<button class="btn" id="odoSalvar" style="margin-left:auto">Salvar odontograma</button>` +
