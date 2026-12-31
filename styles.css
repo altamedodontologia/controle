@@ -193,8 +193,17 @@ td.n,th.n{text-align:right}
 .linha-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
 .campo{display:flex;flex-direction:column;gap:5px;min-width:0}
 .campo label{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
-.campo input,.campo select{background:var(--surface-2);border:1px solid var(--line);border-radius:9px;
+.campo input,.campo select,.campo textarea{background:var(--surface-2);border:1px solid var(--line);border-radius:9px;
   padding:8px 10px;width:100%}
+/* textarea estava de fora do width:100% e usava a largura padrão de colunas:
+   no celular, campos como o próximo passo e a evolução saíam da tela */
+.campo textarea{max-width:100%;box-sizing:border-box;resize:vertical}
+textarea{max-width:100%;box-sizing:border-box}
+
+/* FOCO VISÍVEL no teclado. Os campos já mudavam a borda ao focar, mas os
+   botões não mostravam nada: quem navega por Tab ficava sem saber onde está. */
+button:focus-visible,.btn:focus-visible,.btn-icone:focus-visible,
+a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--azul);outline-offset:2px;border-radius:9px}
 .campo input:focus,.campo select:focus{border-color:var(--azul)}
 
 /* olho de mostrar e ocultar a senha no login */
@@ -658,6 +667,29 @@ td.acoes a.btn-icone{text-decoration:none}
   border-radius:12px;background:color-mix(in srgb,var(--crit) 12%,var(--surface));
   border:1px solid color-mix(in srgb,var(--crit) 45%,var(--line));color:var(--crit);font-size:14px}
 .faixa-alerta strong{font-weight:700;letter-spacing:.02em}
+/* alerta antigo que ainda não foi conferido: avisa sem gritar como o alerta
+   que vale, e sem mostrar conteúdo de dono incerto */
+/* o texto usa o tom de atenção escurecido: medido no pixel, `var(--warn)` puro
+   sobre este fundo dá 4,47:1 no tema claro, logo abaixo do mínimo de 4,5:1
+   para texto normal. Escurecer só o texto resolve sem mexer na identidade. */
+.faixa-alerta-pend{flex-wrap:wrap;background:color-mix(in srgb,var(--warn) 12%,var(--surface));
+  border-color:color-mix(in srgb,var(--warn) 45%,var(--line));
+  color:color-mix(in srgb,var(--warn) 82%,#000)}
+@media (prefers-color-scheme:dark){
+  /* no escuro o problema é o inverso: escurecer apagaria o texto */
+  .faixa-alerta-pend{color:var(--warn)}
+}
+/* aviso de dado ANTIGO a conferir. Fica em tom de atenção, não de alerta:
+   vermelho tem de querer dizer "esta pessoa tem alergia", não "há histórico
+   para alguém olhar". */
+.aviso-legado{margin:0 0 10px;padding:10px 13px;border-radius:12px;font-size:13.5px;line-height:1.45;
+  background:color-mix(in srgb,var(--warn) 10%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--warn) 38%,var(--line));color:var(--texto)}
+.aviso-legado p{margin:0}
+.aviso-legado p+p{margin-top:6px}
+.aviso-legado strong{color:var(--warn)}
+.aviso-legado code{font-size:12px;padding:1px 5px;border-radius:5px;
+  background:color-mix(in srgb,var(--warn) 16%,transparent)}
 
 /* Procedimentos com antes e depois. */
 .procs{display:grid;gap:12px}
@@ -935,3 +967,14 @@ td.acoes a.btn-icone{text-decoration:none}
 /* valor fora da tabela esperando decisão dos donos */
 .kb-an{margin:4px 0 0;font-size:.74rem;font-weight:600;color:var(--warn)}
 .selo.crit{background:var(--crit-bg);color:var(--crit)}
+
+/* ===== ficha clínica: odontograma e evoluções na mesma página =====
+   No monitor as duas colunas ficam lado a lado, odontograma à esquerda.
+   Abaixo de 1100px os blocos empilham em sequência, para o dentista rolar uma
+   vez em vez de trocar de aba. O min-width:0 é o que impede uma tabela ou um
+   texto longo de empurrar a coluna e criar rolagem lateral na página. */
+.ficha-clinica{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+.ficha-clinica>*{min-width:0}
+@media (min-width:1100px){
+  .ficha-clinica{grid-template-columns:minmax(0,460px) minmax(0,1fr);column-gap:24px}
+}

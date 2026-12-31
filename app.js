@@ -80,7 +80,9 @@ const estado = {
   cat: [], catCarregado: false,
   planos: [], planosCarregado: false, plAberto: null, plEsp: "", plPadrao: null,
   consultas: {}, consultasCarregado: false,
-  evol: {}, evolCarregado: false,
+  /* evol: o histórico ANTIGO, por chave de CPF ou de nome, só leitura.
+     evolNova: um documento por evolução, identificado por pid. */
+  evol: {}, evolNova: [], evolCarregado: false,
   procs: [], procsCarregado: false,
   odo: {}, odoCarregado: false,
   compromissos: [], agCarregado: false,
@@ -1061,7 +1063,7 @@ function render() {
   if (emAg && !$("v-agd-eq").hidden) { carregaLeads(); carregaAgenda(); renderAgenda(); }
   if (emAg && !$("v-agd-dent").hidden) { renderAgd(); }
   if (emAg && !$("v-agd-tar").hidden) { carregaTarefas(); renderTarefas(); }
-  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaEvol(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos();
+  if (emPac && !$("v-ficha").hidden) { carregaBase(); carregaConsultas(); carregaEvol(); carregaProcs(); carregaOdo(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaAlertas();
     if (estado.financeiro) carregaFin(); renderFicha(); }
   if (emPac && !$("v-pacientes").hidden) { carregaPacientes(); renderPacientes(); }
   const emClin = !$("v-clinica").hidden;
@@ -1483,15 +1485,28 @@ async function carregaContatos() {
 const chaveDe = (cpf, nome) => soDigitos(cpf) || "n:" + slug(nome || "");
 
 /* junta, só na memória, todo mundo que já está em alguma lista */
+/* ===== QUEM É ESTA PESSOA =====
+   Esta função junta as listas todas por `chaveDe`, que é o CPF quando existe e
+   a chave de NOME quando não existe. Dois pacientes homônimos sem CPF caem na
+   mesma chave e viravam UMA pessoa só na tela, com um prontuário só. O nome
+   serve para buscar, nunca para dizer que duas linhas são a mesma pessoa.
+
+   Agora cada entrada carrega os ids do CADASTRO que caíram nela (`pids`), e
+   quando são dois ou mais a entrada é PARTIDA em uma por id. Cada metade fica
+   com os dados do seu próprio cadastro e com `pid` próprio, que é a identidade
+   usada por tudo que é clínico. A `chave` antiga continua junto, porque a ficha
+   de CRM (coleção `contatos`) ainda é gravada por ela. */
 function pessoasConhecidas() {
   const mapa = new Map();
-  const põe = (cpf, nome, tel, fonte) => {
+  const põe = (cpf, nome, tel, fonte, pid) => {
     if (!nome) return;
     const k = chaveDe(cpf, nome);
-    const p = mapa.get(k) || { chave: k, cpf: soDigitos(cpf), nome, telefone: "", fontes: new Set() };
+    const p = mapa.get(k) || { chave: k, cpf: soDigitos(cpf), nome, telefone: "",
+      fontes: new Set(), pids: [] };
     if (!p.cpf && soDigitos(cpf)) p.cpf = soDigitos(cpf);
     if (!p.telefone && tel) p.telefone = tel;
     if (nome.length > p.nome.length) p.nome = nome;
+    if (pid && !p.pids.includes(pid)) p.pids.push(pid);
     p.fontes.add(fonte);
     mapa.set(k, p);
   };
@@ -1500,9 +1515,129 @@ function pessoasConhecidas() {
   (estado.fin || []).forEach(f => põe(f.cpf, f.nome, f.telefone, "Financeiro"));
   (estado.recup || []).forEach(r => põe(r.cpf, r.nome, r.telefone, "Recuperação"));
   (estado.pacientes || []).forEach(x => põe(x.cpf, x.nome, x.telefone, "Prospecção"));
-  (estado.base || []).forEach(x => põe(x.cpf, x.nome, x.telefone, "Cadastro"));
+  (estado.base || []).forEach(x => põe(x.cpf, x.nome, x.telefone, "Cadastro", x.id));
   (estado.contatos || []).forEach(c => põe(c.cpf, c.nome, c.telefone, "Ficha"));
-  return mapa;
+
+  const saida = new Map();
+  for (const [k, p] of mapa) {
+    const pids = p.pids || [];
+    if (pids.length <= 1) {
+      const c = pids[0] ? (estado.base || []).find(x => x.id === pids[0]) || {} : null;
+      saida.set(k, { ...p, ref: k, pid: pids[0] || "", homonimos: 1,
+        /* com cadastro próprio, o telefone é o do cadastro, não o agregado */
+        telefone: c ? String(c.telefone || "").trim() : p.telefone });
+      continue;
+    }
+    /* dois ou mais cadastros na mesma chave: são pessoas diferentes */
+    pids.forEach(pid => {
+      const c = (estado.base || []).find(x => x.id === pid) || {};
+      saida.set("pid:" + pid, { ...p, ref: "pid:" + pid, chave: k, pid, homonimos: pids.length,
+        nome: c.nome || p.nome,
+        cpf: soDigitos(c.cpf) || p.cpf,
+        /* telefone do PRÓPRIO cadastro. O agregado é do grupo de homônimos e
+           podia ser o telefone do outro paciente. */
+        telefone: String(c.telefone || "").trim(),
+        idade: Number.isFinite(c.idade) ? c.idade : undefined });
+    });
+  }
+  return saida;
+}
+
+/* O id ESTÁVEL do cadastro desta pessoa, ou "" quando não dá para saber qual é.
+   Tudo que é clínico passa por aqui: sem id, não se lê nem se grava nada. */
+const pidClinico = p => {
+  if (!p) return "";
+  if (p.pid) return p.pid;
+  const pids = p.pids || [];
+  return pids.length === 1 ? pids[0] : "";
+};
+const chaveClinica = p => { const id = pidClinico(p); return id ? "pid:" + id : ""; };
+
+/* Quantos cadastros SEM CPF dividem a chave de nome desta pessoa. Serve para
+   dizer se um registro antigo guardado nessa chave pode ou não ser atribuído. */
+const cadastrosNaChaveDeNome = p => {
+  const k = "n:" + slug(p && p.nome || "");
+  return (estado.base || []).filter(x => chaveDe(x.cpf, x.nome) === k).length;
+};
+/* o mesmo, para uma chave avulsa vinda de um link antigo */
+const cadastrosNaChave = chave =>
+  (estado.base || []).filter(x => chaveDe(x.cpf, x.nome) === String(chave)).length;
+
+/* Acha a pessoa por referência. `pid:<id>` vale para QUALQUER cadastro, tenha
+   ele homônimo ou não: quando a pessoa é única, a entrada continua guardada
+   pela chave antiga, então procurar só pela chave `pid:` não a encontrava e o
+   link da lista de Cadastro não abria nada. */
+function achaPessoa(ref) {
+  const m = pessoasConhecidas();
+  const direto = m.get(ref);
+  if (direto) return direto;
+  if (/^pid:/.test(String(ref))) {
+    const id = String(ref).slice(4);
+    for (const v of m.values()) if (v.pid === id || (v.pids || []).length === 1 && v.pids[0] === id) return v;
+  }
+  return null;
+}
+
+/* ===== HISTÓRICO ANTIGO, NÃO MIGRADO =====
+   Antes desta rodada o prontuário e o odontograma moravam em chaves que não
+   identificam a pessoa: o CPF, quando havia, e "n:<nome>" quando não havia.
+   O CPF identifica. A chave de nome é a MESMA para todos os homônimos.
+   Por isso nada é atribuído, mesclado nem apagado aqui: o que existe aparece
+   como aviso, com a chave onde está guardado, e a conferência é humana.
+   Esta rodada NÃO migra nada. */
+function legadoDe(mapa, p) {
+  if (!mapa || !p) return null;
+  const cpf = soDigitos(p.cpf);
+  const kNome = "n:" + slug(p.nome || "");
+  const kMin = chaveMinuscula(p.nome);
+  const doCpf = cpf ? mapa[cpf] || null : null;
+  const doNome = mapa[kNome] || mapa[kMin] || null;
+  if (!doCpf && !doNome) return null;
+  return { doCpf, doNome,
+    chaveNome: mapa[kNome] ? kNome : (mapa[kMin] ? kMin : kNome),
+    chaveCpf: cpf, cadastrosNaChave: cadastrosNaChaveDeNome(p) };
+}
+const odoLegadoDe = p => legadoDe(estado.odo, p);
+
+const quandoDe = x => x && x.em ? " · última alteração em " + dataBr(String(x.em).slice(0, 10)) : "";
+const tamanhoLegado = (tipo, x) => {
+  if (!x) return "";
+  if (tipo === "odontograma")
+    return Object.values(x.dentes || {}).reduce((s, t) => s + Object.keys(t || {}).length, 0) + " faces marcadas";
+  return (x.itens || []).length + " registro" + ((x.itens || []).length === 1 ? "" : "s");
+};
+
+function avisoLegado(tipo, l) {
+  const rot = tipo === "odontograma" ? "odontograma" : "prontuário";
+  const partes = [];
+  if (l.doCpf) partes.push(
+    `<p style="margin:0 0 6px"><strong>Há um ${rot} antigo na chave de CPF desta pessoa</strong> ` +
+    `(<code>${esc(l.chaveCpf)}</code>, ${esc(tamanhoLegado(tipo, l.doCpf))}${esc(quandoDe(l.doCpf))}). ` +
+    `O CPF identifica a pessoa, mas este registro <strong>não foi copiado</strong> para cá: ` +
+    `copiar é decisão de quem confere, não do sistema.</p>`);
+  if (l.doNome) partes.push(
+    `<p style="margin:0"><strong>Há um ${rot} antigo guardado na chave de nome</strong> ` +
+    `(<code>${esc(l.chaveNome)}</code>, ${esc(tamanhoLegado(tipo, l.doNome))}${esc(quandoDe(l.doNome))}). ` +
+    (l.cadastrosNaChave > 1
+      ? `Essa chave é <strong>compartilhada por ${l.cadastrosNaChave} cadastros com este mesmo nome</strong>, ` +
+        `então não dá para dizer de quem é. Nada foi atribuído a ninguém.`
+      : `Hoje só um cadastro usa esse nome, mas a chave de nome não identifica a pessoa. ` +
+        `Nada foi atribuído automaticamente.`) +
+    ` Encaminhe para conferência da responsável clínica.</p>`);
+  if (!partes.length) return "";
+  return `<div class="aviso-legado">` + partes.join("") + `</div>`;
+}
+
+function blocoSemIdentidade(titulo, p) {
+  const quantos = cadastrosNaChaveDeNome(p);
+  return `<h4 style="margin:18px 0 8px">${esc(titulo)}</h4>` +
+    `<div class="aviso-login" style="margin:0"><strong>Identidade do paciente não resolvida.</strong> ` +
+    (quantos > 1
+      ? `Existem ${quantos} cadastros com este mesmo nome e nenhum CPF para separá-los. `
+      : `Esta pessoa ainda não tem um cadastro próprio no sistema. `) +
+    `Nada clínico é lido nem gravado sem um cadastro único, porque o risco é o registro ` +
+    `de uma pessoa aparecer na ficha de outra. Abra a aba Cadastro, escolha o cadastro ` +
+    `certo e volte por ele.</div>`;
 }
 
 /* o que as outras abas sabem desta pessoa, calculado na hora */
@@ -1536,6 +1671,146 @@ function fatosDe(p) {
 }
 
 function fichaDe(chave) { return (estado.contatos || []).find(c => c.chave === chave) || null; }
+
+/* ===== ALERTA CLÍNICO =====
+   Alergia, gestação, anticoagulante. É a informação que, estando na pessoa
+   errada, machuca. Ela morava em `contatos/<chave>.alerta`, uma string por
+   CHAVE: todos os homônimos sem CPF liam e gravavam o mesmo campo.
+
+   Agora o alerta que vale mora em `contatos/<chave>.alertasPorPid[<pid>]`, no
+   mesmo documento, para não reestruturar o funil, mas endereçado pelo id
+   estável do cadastro. O campo antigo fica onde está, sem ser alterado nem
+   apagado, e só aparece como pendência de conferência. */
+function alertaDe(p, f) {
+  const pid = pidClinico(p);
+  /* ALERTA CLÍNICO EM DOCUMENTO PRÓPRIO.
+     O alerta morava dentro do documento de CRM (`contatos/<chave>`), primeiro
+     como um campo só e depois como o mapa `alertasPorPid`. Os dois ficavam
+     presos à chave: ao preencher o CPF de um cadastro que estava sem CPF, a
+     chave muda, a ficha passa a ser outro documento e o alerta sumia da tela,
+     embora ainda existisse no documento velho. Agora ele mora em
+     `alertas/<pid>`, endereçado pelo id do cadastro, que não muda quando o
+     nome é corrigido nem quando o CPF é preenchido.
+     O mapa antigo continua sendo LIDO e não é apagado. */
+  const doPid = pid
+    ? (estado.alertas || {})[pid] || (f && f.alertasPorPid || {})[pid] || null
+    : null;
+  /* O alerta ANTIGO pode estar em três chaves diferentes, porque os
+     importadores de épocas diferentes gravaram de jeitos diferentes: o CPF, a
+     chave de nome em maiúsculas e a mesma em minúsculas. Procurar só em
+     `p.chave` deixava um alerta de alergia invisível. Aqui a procura é nas
+     três, SÓ PARA LEITURA: a gravação continua indo para `p.chave`. */
+  const cpf = soDigitos(p && p.cpf);
+  const achaFicha = k => k ? (estado.contatos || []).find(c => c.chave === k) || null : null;
+  const fCpf = cpf ? achaFicha(cpf) : null;
+  const txt = x => (x && typeof x.alerta === "string" ? x.alerta : "").trim();
+  /* vale o primeiro texto NÃO VAZIO entre as chaves de nome, não o primeiro
+     documento achado: depois que esta rodada grava a ficha na chave em
+     maiúsculas, o alerta antigo da minúscula ficava invisível de novo. */
+  const legadoNome = [achaFicha("n:" + slug(p && p.nome || "")),
+    achaFicha(chaveMinuscula(p && p.nome)), f].map(txt).find(Boolean) || "";
+  /* o vínculo do legado só é confirmado quando a chave identifica a pessoa:
+     chave de CPF. Chave de nome é a mesma para todos os homônimos. */
+  const legadoCpf = txt(fCpf);
+  const confirmado = !!legadoCpf && cadastrosComOCpf(p) === 1;
+  return {
+    pid,
+    texto: doPid && typeof doPid.texto === "string" ? doPid.texto.trim() : "",
+    porNome: doPid && doPid.porNome || "", em: doPid && doPid.em || "",
+    legado: legadoCpf || legadoNome,
+    legadoConfirmado: confirmado,
+    legadoPendente: !!legadoNome && !confirmado,
+    cadastrosNaChave: cadastrosNaChaveDeNome(p),
+  };
+}
+const cadastrosComOCpf = p => {
+  const c = soDigitos(p && p.cpf);
+  return c ? (estado.base || []).filter(x => soDigitos(x.cpf) === c).length : 0;
+};
+
+function faixaAlerta(al) {
+  const partes = [];
+  if (al.texto) partes.push(`<div class="faixa-alerta" role="alert"><strong>Atenção</strong>` +
+    `${esc(al.texto)}` + (al.porNome ? ` <span class="sub">anotado por ${esc(al.porNome)}` +
+      (al.em ? " em " + esc(quandoFoi(al.em)) : "") + `</span>` : "") + `</div>`);
+  if (al.legadoPendente) partes.push(`<div class="faixa-alerta faixa-alerta-pend" role="alert">` +
+    `<strong>Alerta legado pendente de conferência</strong>` +
+    `Existe um alerta clínico antigo guardado na chave compartilhada ` +
+    (al.cadastrosNaChave > 1 ? `por ${al.cadastrosNaChave} cadastros com este mesmo nome` : `deste nome`) +
+    `. O conteúdo não é mostrado aqui porque não dá para dizer de quem é. ` +
+    `Confira com a responsável clínica e anote no campo de alerta desta pessoa.</div>`);
+  else if (al.legadoConfirmado && !al.texto) partes.push(
+    `<div class="faixa-alerta faixa-alerta-pend" role="alert">` +
+    `<strong>Alerta legado, ainda não transferido</strong>` +
+    `Há um alerta antigo na chave de CPF desta pessoa: ${esc(al.legado)}. ` +
+    `Ele não foi copiado sozinho. Confira e, se ainda valer, copie para o campo de alerta.</div>`);
+  return partes.join("");
+}
+
+function campoAlerta(p, al) {
+  if (!al.pid) return `<div class="campo" style="min-width:min(260px,100%)"><label>Alerta clínico</label>` +
+    `<p class="sub" style="margin:6px 0 0">Sem cadastro único, o alerta não é gravado: ` +
+    `ele iria para a chave de nome e apareceria na ficha do homônimo.</p></div>`;
+  return `<div class="campo" style="min-width:min(260px,100%)"><label for="fiAlerta">Alerta clínico</label>` +
+    `<input id="fiAlerta" placeholder="alergia, gestante, uso de anticoagulante" ` +
+    `value="${esc(al.texto).replace(/"/g, "&quot;")}">` +
+    (al.legadoConfirmado ? `<button type="button" class="btn-icone" id="fiAlertaCopia" ` +
+      `style="margin-top:6px">Copiar o alerta antigo para cá</button>` : "") + `</div>`;
+}
+
+/* grava o alerta no documento próprio da pessoa. Devolve "" quando deu certo
+   ou não havia o que fazer, e o motivo quando falhou, para a tela avisar em
+   vez de dar a ficha por salva com o alerta perdido. */
+async function salvaAlerta(p, digitado) {
+  const pid = pidClinico(p);
+  if (!pid) return "";                  /* sem id estável, não grava alerta */
+  /* o texto vem de quem chamou, lido ANTES de qualquer gravação: salvar a
+     ficha dispara o onSnapshot, a ficha se redesenha e o campo volta vazio
+     antes daqui. Lendo o campo neste ponto, o alerta era perdido em silêncio. */
+  if (typeof digitado !== "string") return "";
+  const texto = digitado.trim().slice(0, 300);
+  /* O QUE ESTAVA NA TELA, não o que estava na coleção nova.
+     Um paciente pode ter alerta só no mapa antigo `alertasPorPid`, sem
+     documento próprio. Comparando só com a coleção nova, apagar esse texto e
+     salvar dava "nada mudou": nada era gravado e o texto antigo voltava ao
+     reabrir a ficha. Agora a comparação é com o alerta EFETIVO, o mesmo que a
+     ficha mostrou, então apagar grava um documento de texto vazio e registra a
+     limpeza. O mapa antigo não é tocado: ele é histórico. */
+  const f = fichaDe(p.chave);
+  const doNovo = (estado.alertas || {})[pid];
+  const doLegado = (f && f.alertasPorPid || {})[pid];
+  const efetivo = String((doNovo ? doNovo.texto : (doLegado ? doLegado.texto : "")) || "").trim();
+  if (texto === efetivo) return "";     /* nada mudou, não grava à toa */
+  /* e se não havia nada e continua não havendo, não nasce documento vazio */
+  if (!texto && !doNovo && !efetivo) return "";
+  try {
+    if (!texto) await setDoc(doc(db, "alertas", pid), {
+      pid, texto: "", limpadoPor: estado.email, em: new Date().toISOString() });
+    else await setDoc(doc(db, "alertas", pid), {
+      pid, esquema: 2, texto, paciente: p.nome,
+      por: estado.email, porNome: estado.nome || estado.email, em: new Date().toISOString() });
+    return "";
+  } catch (e) {
+    return /permission|insufficient/i.test(String(e.message))
+      ? "o alerta clínico não foi salvo: o banco ainda não tem a regra da coleção de alertas"
+      : "o alerta clínico não foi salvo: " + e.message;
+  }
+}
+
+/* ===== TELEFONE =====
+   Para quem tem cadastro próprio, o telefone é o DO CADASTRO. O telefone
+   agregado vinha da junção das listas por chave de nome e podia ser o do
+   homônimo. Vazio é vazio, e a tela diz isso. */
+function telefoneDe(p) {
+  const pid = pidClinico(p);
+  if (pid) {
+    const c = (estado.base || []).find(x => x.id === pid) || {};
+    const t = String(c.telefone || "").trim();
+    return { numero: t, rotulo: t || "Sem telefone cadastrado", doCadastro: true };
+  }
+  const t = String((p && p.telefone) || "").trim();
+  return { numero: t, rotulo: t || "Sem telefone cadastrado", doCadastro: false };
+}
 
 function preencheFiltrosFi() {
   const e = $("fqEtapa"), r = $("fqResp");
@@ -1623,7 +1898,13 @@ function renderFicha() {
       return `<tr><td style="white-space:normal;max-width:240px">` +
         `<div class="nome-prof">${esc(p.nome)}</div>` +
         `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(cpfBr(p.cpf))}` +
-        (p.telefone ? ` · ${esc(p.telefone)}` : "") + `</div></td>` +
+        ` · ${esc(telefoneDe(p).rotulo)}` +
+        (Number.isFinite(p.idade) ? ` · ${p.idade} anos` : "") + `</div>` +
+        /* homônimos aparecem como linhas separadas, uma por cadastro, para a
+           recepção escolher a pessoa certa em vez de ver as duas como uma */
+        (p.homonimos > 1
+          ? `<span class="pill warn" title="Há ${p.homonimos} cadastros com este mesmo nome">` +
+            `1 de ${p.homonimos} com este nome</span>` : "") + `</td>` +
         `<td style="white-space:normal;max-width:190px">` +
         [...p.fontes].map(x => `<span class="pill neutro" style="margin:1px 2px 1px 0">${esc(x)}</span>`).join("") + `</td>` +
         `<td><span class="pill ${COR_ETAPA[et]}">${esc(ROT_ETAPA[et])}</span></td>` +
@@ -1633,22 +1914,128 @@ function renderFicha() {
           ? `<span class="pill ${atraso ? "crit" : "neutro"}">${esc(dataBr(f.passoData))}</span>` +
             (f.passoOque ? `<div class="pe" style="font-size:11.5px">${esc(f.passoOque)}</div>` : "")
           : `<span style="color:var(--muted)">—</span>`) + `</td>` +
-        `<td><button class="btn-icone" data-fiabre="${esc(p.chave)}">Abrir ficha</button></td></tr>`;
+        `<td><button class="btn-icone" data-fiabre="${esc(p.ref || p.chave)}">Abrir ficha</button></td></tr>`;
     }).join("") + `</tbody>` +
     (lista.length > 300 ? `<tfoot><tr><td colspan="6" class="pe">Mostrando as 300 primeiras. Refine a busca.</td></tr></tfoot>` : "");
 }
 
+/* Campos de texto da ficha que a pessoa pode estar preenchendo. A ficha é
+   redesenhada inteira a cada atualização do banco, e qualquer atualização de
+   qualquer um dos onSnapshot derrubava o que estava escrito e ainda não tinha
+   sido salvo: a evolução que o dentista estava digitando, o alerta, o motivo
+   do lembrete, o texto do adendo. Agora o conteúdo é guardado antes de
+   redesenhar e devolvido depois, preso ao paciente aberto. */
+const CAMPOS_EM_EDICAO = ["fiAlerta", "evTexto", "fiTexto", "lembMotivo", "pcNome", "fiPassoOque"];
+/* de quem é a ficha que está DESENHADA agora. Não dá para usar `fiAtual`: ao
+   trocar de paciente, `fiAtual` já é o novo quando o redesenho começa, e o que
+   está escrito na tela ainda é do anterior. Usando `fiAtual` o texto do
+   homônimo passava para a ficha do outro, que é justamente o que não pode. */
+let fichaNaTela = "";
+
+/* ===== O CLIQUE QUE SE PERDIA =====
+   A ficha é redesenhada inteira a cada atualização que chega do Firestore. O
+   navegador só cria o evento `click` quando o apertar e o soltar caem no MESMO
+   elemento. Se um redesenho acontecia entre apertar e soltar, o botão era
+   substituído e o clique simplesmente não nascia: a pessoa apertava Salvar,
+   nenhum aviso aparecia e nada era gravado. Medido com ouvinte no próprio
+   botão: zero cliques recebidos.
+
+   A correção é na causa, não no botão: enquanto alguém está apertando algo
+   dentro da ficha, o redesenho ESPERA. A atualização não é descartada — fica
+   marcada e acontece assim que a interação termina. Assim o acionamento
+   continua sendo o nativo, por mouse, toque ou teclado (Enter e Espaço), e
+   nada é gravado ao pressionar: só no clique, como sempre foi. */
+let apertandoNaFicha = false, redesenhoAdiado = false, apertoTimer = 0;
+
+const dentroDaFicha = el => !!(el && el.closest && el.closest("#fiAberta"));
+
+function comecaAperto() {
+  apertandoNaFicha = true;
+  clearTimeout(apertoTimer);
+  /* válvula de segurança: se o soltar se perder (o ponteiro saiu da janela, a
+     aba mudou), o redesenho não pode ficar parado para sempre */
+  apertoTimer = setTimeout(terminaAperto, 2500);
+}
+function terminaAperto() {
+  if (!apertandoNaFicha) return;
+  apertandoNaFicha = false;
+  clearTimeout(apertoTimer);
+  if (redesenhoAdiado) { redesenhoAdiado = false; renderFichaAberta(); }
+}
+
+document.addEventListener("pointerdown", e => { if (dentroDaFicha(e.target)) comecaAperto(); }, true);
+/* o `click` nasce depois do `pointerup`; soltar só libera no próximo ciclo
+   para o clique chegar ao botão antes de qualquer redesenho */
+document.addEventListener("pointerup", () => { if (apertandoNaFicha) setTimeout(terminaAperto, 0); }, true);
+document.addEventListener("pointercancel", terminaAperto, true);
+/* na bolha: roda depois do manipulador do próprio botão */
+document.addEventListener("click", () => { if (apertandoNaFicha) terminaAperto(); });
+document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " " || e.key === "Spacebar") && dentroDaFicha(e.target)) comecaAperto();
+}, true);
+document.addEventListener("keyup", () => { if (apertandoNaFicha) setTimeout(terminaAperto, 0); }, true);
+window.addEventListener("blur", terminaAperto);
+
+/* ===== UMA GRAVAÇÃO POR VEZ =====
+   Toque duplo, ou um redesenho que recria o botão habilitado no meio do
+   salvamento, não podem virar dois registros. A trava é por ação E por
+   paciente, então salvar a ficha de A não bloqueia a de B. */
+const SALVANDO = new Set();
+const travaDe = (acao, pid) => acao + "|" + (pid || "");
+const estaSalvando = (acao, pid) => SALVANDO.has(travaDe(acao, pid));
+
+/* botões que precisam nascer desabilitados quando a ação já está em andamento,
+   porque o redesenho os recria do zero */
+const BOTOES_DE_SALVAR = {
+  fiSalvar: "ficha", evSalvar: "evolucao", evRascunho: "evolucao",
+  pcSalvar: "procedimento", lembSalvar: "lembrete", odoSalvar: "odontograma",
+};
+function marcaBotoesSalvando() {
+  const pid = pidClinico(fiAtual);
+  Object.entries(BOTOES_DE_SALVAR).forEach(([id, acao]) => {
+    const el = $(id);
+    if (el && estaSalvando(acao, pid)) el.disabled = true;
+  });
+  document.querySelectorAll("[data-evadendo]").forEach(el => {
+    if (estaSalvando("adendo:" + el.getAttribute("data-evadendo"), pid)) el.disabled = true;
+  });
+}
+function guardaDigitado() {
+  const g = { pid: fichaNaTela, valores: {} };
+  /* guarda TAMBÉM o campo vazio. Guardando só o preenchido, apagar não
+     sobrevivia ao redesenho: o alerta que vem do mapa antigo era reposto no
+     campo a cada atualização do banco, e no salvamento o texto apagado já
+     tinha voltado. Resultado: não dava para apagar um alerta legado. */
+  CAMPOS_EM_EDICAO.forEach(id => { const el = $(id); if (el) g.valores[id] = el.value; });
+  document.querySelectorAll('[id^="evAd-"]').forEach(el => { g.valores[el.id] = el.value; });
+  return g;
+}
+function devolveDigitado(g) {
+  if (!g || !g.pid || g.pid !== pidClinico(fiAtual)) return;   /* nunca para outra pessoa */
+  Object.entries(g.valores).forEach(([id, v]) => {
+    const el = $(id);
+    /* o que está na tela vale mais que o que o redesenho trouxe: enquanto a
+       ficha está aberta, quem manda no campo é quem está escrevendo nele */
+    if (el && el.value !== v) el.value = v;
+  });
+}
+
 function renderFichaAberta() {
   const cx = $("fiAberta");
-  if (!fiAtual) { cx.hidden = true; return; }
+  /* alguém está apertando algo aqui dentro: a atualização não é descartada,
+     fica marcada e o desenho acontece assim que a pessoa soltar */
+  if (apertandoNaFicha) { redesenhoAdiado = true; return; }
+  if (!fiAtual) { cx.hidden = true; fichaNaTela = ""; return; }
+  const digitado = guardaDigitado();
   const p = fiAtual, f = fichaDe(p.chave), ft = fatosDe(p);
   const et = f?.etapa || "novo";
   const hist = [...(f?.interacoes || [])].sort((a, b) => String(b.em).localeCompare(String(a.em)));
   cx.hidden = false;
+  const al = alertaDe(p, f);
   cx.innerHTML =
-    (f?.alerta ? `<div class="faixa-alerta" role="alert"><strong>Atenção</strong>${esc(f.alerta)}</div>` : "") +
+    faixaAlerta(al) +
     `<div class="bloco-topo"><h3>${esc(p.nome)}</h3>` +
-    `<span class="sub">${esc(cpfBr(p.cpf) || "sem CPF")}${p.telefone ? " · " + esc(p.telefone) : ""}</span>` +
+    `<span class="sub">${esc(cpfBr(p.cpf) || "sem CPF")} · ${esc(telefoneDe(p).rotulo)}</span>` +
     `<button class="btn-icone" id="fiFechar" style="margin-left:auto">Fechar ficha</button></div>` +
     `<div class="bloco-corpo">` +
 
@@ -1666,21 +2053,33 @@ function renderFichaAberta() {
       ft.perdido?.ultima ? "última consulta " + dataBr(ft.perdido.ultima) : "") +
     `</div>` +
 
+    /* ===== O CLÍNICO VEM PRIMEIRO =====
+       Odontograma, evoluções recentes e o botão de registrar nova evolução
+       ficam no alto da ficha, visíveis juntos. Antes estavam depois do funil,
+       do registro de contato e da linha do tempo: o dentista precisava rolar
+       a ficha inteira de CRM para chegar no prontuário. No monitor as duas
+       colunas aparecem lado a lado; abaixo de 1100px empilham em sequência,
+       sem aba nenhuma. */
+    `<div class="ficha-clinica">` +
+    `<div>` + blocoOdontograma(p) + `</div>` +
+    `<div>` + blocoEvolucao(p) + blocoLembrete(p) + `</div>` +
+    `</div>` +
+    blocoProcedimentos(p) +
+
     /* funil */
+    `<h4 style="margin:22px 0 8px">Relacionamento e contato</h4>` +
     `<div class="linha-form">` +
     `<div class="campo"><label for="fiEtapa">Etapa do funil</label><select id="fiEtapa">` +
     ETAPAS.map(x => `<option value="${x[0]}"${x[0] === et ? " selected" : ""}>${x[1]}</option>`).join("") +
     `</select></div>` +
     `<div class="campo"><label for="fiResp">Responsável</label>` +
     `<input id="fiResp" list="listaEquipe" value="${esc(f?.responsavel || estado.nome || "")}"></div>` +
-    `<div class="campo" style="min-width:260px"><label for="fiAlerta">Alerta clínico</label>` +
-    `<input id="fiAlerta" placeholder="alergia, gestante, uso de anticoagulante" ` +
-    `value="${esc(f?.alerta || "").replace(/"/g, "&quot;")}"></div>` +
+    campoAlerta(p, al) +
     `<div class="campo"><label for="fiOrigem">Como chegou</label>` +
     `<input id="fiOrigem" list="listaOrigens" value="${esc(f?.origem || "")}" placeholder="Instagram, indicação, Vida Mais..."></div>` +
     `<div class="campo"><label for="fiPassoData">Próximo passo em</label>` +
     `<input type="date" id="fiPassoData" value="${esc(f?.passoData || "")}"></div>` +
-    `<div class="campo" style="min-width:220px"><label for="fiPassoOque">Qual é o próximo passo</label>` +
+    `<div class="campo" style="min-width:min(220px,100%)"><label for="fiPassoOque">Qual é o próximo passo</label>` +
     `<input id="fiPassoOque" value="${esc(f?.passoOque || "")}" placeholder="ligar, mandar orçamento..."></div>` +
     `<div class="campo" style="align-self:end"><button class="btn" id="fiSalvar">Salvar</button></div>` +
     `</div>` +
@@ -1689,7 +2088,7 @@ function renderFichaAberta() {
     `<div class="linha-form" style="margin-top:4px">` +
     `<div class="campo"><label for="fiCanal">Registrar contato por</label><select id="fiCanal">` +
     CANAIS.map(c => `<option>${c}</option>`).join("") + `</select></div>` +
-    `<div class="campo" style="min-width:300px"><label for="fiTexto">O que aconteceu</label>` +
+    `<div class="campo" style="min-width:min(300px,100%)"><label for="fiTexto">O que aconteceu</label>` +
     `<input id="fiTexto" placeholder="atendeu, pediu para ligar na segunda..."></div>` +
     `<div class="campo" style="align-self:end"><button class="btn" id="fiAddInt">Registrar contato</button></div>` +
     `</div>` +
@@ -1709,18 +2108,80 @@ function renderFichaAberta() {
       : `<div class="vazio"><strong>Nada registrado ainda</strong>Todo contato que a equipe registrar aparece aqui, com data e nome de quem fez.</div>`) +
 
     /* odontograma, procedimentos com antes e depois, e consultas */
-    blocoOdontograma(p) +
-    blocoProcedimentos(p) +
-    blocoEvolucao(p) +
     blocoConsultas(p) +
     `</div>`;
 
   if ($("pcSalvar")) $("pcSalvar").onclick = () => salvaProcedimento(p);
-  if ($("evSalvar")) $("evSalvar").onclick = () => salvaEvol(p);
+  /* evolução: rascunho, finalização e adendo */
+  const novoTexto = () => ($("evTexto")?.value || "").trim();
+  const novoCro = () => $("evCro")?.value || "";
+  if ($("evRascunho")) $("evRascunho").onclick = e =>
+    gravaEvolucao(p, { texto: novoTexto(), cro: novoCro(), finalizar: false, botao: e.target });
+  if ($("evSalvar")) $("evSalvar").onclick = e =>
+    gravaEvolucao(p, { texto: novoTexto(), cro: novoCro(), finalizar: true, botao: e.target });
+  cx.querySelectorAll("[data-evrasc]").forEach(b => b.onclick = () => {
+    const id = b.getAttribute("data-evrasc");
+    gravaEvolucao(p, { id, texto: ($("evEd-" + id)?.value || "").trim(),
+      cro: $("evEdCro-" + id)?.value || "", finalizar: false, botao: b });
+  });
+  cx.querySelectorAll("[data-evfim]").forEach(b => b.onclick = () => {
+    const id = b.getAttribute("data-evfim");
+    gravaEvolucao(p, { id, texto: ($("evEd-" + id)?.value || "").trim(),
+      cro: $("evEdCro-" + id)?.value || "", finalizar: true, botao: b });
+  });
+  cx.querySelectorAll("[data-evadendo]").forEach(b => b.onclick = () => {
+    const id = b.getAttribute("data-evadendo");
+    gravaAdendo(p, id, ($("evAd-" + id)?.value || "").trim(), $("evAdCro-" + id)?.value || "", b);
+  });
+  /* abre e fecha o formulário de adendo por pedido */
+  /* abrir e fechar o adendo é tratado no ouvinte delegado de `ligaExtras`,
+     como o resto do sistema. Medido: um `onclick` posto aqui não chegava a
+     rodar no clique de verdade, porque a ficha se redesenha e troca o botão. */
+  /* lembrete de contato: o atalho só PREENCHE a data, para ela aparecer na
+     tela antes de salvar. Quem grava é o botão de criar. */
+  cx.querySelectorAll("[data-lembprazo]").forEach(b => b.onclick = () => {
+    const k = b.getAttribute("data-lembprazo");
+    const meses = (PRAZOS_LEMBRETE.find(x => x[0] === k) || [])[2] || 0;
+    if (!meses || !$("lembData")) return;
+    $("lembData").value = dataEmMeses(meses);
+    cx.querySelectorAll("[data-lembprazo]").forEach(x => x.classList.toggle("ativo", x === b));
+    if ($("lembAviso")) $("lembAviso").textContent =
+      "Vai ficar para " + dataBr($("lembData").value) + ". Confira e clique em criar lembrete.";
+  });
+  if ($("lembData")) $("lembData").oninput = () => {
+    cx.querySelectorAll("[data-lembprazo]").forEach(x => x.classList.remove("ativo"));
+    if ($("lembAviso") && $("lembData").value) $("lembAviso").textContent =
+      "Vai ficar para " + dataBr($("lembData").value) + ". Confira e clique em criar lembrete.";
+  };
+  if ($("lembSalvar")) $("lembSalvar").onclick = e => criaLembrete(p, e.target);
+  /* copiar o alerta antigo para esta pessoa é um CLIQUE, nunca automático */
+  if ($("fiAlertaCopia")) $("fiAlertaCopia").onclick = () => {
+    const al = alertaDe(p, fichaDe(p.chave));
+    if ($("fiAlerta") && al.legado) {
+      $("fiAlerta").value = al.legado;
+      $("fiAlerta").focus();
+      toast("Confira o texto e salve a ficha");
+    }
+  };
+  /* desenho em andamento não pode ficar escondido: quem volta à ficha precisa
+     saber que aquilo ainda não foi para o prontuário */
+  if ($("odoAviso") && rascunhoOdoDe(pidClinico(p)))
+    $("odoAviso").textContent = "Há marcações ainda não salvas neste odontograma. Clique em Salvar odontograma.";
   if ($("odoMapa")) {
-    $("odoMapa").onclick = aplicaOdo;
+    /* toque reconhecido por apertar e soltar na mesma face, sem depender do
+       evento `click`, que não nasce quando a ficha se redesenha no meio */
+    $("odoMapa").onpointerdown = odoPressiona;
+    $("odoMapa").onpointerup = odoSolta;
+    $("odoMapa").onpointercancel = () => { odoApertado = null; };
+    $("odoMapa").onpointerleave = () => { odoApertado = null; };
     $("odoSalvar").onclick = () => salvaOdo(p);
-    $("odoLimpar").onclick = () => { odoRascunho = {}; 
+    $("odoLimpar").onclick = () => {
+      /* limpar também é edição: pertence a um pid, não ao sistema */
+      const pid = pidClinico(p);
+      if (!pid) { $("odoAviso").textContent =
+        "Não dá para editar: este paciente não tem um cadastro único para identificar o odontograma."; return; }
+      odoRascunhos[pid] = { pid, dentes: {} };
+      odoRascunho = odoRascunhos[pid];
       $("odoMapa").innerHTML = arcadaSVG(DENTES_CIMA, {}, true) + arcadaSVG(DENTES_BAIXO, {}, false);
       $("odoAviso").textContent = "Marcações apagadas na tela. Clique em Salvar para valer."; };
     cx.querySelectorAll("[data-tinta]").forEach(b => b.onclick = () => {
@@ -1728,23 +2189,49 @@ function renderFichaAberta() {
       cx.querySelectorAll("[data-tinta]").forEach(x => x.classList.toggle("ativo", x === b));
     });
   }
-  $("fiFechar").onclick = () => { fiAtual = null; renderFichaAberta(); };
+  /* fechar a ficha não joga fora o desenho em andamento: ele fica guardado
+     para quando a pessoa voltar */
+  $("fiFechar").onclick = () => { fiAtual = null; odoRascunho = null; renderFichaAberta(); };
   $("fiSalvar").onclick = () => salvaFicha(p);
   $("fiAddInt").onclick = () => addInteracao(p);
+  /* por último: registra de quem é a ficha agora na tela, devolve o que a
+     pessoa já tinha escrito e este redesenho acabou de apagar, e mantém
+     desabilitado o botão de uma gravação que ainda está em andamento */
+  fichaNaTela = pidClinico(p);
+  devolveDigitado(digitado);
+  marcaBotoesSalvando();
+  /* as fotos entram agora, pela API do DOM, e não pelo HTML */
+  ligaFotos(procsDe(p));
 }
 
 function baseFicha(p) {
-  return { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, telefone: p.telefone || "" };
+  /* o telefone guardado na ficha é o do cadastro desta pessoa, quando ela tem
+     cadastro próprio: o agregado podia ser o do homônimo */
+  return { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, telefone: telefoneDe(p).numero };
 }
 async function salvaFicha(p) {
+  const trava = travaDe("ficha", pidClinico(p));
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  const bt = $("fiSalvar");
+  if (bt) bt.disabled = true;
   const f = fichaDe(p.chave);
+  /* lido ANTES de gravar: a gravação redesenha a ficha e esvazia o campo */
+  const alertaDigitado = $("fiAlerta") ? String($("fiAlerta").value || "") : null;
   const dados = { ...baseFicha(p), ...(f || {}),
     etapa: $("fiEtapa").value,
     responsavel: $("fiResp").value.trim(),
     origem: $("fiOrigem").value.trim(),
     passoData: $("fiPassoData").value || "",
     passoOque: $("fiPassoOque").value.trim(),
-    alerta: ($("fiAlerta")?.value || "").trim(),
+    /* ALERTA CLÍNICO: SAIU DAQUI.
+       O campo `alerta` (uma string só, vista e gravada por todos os homônimos
+       sem CPF) e o mapa `alertasPorPid` continuam no documento, intocados,
+       como histórico. O alerta que vale mora em `alertas/<pid>`, gravado
+       separadamente por `salvaAlerta`, porque este documento de CRM é
+       endereçado por uma chave que muda quando o CPF é preenchido. */
+    alerta: f?.alerta || "",
+    ...(f?.alertasPorPid ? { alertasPorPid: f.alertasPorPid } : {}),
     interacoes: f?.interacoes || [],
     criadoPor: f?.criadoPor || estado.email, criadoEm: f?.criadoEm || new Date().toISOString(),
     porNome: estado.nome, por: estado.email, em: new Date().toISOString() };
@@ -1753,8 +2240,15 @@ async function salvaFicha(p) {
     if (!f) registra("Abriu ficha de paciente", p.nome, "");
     else if (f.etapa !== dados.etapa)
       registra("Mudou etapa do funil", p.nome, (ROT_ETAPA[f.etapa] || f.etapa || "novo") + " para " + ROT_ETAPA[dados.etapa]);
-    toast("Ficha salva");
-  } catch (e) { toast("Não consegui salvar a ficha"); }
+    /* o alerta é outro documento: se ele falhar, a pessoa precisa saber, senão
+       sai daqui achando que a alergia ficou registrada */
+    const erroAlerta = await salvaAlerta(p, alertaDigitado);
+    const mesma = pidClinico(fiAtual) === pidClinico(p);
+    const quem = mesma ? "" : " de " + p.nome;
+    toast(erroAlerta ? "Ficha" + quem + " salva, mas " + erroAlerta : "Ficha" + quem + " salva");
+  } catch (e) {
+    toast("Não consegui salvar a ficha: " + e.message);
+  } finally { SALVANDO.delete(trava); const b = $("fiSalvar"); if (b) b.disabled = false; }
 }
 async function addInteracao(p) {
   const texto = $("fiTexto").value.trim();
@@ -1786,8 +2280,10 @@ document.addEventListener("click", e => {
   const b = e.target.closest?.("[data-fiabre]");
   if (!b) return;
   const k = b.getAttribute("data-fiabre");
-  odoRascunho = null;
-  fiAtual = pessoasConhecidas().get(k) || null;
+  fiAtual = achaPessoa(k);
+  /* retoma o desenho em andamento DESTE paciente, se houver; o dos outros
+     continua guardado e não aparece aqui */
+  retomaRascunhoOdo(pidClinico(fiAtual));
   renderFichaAberta();
   $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" });
 });
@@ -5839,8 +6335,168 @@ function preencheQuemTarefa() {
   sel.value = atual;
 }
 
+/* ===== LEMBRETES DE CONTATO =====
+   É um lembrete para a secretaria LIGAR, não uma consulta. Mora em `tarefas`,
+   que já tem dono, prazo e situação, e por isso não ocupa cadeira na grade, não
+   dispara WhatsApp e não entra nas listas de retorno, que são calculadas por
+   outra conta. O vínculo com o paciente é o `pid`, nunca o nome. */
+const ehLembrete = x => x && x.tipo === "lembrete-contato";
+const lembretesDe = p => {
+  const pid = pidClinico(p);
+  if (!pid) return [];
+  return (estado.tar || []).filter(x => ehLembrete(x) && x.pid === pid)
+    .sort((a, b) => String(a.prazo || "9999").localeCompare(String(b.prazo || "9999")));
+};
+const PRAZOS_LEMBRETE = [["4m", "4 meses", 4], ["6m", "6 meses", 6], ["12m", "1 ano", 12]];
+const dataEmMeses = m => {
+  const d = new Date();
+  d.setMonth(d.getMonth() + m);
+  return d.toISOString().slice(0, 10);
+};
+
+function blocoLembrete(p) {
+  if (!chaveClinica(p)) return "";
+  const meus = lembretesDe(p);
+  const hj = hojeIso();
+  return `<h4 style="margin:18px 0 8px">Lembrar de contatar</h4>` +
+    (meus.length
+      ? `<ul class="evol" style="margin:0 0 10px">` + meus.map(x => {
+          const venceu = x.situacao !== "feita" && x.prazo && x.prazo < hj;
+          return `<li><div class="evol-topo"><strong>${esc(dataBr(x.prazo))}</strong>` +
+            `<span class="sub">${esc(x.quem) || "sem responsável"}</span>` +
+            (x.situacao === "feita"
+              ? `<span class="pill ok">contato feito</span>`
+              : venceu ? `<span class="pill crit">vencido</span>` : `<span class="pill neutro">agendado</span>`) +
+            `</div>` + (x.motivo ? `<p>${esc(x.motivo)}</p>` : "") +
+            (x.situacao === "feita" ? "" :
+              `<div class="linha-form" style="margin-top:4px">` +
+              `<button class="btn-icone" data-lembok="${esc(x.id)}">Marcar como contatado</button>` +
+              `<button class="btn-icone" data-lembadia="${esc(x.id)}">Adiar 30 dias</button></div>`) +
+            `</li>`;
+        }).join("") + `</ul>`
+      : "") +
+    `<div class="bloco-form">` +
+    `<div class="linha-form" style="align-items:end">` +
+    `<div class="campo"><label>Quando contatar</label>` +
+    `<div class="ag-cores" role="group" aria-label="Quando contatar">` +
+    PRAZOS_LEMBRETE.map(([k, rot]) =>
+      `<button type="button" class="btn-icone" data-lembprazo="${k}">${rot}</button>`).join("") +
+    `</div></div>` +
+    `<div class="campo"><label for="lembData">Data escolhida</label>` +
+    `<input type="date" id="lembData" value=""></div>` +
+    `<div class="campo"><label for="lembQuem">Responsável</label>` +
+    `<input id="lembQuem" list="listaEquipe" value="${esc(estado.nome || "")}"></div>` +
+    /* min() em vez de min-width fixo: dentro da coluna estreita da ficha, um
+       campo de 240px fixos empurrava a linha para fora da tela no tablet */
+    `<div class="campo" style="min-width:min(240px,100%)"><label for="lembMotivo">Motivo, opcional</label>` +
+    `<input id="lembMotivo" placeholder="retorno de canal, avaliar prótese..."></div>` +
+    `<div class="campo campo-botao"><button class="btn" id="lembSalvar">Criar lembrete</button></div>` +
+    `</div>` +
+    `<p class="sub" id="lembAviso">Escolha um atalho ou uma data. A data aparece no campo antes de salvar. ` +
+    `O lembrete <strong>não marca consulta</strong>: não ocupa cadeira na agenda e não manda mensagem sozinho.</p>` +
+    `</div>`;
+}
+
+async function criaLembrete(p, botao) {
+  const pid = pidClinico(p);
+  const av = $("lembAviso");
+  if (!pid) { if (av) av.textContent = "Sem cadastro único, não dá para vincular o lembrete ao paciente."; return; }
+  const data = $("lembData")?.value || "";
+  if (!data) { if (av) av.textContent = "Escolha quando contatar: um dos atalhos ou uma data."; return; }
+  if (data < hojeIso()) { if (av) av.textContent = "Essa data já passou. Escolha uma data de hoje em diante."; return; }
+  const trava = travaDe("lembrete", pid);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  /* lido da tela AGORA, antes de qualquer espera */
+  const motivo = ($("lembMotivo")?.value || "").trim().slice(0, 300);
+  const quem = ($("lembQuem")?.value || "").trim();
+  if (botao) botao.disabled = true;
+  const id = novoId("lemb");
+  try {
+    await setDoc(doc(db, "tarefas", id), {
+      id, tipo: "lembrete-contato", pid, paciente: p.nome,
+      /* telefone do cadastro desta pessoa. Vazio fica vazio: a secretaria vê
+         "Sem telefone cadastrado" em vez do número de um homônimo. */
+      telefone: telefoneDe(p).numero,
+      titulo: "Contatar " + p.nome,
+      motivo, quem,
+      prazo: data, prio: "normal", situacao: "aberta", ...assina(),
+    });
+    await registra("Lembrete de contato criado", p.nome, dataBr(data));
+    /* o aviso e a limpeza são da ficha que gravou. Se a pessoa já trocou de
+       paciente, não se mexe no formulário do outro */
+    const mesma = pidClinico(fiAtual) === pid;
+    if (mesma && $("lembAviso")) $("lembAviso").textContent = "Lembrete criado para " + dataBr(data) + ".";
+    if (mesma && $("lembMotivo") && $("lembMotivo").value.trim() === motivo) $("lembMotivo").value = "";
+    toast(mesma ? "Lembrete criado" : "Lembrete criado para " + p.nome);
+  } catch (e) {
+    const msg = "Não consegui criar o lembrete: " + e.message;
+    if (pidClinico(fiAtual) === pid && $("lembAviso")) $("lembAviso").textContent = msg;
+    else toast(msg);
+  } finally { SALVANDO.delete(trava); if (botao) botao.disabled = false; }
+}
+
+async function mexeLembrete(id, acao) {
+  const x = (estado.tar || []).find(t => t.id === id);
+  if (!x) return;
+  try {
+    if (acao === "feito") {
+      await updateDoc(doc(db, "tarefas", id), { situacao: "feita", ...assina() });
+      toast("Contato marcado como feito");
+    } else {
+      const base = x.prazo && x.prazo > hojeIso() ? new Date(x.prazo + "T12:00:00") : new Date();
+      base.setDate(base.getDate() + 30);
+      await updateDoc(doc(db, "tarefas", id),
+        { prazo: base.toISOString().slice(0, 10), ...assina() });
+      toast("Lembrete adiado 30 dias");
+    }
+  } catch (e) { toast("Não consegui: " + e.message); }
+}
+
+/* a visão da secretaria: para hoje e vencidos */
+function renderLembretes() {
+  const cx = $("corpoLembretes");
+  if (!cx) return;
+  const hj = hojeIso();
+  const todos = (estado.tar || []).filter(ehLembrete);
+  const abertos = todos.filter(x => x.situacao !== "feita");
+  const vencidos = abertos.filter(x => x.prazo && x.prazo < hj)
+    .sort((a, b) => String(a.prazo).localeCompare(String(b.prazo)));
+  const hoje = abertos.filter(x => x.prazo === hj);
+  const depois = abertos.filter(x => x.prazo && x.prazo > hj)
+    .sort((a, b) => String(a.prazo).localeCompare(String(b.prazo)));
+
+  const lista = (titulo, itens, cor) => !itens.length ? "" :
+    `<h4 style="margin:10px 0 6px">${esc(titulo)} <span class="pill ${cor}">${itens.length}</span></h4>` +
+    `<div class="rolagem"><table><tbody>` + itens.map(x =>
+      `<tr><td style="white-space:nowrap;width:1%"><span class="pill ${cor}">${esc(dataBr(x.prazo))}</span></td>` +
+      `<td style="white-space:normal"><strong>${esc(x.paciente || x.titulo)}</strong>` +
+      ` · <span class="sub">${esc(x.telefone || "Sem telefone cadastrado")}</span>` +
+      (x.motivo ? `<div class="pe" style="font-size:11.5px">${esc(x.motivo)}</div>` : "") +
+      `<div class="pe" style="font-size:11.5px;color:var(--muted)">${esc(x.quem) || "sem responsável"}</div></td>` +
+      `<td style="white-space:nowrap"><button class="btn-icone" data-lembok="${esc(x.id)}">Contatado</button> ` +
+      `<button class="btn-icone" data-lembadia="${esc(x.id)}">Adiar 30 dias</button></td></tr>`).join("") +
+      `</tbody></table></div>`;
+
+  if (!abertos.length) {
+    cx.innerHTML = `<div class="vazio"><strong>Nenhum lembrete em aberto</strong>` +
+      `Os lembretes são criados na ficha do paciente, em "Lembrar de contatar". ` +
+      `Eles não ocupam a grade de atendimentos.</div>`;
+    return;
+  }
+  /* os de frente também entram na lista, com os mesmos botões: adiar um
+     vencido jogava o lembrete para o futuro e tirava dele o botão de marcar
+     como contatado, deixando a secretaria sem como concluir. Medido. */
+  cx.innerHTML = lista("Vencidos", vencidos, "crit") + lista("Para hoje", hoje, "warn") +
+    lista("Mais para a frente", depois.slice(0, 50), "neutro") +
+    (depois.length > 50 ? `<p class="sub" style="margin:10px 0 0">Mostrando os 50 primeiros de ${depois.length}.</p>` : "");
+}
+
 function renderTarefas() {
-  const todas = estado.tar || [];
+  renderLembretes();
+  /* o lembrete de contato tem bloco próprio, acima; a tabela abaixo é das
+     tarefas de trabalho, para os dois não se misturarem na mesma lista */
+  const todas = (estado.tar || []).filter(x => !ehLembrete(x));
   const abertas = todas.filter(x => x.situacao !== "feita");
   const hj = hojeIso();
   const vencidas = abertas.filter(x => x.prazo && x.prazo < hj);
@@ -7058,6 +7714,26 @@ function ligaExtras() {
   document.body.addEventListener("click", async ev => {
     const b = ev.target.closest("button");
     if (!b) return;
+    /* adendo: abre e fecha pelo estado guardado, e redesenha a ficha. Assim o
+       formulário continua aberto quando o banco manda uma atualização. */
+    const abread = b.getAttribute("data-evabread");
+    if (abread) {
+      ADENDO_ABERTO.id = ADENDO_ABERTO.id === abread ? "" : abread;
+      renderFichaAberta();
+      if (ADENDO_ABERTO.id) $("evAd-" + ADENDO_ABERTO.id)?.focus();
+      return;
+    }
+    const adfecha = b.getAttribute("data-evadfecha");
+    if (adfecha) {
+      if (ADENDO_ABERTO.id === adfecha) ADENDO_ABERTO.id = "";
+      renderFichaAberta();
+      document.querySelector(`[data-evabread="${adfecha}"]`)?.focus();
+      return;
+    }
+    const lok = b.getAttribute("data-lembok");
+    if (lok) { await mexeLembrete(lok, "feito"); return; }
+    const lad = b.getAttribute("data-lembadia");
+    if (lad) { await mexeLembrete(lad, "adiar"); return; }
     const tk = b.getAttribute("data-tarok");
     if (tk) {
       const x = (estado.tar || []).find(t => t.id === tk);
@@ -7293,7 +7969,11 @@ function renderBase() {
   const zapDe = t => { const d = soDigitos(t); return d ? "https://wa.me/55" + d.replace(/^55/, "") : ""; };
 
   const linhaNormal = x => {
-    const ch = chaveDe(x.cpf, x.nome);
+    /* IDENTIDADE: cada linha desta lista É um cadastro, com id próprio, então
+       o link abre ESSE cadastro. Antes o link usava a chave antiga (CPF ou
+       nome): duas pessoas com o mesmo nome e sem CPF tinham linhas diferentes
+       apontando para o mesmo lugar. */
+    const ch = x.id ? "pid:" + x.id : chaveDe(x.cpf, x.nome);
     const zap = zapDe(x.telefone);
     return `<tr><td>` +
       `<a class="nome-link" href="#p-${encodeURIComponent(ch)}" data-abrepessoa="${esc(ch)}">${esc(x.nome)}</a>` +
@@ -7320,8 +8000,18 @@ function renderBase() {
 /* lê a listagem exportada do Simples Dental. Aceita a planilha como ela
    sai de lá, com Paciente, Prontuário, Idade, Documento e Celular, e
    também uma planilha só com NOME e CPF. */
+/* marca curta e estável do próprio registro, para separar homônimos sem CPF.
+   Não é identidade: é só o que distingue duas linhas do mesmo nome. */
+function marcaDoRegistro(nome, telefone, idade) {
+  const base = slug(nome) + "|" + soDigitos(telefone) + "|" + String(idade || "");
+  let h = 2166136261;
+  for (let i = 0; i < base.length; i++) { h ^= base.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36).slice(0, 7);
+}
+
 function extraiBase(wb) {
   const achados = {};
+  const colisoes = [];
   wb.SheetNames.forEach(nome => {
     const linhas = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, defval: null, blankrows: false });
     let hi = -1;
@@ -7343,27 +8033,99 @@ function extraiBase(wb) {
       const nm = String(L[iNome] ?? "").trim();
       if (!nm) continue;
       const cpf = iDoc >= 0 ? soDigitos(L[iDoc]) : "";
-      const id = cpf ? "cpf-" + cpf : "n-" + slug(nm).slice(0, 60);
       const m = iIdade >= 0 ? String(L[iIdade] ?? "").match(/(\d+)/) : null;
+      const tel = iCel >= 0 ? soDigitos(L[iCel]) : "";
+      const pront = iPront >= 0 ? String(L[iPront] ?? "").trim() : "";
+      /* IDENTIDADE NA IMPORTAÇÃO.
+         O id saía de `"n-" + slug(nome)` quando não havia CPF. Como `achados` é
+         indexado por esse id, duas pessoas de mesmo nome sem CPF colidiam
+         DENTRO DO PRÓPRIO ARQUIVO: a segunda linha substituía a primeira antes
+         de qualquer gravação, e no banco as duas viravam um cadastro só. Agora
+         que o `pid` é a espinha do prontuário, isso não duplicaria linha, e sim
+         FUNDIRIA dois pacientes e o histórico clínico dos dois.
+         Ordem de escolha do id, da chave mais estável para a menos estável:
+           1. CPF, que identifica a pessoa;
+           2. o número de prontuário do Simples Dental, que é o id de lá e se
+              mantém igual quando o mesmo arquivo é importado de novo;
+           3. nome mais uma marca do próprio registro (telefone e idade), que
+              separa homônimos e continua estável entre importações.
+         Se ainda assim duas linhas caírem no mesmo id, a segunda ganha sufixo
+         próprio: nenhuma linha é descartada em silêncio. */
+      let id = cpf ? "cpf-" + cpf
+        : pront ? "sd-" + slug(pront).slice(0, 40)
+        : "n-" + slug(nm).slice(0, 48) + "-" + marcaDoRegistro(nm, tel, m ? m[1] : "");
+      if (achados[id]) {
+        colisoes.push({ id, nome: nm, antes: achados[id].nome });
+        let k = 2;
+        while (achados[id + "-" + k]) k++;
+        id = id + "-" + k;
+      }
       achados[id] = {
         id, nome: nm, cpf,
-        telefone: iCel >= 0 ? soDigitos(L[iCel]) : "",
+        telefone: tel,
         idade: m ? parseInt(m[1], 10) : null,
-        prontuario: iPront >= 0 ? String(L[iPront] ?? "").trim() : "",
+        prontuario: pront,
         origem: "listagem do Simples Dental"
       };
     }
   });
+  if (colisoes.length) {
+    console.warn("importação: " + colisoes.length +
+      " linha(s) de mesmo nome caíram na mesma chave e receberam id próprio");
+    /* não enumerável, para não virar um registro falso em Object.values */
+    Object.defineProperty(achados, "__colisoes", { value: colisoes.length });
+  }
   return achados;
 }
 
+/* enquanto for `true`, a importação de cadastro lê e confere, mas não grava.
+   A chave fica aqui, num lugar só, para a correção definitiva desligá-la junto
+   com o casamento por correspondência confiável. */
+const IMPORTACAO_CADASTRO_SUSPENSA = true;
+
 async function gravaBase(lista) {
   const btn = $("impBaOk");
+  if (IMPORTACAO_CADASTRO_SUSPENSA) {
+    toast("A gravação da importação de cadastro está suspensa nesta versão. Nada foi gravado.");
+    if (btn) { btn.disabled = true; btn.textContent = "Suspenso nesta versão"; }
+    return;
+  }
   if (btn) { btn.disabled = true; btn.textContent = "Gravando..."; }
+  /* A proteção abaixo compara cada linha com o cadastro que já existe. Esse
+     cadastro é carregado sob demanda, e a tela de importação pode ser aberta
+     sem ter passado por Pacientes: sem ele, a comparação não acontece e a
+     importação grava por cima de quem já está lá. Então: carrega primeiro e,
+     se não conseguir ler, NÃO importa. Recusar é o único lado seguro quando o
+     erro possível é fundir dois pacientes. */
+  carregaBase();
+  const t0 = Date.now();
+  while (!estado.basePronta && Date.now() - t0 < 12000) await new Promise(r => setTimeout(r, 200));
+  if (!estado.basePronta) {
+    toast("Não consegui ler o cadastro atual. A importação foi cancelada para não gravar por cima de ninguém.");
+    if (btn) { btn.disabled = false; btn.textContent = "Tentar de novo"; }
+    return;
+  }
   try {
     let lote = writeBatch(db), n = 0, feitos = 0;
+    const recusados = [];
     for (const x of lista) {
-      lote.set(doc(db, "cadastro", x.id), { ...x, em: new Date().toISOString(), por: estado.email });
+      /* NÃO SOBRESCREVER OUTRA PESSOA.
+         Se já existe um cadastro com este id e o CPF gravado é diferente do
+         CPF que está chegando, não é a mesma pessoa: gravar por cima
+         trocaria o dono de todo o prontuário preso a este `pid`. A linha é
+         recusada e aparece no aviso, para conferência humana. */
+      const atual = (estado.base || []).find(b => b.id === x.id);
+      const cpfAtual = soDigitos(atual && atual.cpf), cpfNovo = soDigitos(x.cpf);
+      const outroCpf = !!cpfAtual && !!cpfNovo && cpfAtual !== cpfNovo;
+      const outroNome = !!atual && slug(atual.nome || "") !== slug(x.nome || "");
+      if (atual && (outroCpf || outroNome)) {
+        recusados.push(x.nome + " (id " + x.id + ")");
+        continue;
+      }
+      /* merge: o cadastro ganha campos fora da importação (etiquetas, ajustes
+         feitos na tela) e um set inteiro os apagaria */
+      lote.set(doc(db, "cadastro", x.id),
+        { ...x, em: new Date().toISOString(), por: estado.email }, { merge: true });
       n++; feitos++;
       if (n >= 400) {
         await lote.commit(); lote = writeBatch(db); n = 0;
@@ -7371,8 +8133,15 @@ async function gravaBase(lista) {
       }
     }
     if (n) await lote.commit();
-    await registra("Cadastro de pacientes importado", "", `${lista.length} pacientes`);
-    toast(`${lista.length} pacientes no cadastro`);
+    await registra("Cadastro de pacientes importado", "",
+      `${feitos} pacientes` + (recusados.length ? `, ${recusados.length} recusados por conflito de CPF` : ""));
+    toast(recusados.length
+      ? `${feitos} pacientes gravados. ` + (recusados.length === 1
+          ? "1 linha recusada: o cadastro com esse id é de outra pessoa."
+          : `${recusados.length} linhas recusadas: o cadastro com esses ids é de outra pessoa.`) +
+        " Confira antes de insistir."
+      : `${feitos} pacientes no cadastro`);
+    if (recusados.length) console.warn("importação recusou: " + recusados.join("; "));
     if (btn) { btn.textContent = "Gravado"; }
   } catch (e) {
     toast("Não consegui gravar o cadastro");
@@ -7401,9 +8170,24 @@ $("impBaArq") && ($("impBaArq").onchange = async () => {
       `<tr><td class="nome-prof">Sem celular</td><td class="n">${semCel}</td></tr>` +
       `<tr><td class="nome-prof">Sem idade</td><td class="n">${semIdade}</td></tr>` +
       `</tbody></table></div>` +
-      `<p class="pe" style="margin:12px 0">Quem tem CPF entra pelo CPF, quem não tem entra pelo nome. ` +
-      `Reimportar a mesma planilha atualiza os cadastros em vez de duplicar.</p>` +
-      `<button class="btn-primario" id="impBaOk">Gravar ${lista.length} pacientes</button>`;
+      /* IMPORTAÇÃO DE CADASTRO SUSPENSA NESTA VERSÃO.
+         A leitura e a conferência continuam, porque são úteis e não escrevem
+         nada. A GRAVAÇÃO está desligada até existir o casamento por
+         correspondência confiável: enquanto a identificação depender de nome,
+         telefone, idade ou ordem da planilha, uma linha pode cair no cadastro
+         de outra pessoa, e hoje é o `pid` desse cadastro que amarra prontuário,
+         odontograma, alerta e lembretes. */
+      `<p class="aviso-login" style="margin:12px 0"><strong>A gravação da ` +
+      `importação está suspensa nesta versão.</strong> A conferência acima vale, ` +
+      `e o arquivo não foi alterado. Nada será gravado porque a identificação de ` +
+      `quem já tem cadastro ainda não é confiável o bastante: nome, telefone, ` +
+      `idade e ordem da planilha não identificam uma pessoa, e gravar por ` +
+      `suposição pode juntar o prontuário de dois pacientes. O cadastro manual e ` +
+      `a Agenda continuam normais.</p>` +
+      `<button class="btn-primario" id="impBaOk" disabled ` +
+      `title="Suspenso nesta versão">Gravar ${lista.length} pacientes</button>`;
+    /* o manipulador fica, e recusa, para o caso de alguém reativar o botão
+       pelo inspetor do navegador */
     $("impBaOk").onclick = () => gravaBase(lista);
   } catch (e) {
     alvo.innerHTML = `<p class="aviso-login" style="margin-top:12px">Não consegui ler: ${esc(e.message)}</p>`;
@@ -7432,12 +8216,26 @@ async function carregaConsultas() {
   }, () => { estado.consultas = {}; });
 }
 
-/* acha o histórico da pessoa pelo CPF e, sem CPF, pelo nome normalizado */
+/* HISTÓRICO DE CONSULTAS — IDENTIDADE
+   O histórico importado do Simples Dental está em chave de CPF ou de nome.
+   O CPF identifica a pessoa quando um único cadastro o tem. A chave de nome
+   é a mesma para todos os homônimos, então o que está nela NÃO é apresentado
+   como sendo desta pessoa: vira pendência de conferência. Nada é copiado,
+   mesclado ou apagado. */
 function consultasDe(p) {
   const d = soDigitos(p.cpf);
-  if (d && estado.consultas[d]) return estado.consultas[d];
-  const n = "n:" + slug(p.nome || "");
-  return estado.consultas[n] || null;
+  if (d && estado.consultas[d] && cadastrosComOCpf(p) === 1) return estado.consultas[d];
+  const pid = pidClinico(p);
+  if (pid && estado.consultas["pid:" + pid]) return estado.consultas["pid:" + pid];
+  return null;
+}
+function consultasPendentes(p) {
+  const n = "n:" + slug(p.nome || ""), nMin = chaveMinuscula(p.nome);
+  const d = soDigitos(p.cpf);
+  const x = estado.consultas[n] || estado.consultas[nMin] ||
+    (d && cadastrosComOCpf(p) > 1 ? estado.consultas[d] : null);
+  if (!x) return null;
+  return { quantos: (x.itens || []).length, cadastros: cadastrosNaChaveDeNome(p) };
 }
 
 /* ---------- evolução clínica ----------
@@ -7451,11 +8249,23 @@ async function carregaEvol() {
   if (estado.evolCarregado) return;
   estado.evolCarregado = true;
   onSnapshot(collection(db, "evolucoes"), snap => {
-    const m = {};
-    snap.docs.forEach(d => { const x = d.data(); if (x && x.chave) m[x.chave] = x; });
-    estado.evol = m;
+    /* Duas formas convivem na mesma coleção, de propósito:
+       ANTIGA  — um documento por CHAVE (CPF ou nome) com uma lista `itens`.
+                 É o que veio do Simples Dental. Fica intocado.
+       NOVA    — um documento por EVOLUÇÃO, identificado por `pid`, com
+                 `esquema: 2`. Um registro por documento é o que permite ao
+                 banco recusar a alteração de uma evolução já finalizada. */
+    const antigos = {}, novos = [];
+    snap.docs.forEach(d => {
+      const x = d.data();
+      if (!x) return;
+      if (x.esquema === 2 && x.pid) novos.push({ ...x, id: d.id });
+      else if (x.chave) antigos[x.chave] = x;
+    });
+    estado.evol = antigos;
+    estado.evolNova = novos;
     if (!$("v-ficha").hidden) renderFichaAberta();
-  }, () => { estado.evol = {}; });
+  }, () => { estado.evol = {}; estado.evolNova = []; });
 }
 
 /* A migracao do Simples Dental gravou as chaves em minusculas e sem CPF, e o
@@ -7467,38 +8277,109 @@ async function carregaEvol() {
 const chaveMinuscula = nome => "n:" + String(nome || "").normalize("NFD")
   .replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")
   .replace(/^-|-$/g, "");
-const evolDe = p => estado.evol?.[p.chave]
-  || estado.evol?.[chaveMinuscula(p.nome)]
-  || Object.values(estado.evol || {}).find(x => x.cpf && p.cpf && x.cpf === p.cpf)
-  || Object.values(estado.evol || {}).find(x => x.nome && p.nome
-       && normaliza(x.nome) === normaliza(p.nome))
-  || null;
+/* NOME NÃO VINCULA. A busca por nome normalizado saiu daqui: ela fazia o
+   prontuário de um homônimo aparecer na ficha do outro, e a evolução escrita
+   ali ia para a mesma chave compartilhada. O que esta ficha mostra como
+   prontuário são os registros com o `pid` desta pessoa, e mais nada. O
+   histórico antigo vira aviso, em `avisoLegado`. */
+const evolucoesDe = p => {
+  const pid = pidClinico(p);
+  if (!pid) return [];
+  return (estado.evolNova || []).filter(x => x.pid === pid)
+    .sort((a, b) => String(b.criadoEm || b.data || "").localeCompare(String(a.criadoEm || a.data || "")));
+};
+const evolLegadoDe = p => legadoDe(estado.evol, p);
+
+/* um registro por documento, e por isso o banco consegue recusar a alteração
+   de uma evolução já finalizada. `tipo: "adendo"` são correções posteriores,
+   que não tocam no texto original. */
+/* qual formulário de adendo está aberto. Fica fora do HTML porque a ficha se
+   redesenha a cada chegada do banco: guardar só no atributo `hidden` fazia o
+   formulário fechar sozinho no meio da digitação. */
+const ADENDO_ABERTO = { id: "" };
+
+const soEvolucoes = lista => lista.filter(x => x.tipo !== "adendo");
+const adendosDe = (p, idEvol) => (estado.evolNova || [])
+  /* o pid entra no filtro junto com a referência: um adendo só aparece na
+     ficha de quem ele é, mesmo que alguém grave uma referência cruzada */
+  .filter(x => x.tipo === "adendo" && x.refEvolucao === idEvol && x.pid === pidClinico(p))
+  .sort((a, b) => String(a.criadoEm || "").localeCompare(String(b.criadoEm || "")));
 
 function blocoEvolucao(p) {
-  const e = evolDe(p);
-  const itens = (e?.itens || []).slice().sort((a, b) =>
-    String(b.data || "").localeCompare(String(a.data || "")));
-  if (!itens.length) {
-    return `<h4 style="margin:18px 0 8px">Evolução clínica</h4>` +
-      `<div class="vazio"><strong>Sem evolução registrada</strong>` +
-      `A evolução é o prontuário do paciente. A que veio do Simples Dental entra pela importação, ` +
-      `e a nova é escrita aqui pelo profissional que atendeu.</div>` + formEvol(p);
-  }
-  const profs = [...new Set(itens.map(x => x.prof).filter(Boolean))];
-  const mostra = itens.slice(0, 30);
+  if (!chaveClinica(p)) return blocoSemIdentidade("Evolução clínica", p);
+  const todos = soEvolucoes(evolucoesDe(p));
+  const rascunhos = todos.filter(x => x.status === "rascunho");
+  const finais = todos.filter(x => x.status !== "rascunho");
+  const legado = evolLegadoDe(p);
+
   return `<h4 style="margin:18px 0 8px">Evolução clínica</h4>` +
-    `<p class="sub" style="margin:0 0 10px">${itens.length} registro${itens.length > 1 ? "s" : ""}` +
-    `, de ${dataBr(itens[itens.length - 1].data)} a ${dataBr(itens[0].data)}` +
-    (profs.length ? ` · ${profs.length} profissional${profs.length > 1 ? "is" : ""}` : "") + `</p>` +
-    `<ul class="evol">` + mostra.map(x =>
-      `<li><div class="evol-topo"><strong>${dataBr(x.data)}</strong>` +
-      (x.hora ? `<span class="sub">${esc(x.hora)}</span>` : "") +
-      `<span class="sub">${esc(x.prof) || "profissional não identificado"}</span>` +
-      (x.cro ? `<span class="sub">CRO ${esc(x.cro)}</span>` : "") + `</div>` +
-      `<p>${esc(x.texto).replace(/\n/g, "<br>")}</p></li>`).join("") + `</ul>` +
-    (itens.length > mostra.length
-      ? `<p class="sub">Mostrando os 30 mais recentes de ${itens.length}.</p>` : "") +
+    (legado ? avisoLegado("prontuario", legado) : "") +
+    (rascunhos.length
+      ? `<h5 class="sub" style="margin:10px 0 6px;text-transform:uppercase;letter-spacing:.04em">` +
+        `Rascunho${rascunhos.length > 1 ? "s" : ""}, ainda não finalizado${rascunhos.length > 1 ? "s" : ""}</h5>` +
+        `<ul class="evol">` + rascunhos.map(x => linhaEvolucao(x, p, true)).join("") + `</ul>`
+      : "") +
+    (finais.length
+      ? `<p class="sub" style="margin:10px 0 6px">${finais.length} evolução${finais.length > 1 ? "ões" : ""} finalizada${finais.length > 1 ? "s" : ""}</p>` +
+        `<ul class="evol">` + finais.slice(0, 30).map(x => linhaEvolucao(x, p, false)).join("") + `</ul>` +
+        (finais.length > 30 ? `<p class="sub">Mostrando as 30 mais recentes de ${finais.length}.</p>` : "")
+      : (rascunhos.length ? "" : `<div class="vazio"><strong>Sem evolução registrada</strong>` +
+          `A evolução é o prontuário do paciente. Escreva abaixo e salve como rascunho enquanto ` +
+          `o atendimento não acabou, ou finalize quando o texto estiver pronto.</div>`)) +
     formEvol(p);
+}
+
+function linhaEvolucao(x, p, rascunho) {
+  const ad = adendosDe(p, x.id);
+  const meu = x.por === estado.email;
+  return `<li data-evol="${esc(x.id)}">` +
+    `<div class="evol-topo"><strong>${esc(dataBr(x.data || String(x.criadoEm || "").slice(0, 10)))}</strong>` +
+    (x.hora ? `<span class="sub">${esc(x.hora)}</span>` : "") +
+    `<span class="sub">${esc(x.prof) || "profissional não identificado"}</span>` +
+    (x.cro ? `<span class="sub">CRO ${esc(x.cro)}</span>` : "") +
+    (rascunho
+      ? `<span class="pill warn">rascunho</span>`
+      : `<span class="pill ok" title="Finalizada em ${esc(quandoFoi(x.finalizadoEm))}">finalizada</span>`) +
+    `</div>` +
+    `<p>${esc(x.texto || "").replace(/\n/g, "<br>")}</p>` +
+    (rascunho
+      ? (meu
+        ? `<div class="linha-form" style="margin-top:6px">` +
+          `<div class="campo" style="flex:1 1 100%"><label for="evEd-${esc(x.id)}">Continuar escrevendo</label>` +
+          `<textarea id="evEd-${esc(x.id)}" rows="3">${esc(x.texto || "")}</textarea></div>` +
+          `<div class="campo"><label for="evEdCro-${esc(x.id)}">CRO de quem atendeu</label>` +
+          `<input id="evEdCro-${esc(x.id)}" value="${esc(x.cro || "")}" placeholder="só números"></div>` +
+          `<div class="campo campo-botao"><button class="btn-icone" data-evrasc="${esc(x.id)}">Salvar rascunho</button></div>` +
+          `<div class="campo campo-botao"><button class="btn" data-evfim="${esc(x.id)}">Finalizar evolução</button></div>` +
+          `</div><p class="sub" style="margin:4px 0 0">Ao finalizar, este texto <strong>não poderá mais ser ` +
+          `editado</strong>. Ficam registrados o nome, o CRO e a data e hora da finalização.</p>`
+        : `<p class="sub" style="margin:4px 0 0">Rascunho de ${esc(x.prof || x.por || "outro profissional")}. ` +
+          `Só quem escreveu pode continuar ou finalizar.</p>`)
+      : "") +
+    (ad.length
+      ? `<ul class="evol" style="margin:8px 0 0;padding-left:14px;border-left:2px solid var(--linha)">` +
+        ad.map(a => `<li><div class="evol-topo"><span class="pill neutro">adendo</span>` +
+          `<strong>${esc(dataBr(String(a.criadoEm || "").slice(0, 10)))}</strong>` +
+          `<span class="sub">${esc(a.prof) || esc(a.por)}</span>` +
+          (a.cro ? `<span class="sub">CRO ${esc(a.cro)}</span>` : "") + `</div>` +
+          `<p>${esc(a.texto || "").replace(/\n/g, "<br>")}</p></li>`).join("") + `</ul>`
+      : "") +
+    /* o formulário de adendo fica FECHADO. Abrir um em cada evolução enchia a
+       ficha de campos que quase nunca são usados. */
+    (rascunho ? "" :
+      `<p style="margin:6px 0 0"><button type="button" class="btn-icone" ` +
+      `data-evabread="${esc(x.id)}" aria-expanded="${ADENDO_ABERTO.id === x.id ? "true" : "false"}" ` +
+      `aria-controls="evAdBox-${esc(x.id)}">` +
+      `Acrescentar adendo</button></p>` +
+      `<div class="linha-form" id="evAdBox-${esc(x.id)}"${ADENDO_ABERTO.id === x.id ? "" : " hidden"} style="margin-top:6px">` +
+      `<div class="campo" style="flex:1 1 100%"><label for="evAd-${esc(x.id)}">Adendo</label>` +
+      `<textarea id="evAd-${esc(x.id)}" rows="2" placeholder="correção ou complemento; o texto original não muda"></textarea></div>` +
+      `<div class="campo"><label for="evAdCro-${esc(x.id)}">CRO</label>` +
+      `<input id="evAdCro-${esc(x.id)}" placeholder="só números" inputmode="numeric"></div>` +
+      `<div class="campo campo-botao"><button class="btn" data-evadendo="${esc(x.id)}">Guardar adendo</button></div>` +
+      `<div class="campo campo-botao"><button type="button" class="btn-icone" data-evadfecha="${esc(x.id)}">Cancelar</button></div>` +
+      `</div>`) +
+    `</li>`;
 }
 
 function formEvol(p) {
@@ -7508,32 +8389,109 @@ function formEvol(p) {
     `<div class="linha-form">` +
     `<div class="campo"><label for="evCro">CRO de quem atendeu</label>` +
     `<input id="evCro" placeholder="só números" autocomplete="off"></div>` +
-    `<div class="campo campo-botao"><button class="btn" id="evSalvar">Guardar evolução</button></div></div>` +
-    `<p class="sub">Uma vez guardada, a evolução não pode ser editada nem apagada pela equipe. ` +
-    `É prontuário.</p></div>`;
+    `<div class="campo campo-botao"><button class="btn-icone" id="evRascunho">Salvar rascunho</button></div>` +
+    `<div class="campo campo-botao"><button class="btn" id="evSalvar">Finalizar evolução</button></div></div>` +
+    `<p class="sub" id="evAviso">O rascunho pode ser retomado depois, por quem escreveu. ` +
+    `A evolução <strong>finalizada não pode mais ser editada nem apagada</strong>: para corrigir, ` +
+    `use um adendo. A assinatura do paciente não é exigida para finalizar.</p></div>`;
 }
 
-async function salvaEvol(p) {
-  const texto = $("evTexto").value.trim();
+/* ===== gravação da evolução =====
+   Um documento por evolução, em "evolucoes", com `esquema: 2` e `pid`. O id do
+   documento começa com "pid:<id do paciente>:" para o registro nunca cair na
+   chave de nome, que é compartilhada por homônimos. */
+function baseEvolucao(p) {
+  const pid = pidClinico(p);
+  return { esquema: 2, pid, paciente: p.nome, cpf: soDigitos(p.cpf) };
+}
+
+async function gravaEvolucao(p, { id, texto, cro, finalizar, botao }) {
+  const pid = pidClinico(p);
+  if (!pid) { toast("Sem cadastro único, não dá para gravar no prontuário"); return; }
   if (!texto) { toast("Escreva a evolução antes de guardar"); return; }
-  const e = evolDe(p) || { chave: p.chave, cpf: soDigitos(p.cpf), nome: p.nome, itens: [] };
-  /* Grava na chave onde o registro ja mora. Usar sempre p.chave criaria um
-     segundo documento para quem foi importado com a chave minuscula, partindo
-     o prontuario do paciente em dois. */
-  const chaveGravar = e.chave || p.chave;
   const agora = new Date();
-  const item = {
-    id: novoId("ev"), data: hojeIso(), hora: agora.toTimeString().slice(0, 5),
-    texto: texto.slice(0, 4000), prof: estado.nome || estado.email,
-    cro: soDigitos($("evCro").value), em: agora.toISOString(), por: estado.email,
+  const ref = id || ("pid:" + pid + ":" + novoId("ev"));
+  const jaExiste = (estado.evolNova || []).find(x => x.id === ref) || null;
+  if (jaExiste && jaExiste.status !== "rascunho") {
+    toast("Essa evolução já foi finalizada e não pode ser alterada");
+    return;
+  }
+  if (jaExiste && jaExiste.por !== estado.email) {
+    toast("Só quem escreveu o rascunho pode continuar ou finalizar");
+    return;
+  }
+  const trava = travaDe("evolucao", pid);
+  if (SALVANDO.has(trava)) return;          /* toque duplo não vira dois registros */
+  SALVANDO.add(trava);
+  if (botao) botao.disabled = true;
+  const reg = {
+    ...baseEvolucao(p),
+    id: ref,
+    status: finalizar ? "final" : "rascunho",
+    texto: texto.slice(0, 4000),
+    cro: soDigitos(cro),
+    prof: jaExiste?.prof || estado.nome || estado.email,
+    por: jaExiste?.por || estado.email,
+    data: jaExiste?.data || hojeIso(),
+    hora: jaExiste?.hora || agora.toTimeString().slice(0, 5),
+    criadoEm: jaExiste?.criadoEm || agora.toISOString(),
+    atualizadoEm: agora.toISOString(),
+    ...(finalizar ? {
+      finalizadoEm: agora.toISOString(),
+      finalizadoPor: estado.email,
+      finalizadoPorNome: estado.nome || estado.email,
+      finalizadoCro: soDigitos(cro),
+    } : {}),
   };
   try {
-    await setDoc(doc(db, "evolucoes", chaveGravar),
-      { ...e, chave: chaveGravar, cpf: e.cpf || soDigitos(p.cpf), nome: e.nome || p.nome,
-        itens: [...(e.itens || []), item] });
-    await registra("Evolução clínica registrada", p.nome, "");
-    toast("Evolução guardada");
-  } catch (err) { toast("Não consegui guardar: " + err.message); }
+    await setDoc(doc(db, "evolucoes", ref), reg);
+    await registra(finalizar ? "Evolução clínica finalizada" : "Rascunho de evolução salvo", p.nome, "");
+    toast(finalizar ? "Evolução finalizada" : "Rascunho salvo");
+    /* limpar o campo é para QUEM GRAVOU, não para quem estiver na tela agora.
+       Começar a salvar a evolução de A e abrir B apagava o que estava sendo
+       escrito em B. E se a pessoa continuou escrevendo na mesma ficha durante
+       a gravação, o texto novo fica: só sai o que foi gravado. */
+    if (!id && pidClinico(fiAtual) === pid) {
+      const campo = $("evTexto");
+      if (campo && campo.value.trim() === texto.trim()) campo.value = "";
+    }
+  } catch (err) {
+    toast("Não consegui guardar: " + err.message);
+  } finally { SALVANDO.delete(trava); if (botao) botao.disabled = false; }
+}
+
+async function gravaAdendo(p, idEvol, texto, cro, botao) {
+  const pid = pidClinico(p);
+  if (!pid) { toast("Sem cadastro único, não dá para gravar no prontuário"); return; }
+  if (!texto) { toast("Escreva o adendo antes de guardar"); return; }
+  const original = (estado.evolNova || []).find(x => x.id === idEvol);
+  if (!original || original.status === "rascunho") {
+    toast("O adendo é para evolução já finalizada");
+    return;
+  }
+  const trava = travaDe("adendo:" + idEvol, pid);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  if (botao) botao.disabled = true;
+  const agora = new Date();
+  const ref = idEvol + ":ad" + novoId("a");
+  try {
+    /* o adendo é um documento NOVO. O texto original não é tocado. */
+    await setDoc(doc(db, "evolucoes", ref), {
+      ...baseEvolucao(p), id: ref, tipo: "adendo", refEvolucao: idEvol,
+      status: "final", texto: texto.slice(0, 4000), cro: soDigitos(cro),
+      prof: estado.nome || estado.email, por: estado.email,
+      data: hojeIso(), hora: agora.toTimeString().slice(0, 5),
+      criadoEm: agora.toISOString(),
+    });
+    await registra("Adendo de evolução registrado", p.nome, "");
+    /* fecha o formulário só se a ficha na tela ainda for a mesma: fechar o
+       adendo que outra pessoa abriu em outra ficha não faz sentido */
+    if (ADENDO_ABERTO.id === idEvol && pidClinico(fiAtual) === pid) ADENDO_ABERTO.id = "";
+    toast("Adendo guardado");
+  } catch (err) {
+    toast("Não consegui guardar o adendo: " + err.message);
+  } finally { SALVANDO.delete(trava); if (botao) botao.disabled = false; }
 }
 
 function extraiEvolucoes(wb) {
@@ -7641,10 +8599,17 @@ $("impEvArq") && ($("impEvArq").onchange = async () => {
 
 function blocoConsultas(p) {
   const c = consultasDe(p);
+  const pend = consultasPendentes(p);
+  const avisoPend = pend
+    ? `<div class="aviso-legado"><p style="margin:0"><strong>Histórico antigo pendente de conferência: ` +
+      `${pend.quantos} atendimento${pend.quantos === 1 ? "" : "s"}</strong>. Está guardado numa chave que não ` +
+      `identifica a pessoa` + (pend.cadastros > 1 ? ` (há ${pend.cadastros} cadastros com este nome)` : "") +
+      `, então não é apresentado como sendo deste paciente. Continua onde está, sem cópia nem exclusão.</p></div>`
+    : "";
   const itens = (c?.itens || []).slice().sort((a, b) =>
     String(b.data || "").localeCompare(String(a.data || "")));
   if (!itens.length) {
-    return `<h4 style="margin:18px 0 8px">Consultas</h4>` +
+    return `<h4 style="margin:18px 0 8px">Consultas</h4>` + avisoPend +
       `<div class="vazio"><strong>Sem histórico importado</strong>` +
       `O histórico de agendamentos vem do Simples Dental. Importe a planilha de agendamentos pela aba Configurações para preencher esta lista.</div>`;
   }
@@ -7652,7 +8617,7 @@ function blocoConsultas(p) {
   const canc = itens.filter(x => x.situacao === "cancelada").length;
   const primeira = itens[itens.length - 1], ultima = itens[0];
   const mostra = itens.slice(0, 40);
-  return `<h4 style="margin:18px 0 8px">Consultas</h4>` +
+  return `<h4 style="margin:18px 0 8px">Consultas</h4>` + avisoPend +
     `<p class="sub" style="margin:0 0 10px">${itens.length} atendimentos registrados` +
     (primeira?.data ? `, de ${dataBr(primeira.data)} a ${dataBr(ultima.data)}` : "") +
     (faltas ? ` · ${faltas} falta${faltas > 1 ? "s" : ""}` : "") +
@@ -7672,7 +8637,7 @@ function blocoConsultas(p) {
 /* ---------- abrir a ficha de alguém a partir de outra tela ---------- */
 function abrePessoa(chave) {
   if (!chave) return;
-  carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaConsultas(); carregaEvol();
+  carregaBase(); carregaLimpezas(); carregaRecup(); carregaContatos(); carregaAlertas(); carregaConsultas(); carregaEvol();
   if (estado.financeiro) carregaFin();
   abre("t-pac");
   abreSub("s-ficha");
@@ -7688,13 +8653,21 @@ function abrePessoa(chave) {
      Enquanto o Prontuário não entrar, o cartão do agendamento mostra só dados
      cadastrais, lidos direto de `cadastro/<pid>`, sem passar por aqui. */
   const achar = () => {
-    if (/^pid:/.test(String(chave))) {
-      console.warn("abrir ficha por pid está desligado nesta versão; use o cartão do agendamento");
+    /* Abrir por `pid` voltou a funcionar, porque agora a ficha lê e grava
+       prontuário pelo `pid` e não mais pela chave de nome. Enquanto a ficha
+       lia pela chave antiga, abrir por `pid` dava falsa garantia: o id certo
+       chegava e o conteúdo exibido era o do homônimo. */
+    const pes = achaPessoa(chave);
+    if (pes) { fiAtual = pes; retomaRascunhoOdo(pidClinico(pes)); renderFichaAberta();
+      $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" }); return true; }
+    /* Link antigo que não identifica a pessoa: NÃO se escolhe um cadastro por
+       suposição. Diz quantos são e manda escolher na lista. */
+    const quantos = cadastrosNaChave(chave);
+    if (quantos > 1) {
+      toast("Este link antigo não identifica a pessoa: há " + quantos +
+        " cadastros com esse nome. Abra pela lista de Cadastro.");
       return true;
     }
-    const pes = pessoasConhecidas().get(chave);
-    if (pes) { fiAtual = pes; renderFichaAberta();
-      $("fiAberta").scrollIntoView({ behavior: "smooth", block: "start" }); return true; }
     return false;
   };
   /* a base pode ainda estar carregando quando a pessoa chega por link */
@@ -8750,6 +9723,10 @@ const COLECOES_PONTE = ["cadastro", "contatos", "consultas", "agendaClinica",
 const COLECOES_BKP = [
   ["cadastro", "Cadastro de pacientes"], ["contatos", "Fichas e interações"],
   ["evolucoes", "Evolução clínica, o prontuário"], ["odontograma", "Odontogramas"],
+  /* o alerta clínico saiu do documento de CRM e virou coleção própria; sem
+     esta linha ele ficaria de fora da cópia, que é justamente onde não pode
+     faltar. Quem pode gerar e baixar a cópia continua o mesmo. */
+  ["alertas", "Alertas clínicos por paciente"],
   ["procedimentos", "Procedimentos com foto"], ["consultas", "Histórico de consultas"],
   ["agendaClinica", "Agenda de atendimento"], ["orcamentos", "Orçamentos"],
   ["retornos", "Fila de retorno"], ["proteses", "Próteses"], ["estoque", "Estoque"],
@@ -9003,14 +9980,65 @@ async function carregaProcs() {
   }, () => { estado.procs = []; });
 }
 
-const procsDe = p => (estado.procs || [])
-  .filter(x => x.chave === chaveDe(p.cpf, p.nome))
-  .sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+/* PROCEDIMENTOS E FOTOS CLÍNICAS — IDENTIDADE
+   Antes: filtrava por `chaveDe(cpf, nome)`. Sem CPF, dois homônimos tinham a
+   MESMA chave, então os procedimentos de um apareciam na ficha do outro, com
+   as fotos de antes e depois junto. Foto clínica é o pior lugar possível para
+   um vínculo por suposição.
+   Agora: vale o `pid`. Registro antigo (sem `pid`) só é exibido como desta
+   pessoa quando está na chave de CPF e um único cadastro tem esse CPF. O que
+   está em chave de nome aparece como pendência de conferência, sem conteúdo e
+   sem foto, e fica onde está: nada é copiado, mesclado ou apagado. */
+const procsDe = p => {
+  const pid = pidClinico(p);
+  const cpf = soDigitos(p.cpf);
+  const cpfSeguro = !!cpf && cadastrosComOCpf(p) === 1;
+  return (estado.procs || [])
+    .filter(x => pid && x.pid === pid || (!x.pid && cpfSeguro && x.chave === cpf))
+    .sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+};
+const procsPendentes = p => {
+  const kNome = "n:" + slug(p.nome || ""), kMin = chaveMinuscula(p.nome);
+  const cpf = soDigitos(p.cpf);
+  const inseguro = !!cpf && cadastrosComOCpf(p) > 1;
+  return (estado.procs || []).filter(x => !x.pid &&
+    (x.chave === kNome || x.chave === kMin || (inseguro && x.chave === cpf)));
+};
+
+/* Uma foto de procedimento é uma imagem embutida, e só isso: `data:` de um
+   tipo de imagem conhecido, seguido de base64. Qualquer outra coisa — um
+   `javascript:`, um endereço de fora, texto solto, um tipo que não é imagem —
+   não é exibida. Omitir uma foto estranha é melhor do que arriscar a ficha. */
+const FOTO_EMBUTIDA = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
+function fotoValida(v) {
+  if (typeof v !== "string") return false;
+  const s = v.trim();
+  return s.length > 32 && s.length < 1400000 && FOTO_EMBUTIDA.test(s);
+}
+
+/* põe o endereço da imagem pela API do DOM, depois que o HTML já está na tela */
+function ligaFotos(lista) {
+  const porId = {};
+  (lista || []).forEach(x => { porId[x.id] = x; });
+  document.querySelectorAll("img.foto-proc[data-foto]").forEach(img => {
+    const [id, qual] = String(img.getAttribute("data-foto")).split(":");
+    const v = (porId[id] || {})[qual];
+    if (fotoValida(v)) img.src = v;
+    else img.closest("figure")?.remove();   /* não deixa quadro vazio na tela */
+  });
+}
 
 function blocoProcedimentos(p) {
   const lista = procsDe(p);
+  const pend = procsPendentes(p);
   const pode = estado.admin || estado.dono || estado.lancamento !== false;
   return `<h4 style="margin:18px 0 8px">Procedimentos</h4>` +
+    (pend.length
+      ? `<div class="aviso-legado"><p style="margin:0"><strong>Procedimentos antigos pendentes de conferência: ` +
+        `${pend.length}</strong>. Estão guardados numa chave que não identifica a pessoa` +
+        (cadastrosNaChaveDeNome(p) > 1 ? ` (há ${cadastrosNaChaveDeNome(p)} cadastros com este nome)` : "") +
+        `, então não são exibidos aqui, nem as fotos. Nada foi copiado, mesclado ou apagado: a conferência é humana.</p></div>`
+      : "") +
     (pode ? `<div class="linha-form" style="margin-bottom:12px">` +
       `<div class="campo"><label for="pcNome">Procedimento</label>` +
       `<input id="pcNome" placeholder="limpeza, clareamento, implante..." autocomplete="off"></div>` +
@@ -9031,9 +10059,17 @@ function blocoProcedimentos(p) {
           `${x.valor != null ? " · " + brl(x.valor) : ""}</span>` +
           ((estado.admin || estado.dono) ? `<button class="btn-icone" data-procdel="${esc(x.id)}" style="margin-left:auto">Apagar</button>` : "") +
           `</div>` +
-          ((x.antes || x.depois) ? `<div class="proc-fotos">` +
-            (x.antes ? `<figure><img src="${x.antes}" alt="Antes do procedimento ${esc(x.nome)}"><figcaption>Antes</figcaption></figure>` : "") +
-            (x.depois ? `<figure><img src="${x.depois}" alt="Depois do procedimento ${esc(x.nome)}"><figcaption>Depois</figcaption></figure>` : "") +
+          /* A FOTO NÃO ENTRA NO HTML.
+             `antes` e `depois` vinham do banco direto para dentro do `src`,
+             por interpolação de texto. Conteúdo de banco não é marcação: um
+             valor com aspas e um `onerror` viraria código rodando dentro da
+             ficha clínica. Aqui sai só o lugar da imagem; o endereço é posto
+             depois, pela API do DOM, e só se o formato for de imagem. */
+          ((fotoValida(x.antes) || fotoValida(x.depois)) ? `<div class="proc-fotos">` +
+            (fotoValida(x.antes)
+              ? `<figure><img class="foto-proc" data-foto="${esc(x.id)}:antes" alt="Antes do procedimento ${esc(x.nome)}"><figcaption>Antes</figcaption></figure>` : "") +
+            (fotoValida(x.depois)
+              ? `<figure><img class="foto-proc" data-foto="${esc(x.id)}:depois" alt="Depois do procedimento ${esc(x.nome)}"><figcaption>Depois</figcaption></figure>` : "") +
             `</div>` : "") +
           `</div>`).join("") + `</div>`
       : `<div class="vazio"><strong>Nenhum procedimento registrado</strong>` +
@@ -9042,26 +10078,79 @@ function blocoProcedimentos(p) {
 
 async function salvaProcedimento(p) {
   const av = $("pcAviso");
+  /* TUDO É LIDO DA TELA AGORA, ANTES DE QUALQUER ESPERA.
+     Comprimir foto demora, e durante essa espera a ficha pode se redesenhar ou
+     o usuário pode abrir outro paciente. Os campos eram lidos DEPOIS da
+     compressão: o procedimento saía com a data, o profissional e o valor que
+     estivessem na tela no fim, que podiam ser de outra pessoa, colados às
+     fotos da primeira. Nada aqui volta a olhar o DOM depois da primeira
+     espera. */
   const nome = $("pcNome").value.trim();
+  const dados = {
+    nome,
+    data: $("pcData").value || hojeIso(),
+    prof: $("pcProf").value.trim(),
+    valor: valorNum($("pcValor").value),
+  };
+  const arquivoAntes = $("pcAntes").files[0] || null;
+  const arquivoDepois = $("pcDepois").files[0] || null;
+  /* o paciente também é congelado aqui: nome e CPF saem do objeto da ficha
+     que chamou, não de `fiAtual`, que pode ter mudado */
+  const dono = { pid: pidClinico(p), nome: p.nome, cpf: soDigitos(p.cpf) };
+
   if (!nome) { av.textContent = "Falta o nome do procedimento."; return; }
+  /* procedimento novo nasce preso ao cadastro: sem pid não se grava foto nem
+     procedimento, porque depois não há como saber de quem é */
+  if (!dono.pid) {
+    av.textContent = "Não dá para registrar: este paciente não tem um cadastro único para identificar o procedimento.";
+    return;
+  }
+  const trava = travaDe("procedimento", dono.pid);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  const bt = $("pcSalvar");
+  if (bt) bt.disabled = true;
   av.textContent = "Preparando as fotos...";
   try {
-    const antes = await comprimeFoto($("pcAntes").files[0]);
-    const depois = await comprimeFoto($("pcDepois").files[0]);
+    const antes = await comprimeFoto(arquivoAntes);
+    const depois = await comprimeFoto(arquivoDepois);
     const id = novoId("proc");
     await setDoc(doc(db, "procedimentos", id), {
-      id, chave: chaveDe(p.cpf, p.nome), cpf: soDigitos(p.cpf), paciente: p.nome,
-      nome, data: $("pcData").value || hojeIso(), prof: $("pcProf").value.trim(),
-      valor: valorNum($("pcValor").value), antes, depois, ...assina()
+      id, pid: dono.pid, esquema: 2, chave: "pid:" + dono.pid,
+      cpf: dono.cpf, paciente: dono.nome,
+      nome: dados.nome, data: dados.data, prof: dados.prof, valor: dados.valor,
+      antes, depois, ...assina()
     });
-    await registra("Procedimento registrado", id, p.nome + " · " + nome);
-    av.textContent = "Procedimento salvo.";
-    toast("Procedimento salvo");
+    await registra("Procedimento registrado", id, dono.nome + " · " + dados.nome);
+    /* o aviso só aparece se a ficha ainda for a mesma: escrever "salvo" na
+       ficha de outro paciente faria pensar que o registro foi para ele */
+    /* o aviso é procurado de novo: se a ficha foi redesenhada, o elemento
+       guardado lá em cima já saiu da tela e escrever nele não aparece */
+    const mesmaFicha = pidClinico(fiAtual) === dono.pid;
+    if (mesmaFicha) { const a = $("pcAviso"); if (a) a.textContent = "Procedimento salvo."; toast("Procedimento salvo"); }
+    else toast("Procedimento salvo em " + dono.nome);
   } catch (e) {
-    av.textContent = /1048576|longer than|exceeds/i.test(String(e.message))
+    const msg = /1048576|longer than|exceeds/i.test(String(e.message))
       ? "A foto ficou grande demais para o banco. Tente uma imagem menor."
       : "Não consegui salvar: " + e.message;
-  }
+    const a = $("pcAviso");
+    if (pidClinico(fiAtual) === dono.pid && a) a.textContent = msg;
+    else toast("Não consegui salvar o procedimento de " + dono.nome + ": " + e.message);
+  } finally { SALVANDO.delete(trava); const b = $("pcSalvar"); if (b) b.disabled = false; }
+}
+
+/* alerta clínico: coleção própria, um documento por cadastro. Se o banco ainda
+   não tiver a regra desta coleção, a leitura falha sem derrubar a ficha e o
+   alerta antigo continua aparecendo pelo caminho de leitura do legado. */
+async function carregaAlertas() {
+  if (estado.alertasCarregado) return;
+  estado.alertasCarregado = true;
+  onSnapshot(collection(db, "alertas"), snap => {
+    const m = {};
+    snap.docs.forEach(d => { const x = d.data(); if (x && x.pid) m[x.pid] = x; });
+    estado.alertas = m;
+    if (!$("v-ficha").hidden) renderFichaAberta();
+  }, () => { estado.alertas = estado.alertas || {}; });
 }
 
 /* ===================== odontograma =====================
@@ -9187,10 +10276,21 @@ function arcadaSVG(nums, dados, paraCima) {
 }
 
 function blocoOdontograma(p) {
-  const d = (estado.odo || {})[chaveDe(p.cpf, p.nome)] || { dentes: {} };
-  const den = d.dentes || {};
+  /* IDENTIDADE: o odontograma passa a morar em "pid:<id do cadastro>". A chave
+     antiga era o CPF ou o NOME, e a de nome é a mesma para todos os homônimos:
+     dois pacientes diferentes desenhavam no mesmo odontograma. Sem um id
+     estável não se lê nem se grava nada aqui. */
+  const alvo = chaveClinica(p);
+  if (!alvo) return blocoSemIdentidade("Odontograma", p);
+  const d = (estado.odo || {})[alvo] || { dentes: {} };
+  /* se há desenho em andamento DESTA pessoa, a tela mostra o desenho, não o
+     que está gravado: uma atualização do banco no meio da edição redesenhava
+     a ficha e apagava as marcações que o dentista ainda não tinha salvado */
+  const den = rascunhoOdoDe(pidClinico(p)) || d.dentes || {};
+  const antigo = odoLegadoDe(p);
   const marcados = Object.values(den).reduce((s, t) => s + Object.keys(t || {}).length, 0);
   return `<h4 style="margin:18px 0 8px">Odontograma</h4>` +
+    (antigo ? avisoLegado("odontograma", antigo) : "") +
     `<div class="odo-paleta" role="group" aria-label="Estado a aplicar">` +
     Object.entries(ODO_ESTADOS).map(([k, [rot, cor]]) =>
       `<button class="odo-tinta${k === odoPincel ? " ativo" : ""}" data-tinta="${k}">` +
@@ -9211,37 +10311,132 @@ function blocoOdontograma(p) {
 }
 
 /* o desenho é editado na tela e só vai para o banco quando a pessoa salva,
-   para não gravar um registro a cada clique */
-let odoRascunho = null;
+   para não gravar um registro a cada clique.
 
-function aplicaOdo(ev) {
+   O rascunho fica PRESO ao `pid` de quem está aberto. Antes era uma variável
+   solta: o desenho começado na ficha de A continuava em memória ao abrir a
+   ficha de B, e o primeiro toque em B partia da chave ANTIGA (CPF ou nome),
+   trazendo para dentro as faces de outra pessoa. Agora o rascunho carrega o
+   dono, e tudo o que o lê confere o dono antes de usar.
+
+   Um rascunho POR PACIENTE: antes era um só, e abrir outra ficha jogava fora
+   o desenho que estava em andamento. Guardando por `pid`, trocar de ficha e
+   voltar não perde trabalho, e terminar de salvar um paciente não encosta no
+   desenho do outro. */
+const odoRascunhos = Object.create(null);   /* pid -> { pid, dentes } */
+let odoRascunho = null;                      /* o do paciente aberto */
+
+const rascunhoOdoDe = pid => (pid && odoRascunhos[pid]) ? odoRascunhos[pid].dentes : null;
+const soltaRascunhoOdo = pid => {
+  /* sem pid, solta só o que está aberto; nunca varre os outros */
+  const alvo = pid || (odoRascunho && odoRascunho.pid);
+  if (alvo) delete odoRascunhos[alvo];
+  if (!pid || (odoRascunho && odoRascunho.pid === pid)) odoRascunho = null;
+};
+/* chamado ao abrir uma ficha: aponta para o rascunho daquele paciente, se
+   houver, sem apagar o dos outros */
+const retomaRascunhoOdo = pid => { odoRascunho = (pid && odoRascunhos[pid]) || null; };
+const copiaDesenho = d => JSON.parse(JSON.stringify(d || {}));
+/* comparação estável: a ordem em que as faces foram marcadas não importa,
+   só quais faces estão marcadas e com quê */
+function mesmoDesenho(a, b) {
+  const canon = d => JSON.stringify(Object.keys(d || {}).sort().map(n =>
+    [n, Object.keys(d[n] || {}).sort().map(f => [f, d[n][f]])]));
+  return canon(a) === canon(b);
+}
+
+/* QUAL FACE O DEDO ENCOSTOU.
+   O desenho não pode depender do evento `click`. O navegador só cria `click`
+   quando o apertar e o soltar caem no MESMO elemento, e a ficha se redesenha
+   a cada atualização que chega do banco: se um redesenho acontecer entre
+   apertar e soltar, o elemento é trocado, o `click` não nasce e o toque não
+   faz nada. Medido: `pointerdown`, `mousedown` e `mouseup` chegam na face
+   certa e nenhum `click` é criado. Para quem está usando, isso é o dente que
+   não responde.
+   Então o toque é reconhecido por conta própria: guarda qual face foi apertada
+   e, ao soltar, aplica se for a mesma. A comparação é por dente e face, não
+   pelo elemento, justamente para sobreviver ao redesenho. */
+let odoApertado = null;
+
+function odoPressiona(ev) {
   const face = ev.target.closest?.(".face");
-  if (!face) return;
-  const g = face.closest(".dente");
-  if (!g || !fiAtual) return;
-  const num = g.getAttribute("data-dente"), f = face.getAttribute("data-face");
-  const chave = chaveDe(fiAtual.cpf, fiAtual.nome);
-  if (!odoRascunho) odoRascunho = JSON.parse(JSON.stringify(((estado.odo || {})[chave] || {}).dentes || {}));
-  const atual = (odoRascunho[num] || {})[f];
-  odoRascunho[num] = odoRascunho[num] || {};
-  if (atual === odoPincel) delete odoRascunho[num][f];
-  else odoRascunho[num][f] = odoPincel;
-  if (!Object.keys(odoRascunho[num]).length) delete odoRascunho[num];
+  const g = face && face.closest(".dente");
+  odoApertado = g ? { dente: g.getAttribute("data-dente"), face: face.getAttribute("data-face") } : null;
+}
+function odoSolta(ev) {
+  const alvo = odoApertado;
+  odoApertado = null;
+  if (!alvo) return;
+  const face = ev.target.closest?.(".face");
+  const g = face && face.closest(".dente");
+  if (!g) return;
+  if (g.getAttribute("data-dente") !== alvo.dente || face.getAttribute("data-face") !== alvo.face) return;
+  marcaFace(alvo.dente, alvo.face);
+}
+
+function marcaFace(num, f) {
+  if (!fiAtual) return;
+  /* IDENTIDADE: o primeiro toque parte do odontograma DESTE pid, nunca da
+     chave antiga. Sem pid não há onde gravar, então não há o que editar. */
+  const pid = pidClinico(fiAtual);
+  if (!pid) return;
+  if (!odoRascunhos[pid])
+    odoRascunhos[pid] = { pid, dentes: copiaDesenho(((estado.odo || {})["pid:" + pid] || {}).dentes) };
+  odoRascunho = odoRascunhos[pid];
+  const dentes = odoRascunho.dentes;
+  const atual = (dentes[num] || {})[f];
+  dentes[num] = dentes[num] || {};
+  if (atual === odoPincel) delete dentes[num][f];
+  else dentes[num][f] = odoPincel;
+  if (!Object.keys(dentes[num]).length) delete dentes[num];
   const mapa = $("odoMapa");
-  if (mapa) mapa.innerHTML = arcadaSVG(DENTES_CIMA, odoRascunho, true) + arcadaSVG(DENTES_BAIXO, odoRascunho, false);
+  if (mapa) mapa.innerHTML = arcadaSVG(DENTES_CIMA, dentes, true) + arcadaSVG(DENTES_BAIXO, dentes, false);
 }
 
 async function salvaOdo(p) {
-  const chave = chaveDe(p.cpf, p.nome);
-  const dentes = odoRascunho || ((estado.odo || {})[chave] || {}).dentes || {};
+  /* grava SEMPRE em "pid:<id>", nunca na chave de nome. Sem id estável não
+     grava: é melhor recusar do que desenhar no odontograma de outra pessoa. */
+  const chave = chaveClinica(p);
+  if (!chave) {
+    if ($("odoAviso")) $("odoAviso").textContent =
+      "Não dá para salvar: este paciente não tem um cadastro único para identificar o odontograma.";
+    return;
+  }
+  /* só aproveita o rascunho se ele for DESTA pessoa: um rascunho de outra
+     ficha nunca é gravado aqui */
+  const pid = pidClinico(p);
+  const trava = travaDe("odontograma", pid);
+  if (SALVANDO.has(trava)) return;
+  SALVANDO.add(trava);
+  /* CÓPIA DO DESENHO, não o próprio rascunho.
+     O que vai para o banco é uma cópia tirada agora. Enquanto a gravação está
+     em andamento o dentista continua marcando, e o rascunho é o mesmo objeto:
+     sem a cópia, as marcações feitas durante a espera entravam no documento
+     sem ninguém ter mandado salvar, e logo depois eram descartadas junto. */
+  const dentes = copiaDesenho(rascunhoOdoDe(pid) || ((estado.odo || {})[chave] || {}).dentes || {});
+  const bt = $("odoSalvar");
+  if (bt) bt.disabled = true;
   try {
     await setDoc(doc(db, "odontograma", chave), {
-      chave, cpf: soDigitos(p.cpf), paciente: p.nome, dentes, ...assina()
+      chave, pid, esquema: 2,
+      cpf: soDigitos(p.cpf), paciente: p.nome, dentes, ...assina()
     });
     await registra("Odontograma alterado", chave, p.nome);
-    odoRascunho = null;
-    toast("Odontograma salvo");
-  } catch (e) { $("odoAviso").textContent = "Não consegui salvar: " + e.message; }
+    /* Só descarta o rascunho se ele ainda for EXATAMENTE o que foi enviado.
+       Se a pessoa marcou mais alguma coisa durante a gravação, o rascunho
+       fica: aquilo ainda não foi salvo, continua na tela e vai na próxima
+       gravação. E o rascunho tem de ser desta pessoa: terminar de salvar A
+       nunca mexe no desenho em andamento de B. */
+    if (odoRascunhos[pid] && mesmoDesenho(odoRascunhos[pid].dentes, dentes))
+      soltaRascunhoOdo(pid);
+    const mesma = pidClinico(fiAtual) === pid;
+    if (mesma && $("odoAviso")) $("odoAviso").textContent = "Odontograma salvo.";
+    toast(mesma ? "Odontograma salvo" : "Odontograma de " + p.nome + " salvo");
+  } catch (e) {
+    const msg = "Não consegui salvar: " + e.message;
+    if (pidClinico(fiAtual) === pid && $("odoAviso")) $("odoAviso").textContent = msg;
+    else toast(msg);
+  } finally { SALVANDO.delete(trava); const b = $("odoSalvar"); if (b) b.disabled = false; }
 }
 
 /* ---------- importar o histórico para dentro da grade da Agenda ----------
